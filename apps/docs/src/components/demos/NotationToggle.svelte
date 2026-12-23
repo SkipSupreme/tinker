@@ -67,21 +67,20 @@
     problem = '';
   }
 
-  const isWhole = (v: number) => Math.abs(v - Math.round(v)) < 1e-9;
-
   /** What they typed as an exact fraction, or a sentence about why it can't be one. */
   function exactly(raw: string, box: Spelling): Fraction | string {
     const read = readNumber(raw);
     if (!read) return `I couldn't read that as a ${box}. Something like ${spellings[box]} works.`;
-    const one = box === 'percent' || read.percent ? 100 : 1;
-    if (read.value < 0 || read.value > one) return 'This line only goes from 0 to 1.';
+    // 40 in the percent box is 40%, with the sign or without.
+    const value = box === 'percent' && !read.percent ? read.value / 100 : read.value;
+    if (value < 0 || value > 1) return 'This line only goes from 0 to 1.';
 
-    // A decimal says its own bottom number. A typed fraction arrives already
-    // divided, so look for the bottom number that undoes it.
-    let d = 10 ** (read.decimals ?? 0);
-    while (read.decimals === null && d < MOST_PIECES && !isWhole(read.value * d)) d++;
-    const exact = lowest(Math.round(read.value * d), d * one);
-    return isWhole(read.value * d) && exact[1] <= MOST_PIECES ? exact : 'That has more digits than this line can show.';
+    // What was typed arrives already divided, so look for the bottom number that undoes it.
+    for (let d = 1; d <= MOST_PIECES; d++) {
+      const n = Math.round(value * d);
+      if (Math.abs(n / d - value) <= 1e-14 * value) return [n, d];
+    }
+    return 'That has more digits than this line can show.';
   }
 
   function type(raw: string, box: Spelling) {

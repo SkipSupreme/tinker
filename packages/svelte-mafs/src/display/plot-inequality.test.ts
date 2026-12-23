@@ -60,6 +60,14 @@ describe("<Plot.Inequality>", () => {
     expect(path.getAttribute("d")).toMatch(/\sZ$/);
   });
 
+  it("leaves out the places where the curve has no value", () => {
+    const d = mount({ y: (x: number) => Math.sqrt(x * x - 1), domain: [-3, 3] }).getAttribute("d")!;
+    const regions = d.split("Z").filter((part) => part.trim()).map((part) => [...part.matchAll(/[ML] (\S+)/g)].map((m) => Number(m[1])));
+    expect(regions).toHaveLength(2);
+    expect(Math.max(...regions[0]!)).toBeCloseTo(-1, 3);
+    expect(Math.min(...regions[1]!)).toBeCloseTo(1, 3);
+  });
+
   // One point a billion pixels away and Safari draws nothing of the path.
   it("stops within a thousand charts of the view", () => {
     const numbers = mount({ y: (x: number) => 5e9 * Math.exp(-x * x) }).getAttribute("d")!.match(/-?[\d.]+(?:e[+-]?\d+)?/g)!.map(Number);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findQuestion, gradeAnswer, type ChoiceQuestion, type NumberQuestion } from './step-manifest';
 
 const shared = { lessonSlug: 'x', title: null, promptHTML: '', hint: null, why: null, widget: false };
-const number: NumberQuestion = { ...shared, answerType: 'check', answer: 0.75, tolerance: 0.01, answerLabel: 'Answer', mistakes: [] };
+const number: NumberQuestion = { ...shared, answerType: 'check', answer: 0.75, tolerance: 0, percent: false, answerLabel: 'Answer', mistakes: [] };
 const choice: ChoiceQuestion = {
   ...shared,
   answerType: 'choice',
@@ -23,7 +23,11 @@ describe('gradeAnswer', () => {
   it.each([['3/4', true], ['75%', true], ['0.7', false], ['', false], ['0.75; drop table', false]])('number: %j is %s', (typed, right) => {
     expect(gradeAnswer(number, typed)).toBe(right);
   });
-  it.each([['1,3', true], ['3,1', true], ['1', false], ['1,2,3', false], ['', false]])('choice: %j is %s', (picked, right) => {
+  it('reads a percentage as one only where the question asks for it', () => {
+    expect(gradeAnswer({ ...number, answer: 37.5, percent: true }, '37.5%')).toBe(true);
+    expect(gradeAnswer({ ...number, answer: 37.5 }, '37.5%')).toBe(false);
+  });
+  it.each([['1,3', true], ['3,1', true], ['1', false], ['1,2,3', false], ['1,3,9', false], ['', false]])('choice: %j is %s', (picked, right) => {
     expect(gradeAnswer(choice, picked)).toBe(right);
   });
 });

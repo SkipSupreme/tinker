@@ -55,11 +55,10 @@ Try it on the hill. Go 0.1 east and 0.1 north. The sheet says $3 - 0.2 + 0.1 = 2
   title="Use the sheet"
   prompt="$f(1.03, 1.98) \approx$"
   answer={4.04}
-  tolerance={0.001}
   hint="Start from $f(1, 2)$ and both slopes there. Then add slope times step for each direction. One of the steps is negative."
   why="$f(1, 2)$ is 4, and so are both slopes there. That gives $4 + 4 \cdot 0.03 - 4 \cdot 0.02 = 4.04$. The true height is 4.038, so the sheet is off by 0.002."
   mistakes={{
-    4.038: "That's the true height, worked out exactly. The question is what the sheet says, using $f(1, 2)$ and the two slopes there.",
+    4.038012: "That's the true height, worked out exactly. The question is what the sheet says, using $f(1, 2)$ and the two slopes there.",
     4.2: "You added both parts. But 1.98 is a step *down* from 2, so the second part takes away.",
     4.12: "That's only the step in $x$. $y$ moved too, by $-0.02$.",
     4.01: "Those are the steps on their own. Each one has to be multiplied by the slope in its direction.",
@@ -138,7 +137,6 @@ Two squares, and squares are never negative. So everything hangs on the two numb
   title="Find D"
   prompt="$D =$"
   answer={-12}
-  tolerance={0.05}
   hint="You need three second derivatives. One of them is easy, because nothing here has both $x$ and $y$ in it."
   why="$f_{xx} = 2$, $f_{yy} = -6$ and $f_{xy} = 0$, so $D = 2 \cdot (-6) - 0$. It's negative, so this is a saddle, a cup along $x$ and a cap along $y$."
   mistakes={{

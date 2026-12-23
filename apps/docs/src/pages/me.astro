@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import Base from '../layouts/Base.astro';
 import ChangePassword from '../components/auth/ChangePassword.svelte';
 import { loadCourse } from '../lib/course';
+import { remembered } from '../lib/words';
 import { finishedOn, getCompletedLessonDates } from '../server/certificates';
 import { requireSameOrigin } from '../server/middleware';
 import { openPage } from '../server/page';
@@ -18,8 +19,14 @@ if (Astro.request.method === 'POST') {
   const refused = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
   if (refused) return refused;
   const form = await Astro.request.formData();
-  const settings = { displayName: String(form.get('name') ?? '').trim().slice(0, 80) || null, marketingOptIn: form.has('news') };
-  await db.insert(userProfile).values({ userId: user.id, ...settings }).onConflictDoUpdate({ target: userProfile.userId, set: settings });
+  // Only what they changed. The page can have been open since before they changed the other one somewhere else.
+  const settings = {
+    ...(form.get('name') !== form.get('name-was') && { displayName: String(form.get('name') ?? '').trim().slice(0, 80) || null }),
+    ...(form.has('news') !== form.has('news-was') && { marketingOptIn: form.has('news') }),
+  };
+  if (Object.keys(settings).length > 0) {
+    await db.insert(userProfile).values({ userId: user.id, ...settings }).onConflictDoUpdate({ target: userProfile.userId, set: settings });
+  }
   // Going back to a GET means a reload does not send the form again.
   return Astro.redirect('/me?saved=1#settings', 303);
 }
@@ -32,13 +39,14 @@ const [course, completed, retained, due, profile] = await Promise.all([
   db.select().from(userProfile).where(eq(userProfile.userId, user.id)).get(),
 ]);
 const finished = course.lessons.filter((l) => completed.has(l.slug)).length;
+const name = profile?.displayName ?? user.name ?? '';
 const certificates = [
   { scope: 'all', name: 'The whole course', lessons: course.lessons },
   ...course.modules.map((m) => ({ scope: m.id, name: m.title, lessons: m.lessons })),
 ].filter((c) => finishedOn(c.lessons, completed));
 ---
 
-<Base title="Your account">
+<Base title="Your account" account={user.id}>
   <div class="me">
     <header>
       <h1>Your account</h1>
@@ -49,7 +57,7 @@ const certificates = [
       <h2>Progress</h2>
       <p>
         {finished === 0 ? 'No lessons finished yet.' : `${finished} of ${course.lessons.length} lessons finished.`}
-        {retained > 0 && ` If we asked you today, you would probably remember ${retained === 1 ? 'one answer' : `${retained} answers`}.`}
+        {retained > 0 && ` ${remembered(retained)}`}
       </p>
       <p class="links">
         <a class="button plain" href="/lessons">Go to the course</a>
@@ -74,15 +82,17 @@ const certificates = [
 
     <section id="settings">
       <h2>Settings</h2>
-      <form method="POST">
+      <form method="POST" data-settings>
+        <input type="hidden" name="name-was" value={name} />
+        {profile?.marketingOptIn && <input type="hidden" name="news-was" value="on" />}
         <label class="field">
           <span>Name on certificates</span>
-          <input type="text" name="name" maxlength="80" autocomplete="name" value={profile?.displayName ?? user.name ?? ''} />
+          <input type="text" name="name" maxlength="80" autocomplete="name" value={name} />
         </label>
         <label class="check"><input type="checkbox" name="news" checked={profile?.marketingOptIn ?? false} /> Email me when there is a new course.</label>
         <div class="end">
           <button class="button plain">Save</button>
-          <span role="status">{Astro.url.searchParams.has('saved') && 'Saved.'}</span>
+          <span role="status" data-saved>{Astro.url.searchParams.has('saved') && 'Saved.'}</span>
         </div>
       </form>
     </section>
@@ -111,8 +121,12 @@ const certificates = [
 </Base>
 
 <script>
-  import { forgetSignedIn } from '../lib/auth-state';
-  import { clearProgress } from '../lib/local-progress';
+  import { signedOut } from '../lib/auth-state';
+  import { ask } from '../lib/sync';
+
+  // "Saved." is about what was sent, not about what is being typed, and a reload saves nothing.
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  document.querySelector('[data-settings]')!.addEventListener('input', () => (document.querySelector('[data-saved]')!.textContent = ''));
 
   const dialog = document.querySelector<HTMLDialogElement>('[data-dialog]')!;
   const failed = dialog.querySelector<HTMLElement>('[data-failed]')!;
@@ -124,10 +138,10 @@ const certificates = [
   dialog.querySelector('[data-keep]')!.addEventListener('click', () => dialog.close());
   really.addEventListener('click', async () => {
     really.disabled = true;
-    const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
-    if (res?.ok) {
-      forgetSignedIn();
-      clearProgress();
+    // The one this page is about, even if somebody else has signed in since it opened.
+    const { status } = await ask(document.documentElement.dataset.account!, 'DELETE', '/api/me');
+    if (status === 204) {
+      signedOut({ deleted: true });
       location.assign('/');
       return;
     }

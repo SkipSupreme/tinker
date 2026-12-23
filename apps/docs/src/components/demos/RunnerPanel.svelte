@@ -4,7 +4,7 @@
   import { Run } from '../../lib/m18/run.svelte';
   import { fileName, keepModel, savedModel, toFile } from '../../lib/m18/saved';
   import { COUNTING } from '../../lib/m18/text';
-  import { RECIPE, type Recipe, type RunLog } from '../../lib/m18/train';
+  import { readSeed, RECIPE, type Recipe, type RunLog } from '../../lib/m18/train';
   import LossChart from '../m18/LossChart.svelte';
   import Pages from '../m18/Pages.svelte';
 
@@ -21,10 +21,11 @@
   /** The run behind the model in this browser. */
   let earlier = $state.raw<RunLog | null>(null);
   let kept = $state<Blob | null>(null);
-  let stored = $state(true);
+  let saving = $state<'under way' | 'done' | 'refused'>('under way');
   let at = $state(0);
   let following = $state(true);
 
+  const isSaving = $derived(run.phase === 'finished' && saving === 'under way');
   const isOurs = $derived(run.phase === 'no-gpu');
   const shown = $derived<RunLog | null>(run.phase === 'idle' ? earlier : isOurs ? recorded : run.phase === 'failed' && !run.stops.length ? null : { recipe: run.recipe, loss: run.loss, stops: run.stops });
   const stops = $derived(shown?.stops ?? []);
@@ -52,20 +53,21 @@
   async function start(): Promise<void> {
     following = true;
     kept = null;
-    const seed = recipe.seed.trim() || RECIPE.seed;
-    recipe.seed = seed;
-    await run.start({ ...recipe, warmup: Math.min(RECIPE.warmup, recipe.steps / 10) });
-    if (run.phase !== 'finished' || !run.weights) return;
+    saving = 'under way';
+    recipe.seed = readSeed(recipe.seed);
+    const isMine = await run.start({ ...recipe, warmup: Math.min(RECIPE.warmup, recipe.steps / 10) });
+    if (!isMine || run.phase !== 'finished' || !run.weights) return;
     const log = run.log;
     kept = await toFile(run.weights, log);
-    stored = await keepModel(kept, log);
-    if (stored) earlier = log;
+    const isStored = await keepModel(kept, log);
+    if (isStored) earlier = log;
+    saving = isStored ? 'done' : 'refused';
   }
 
   /** Only when the browser won't keep it. The next lessons can download it otherwise. */
   let link = $state.raw<{ href: string; download: string } | null>(null);
   $effect(() => {
-    if (!kept || stored) return;
+    if (!kept || saving !== 'refused') return;
     const href = URL.createObjectURL(kept);
     link = { href, download: fileName(run.recipe.seed, run.steps) };
     return () => {
@@ -84,7 +86,7 @@
   const recipeLine = ({ seed, steps }: Recipe, done: number) => `seed "${seed}", ${count(done)}${done < steps ? ` of ${count(steps)}` : ''} steps`;
 </script>
 
-<svelte:window onbeforeunload={(e) => run.busy && e.preventDefault()} />
+<svelte:window onbeforeunload={(e) => (run.busy || isSaving) && e.preventDefault()} />
 
 <div class="widget">
   <div class="top">
@@ -126,7 +128,7 @@
       {:else if run.phase === 'paused'}
         Paused at step {count(run.steps)}.
       {:else if run.phase === 'finished'}
-        {#if stored}Trained. It's saved in this browser, and the next lessons will use it.{:else}Trained. This browser won't store it, so download it if you want to keep it.{/if}
+        {#if saving === 'under way'}Trained. Saving it now.{:else if saving === 'done'}Trained. It's saved in this browser, and the next lessons will use it.{:else}Trained. This browser won't store it, so download it if you want to keep it.{/if}
       {:else if run.phase === 'blownUp'}
         It blew up. At step {count(run.steps)} the loss stopped being a number, which is what happens when the steps are too big. This model wasn't saved. Try a smaller learning rate.
       {:else if run.phase === 'no-gpu'}
@@ -159,7 +161,7 @@
           Seed
           <input type="text" bind:value={recipe.seed} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </label>
-        <button class="button plain">{shown ? 'Train another' : run.phase === 'failed' ? 'Start again' : 'Train it'}</button>
+        <button class="button plain" disabled={isSaving}>{shown ? 'Train another' : run.phase === 'failed' ? 'Start again' : 'Train it'}</button>
         {#if link}<a class="button quiet" {...link}>Download it</a>{/if}
       </form>
       <details>
@@ -185,6 +187,7 @@
           </label>
           <button type="button" class="button quiet" disabled={!changed} onclick={() => Object.assign(recipe, { lr: RECIPE.lr, steps: RECIPE.steps, batch: RECIPE.batch })}>Back to ours</button>
         </div>
+        <p class="reads">Each step reads {count(recipe.batch * 64)} characters and guesses what comes after every one of them.</p>
       </details>
     {/if}
   </div>
@@ -253,4 +256,5 @@
   summary { width: fit-content; cursor: pointer; font-weight: 600; color: var(--river); }
   .recipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); align-items: end; gap: 0.75rem 1.25rem; padding-top: 0.75rem; }
   .recipe .button { justify-self: start; }
+  .reads { margin: 1rem 0 0; font-size: 0.9375rem; color: var(--site-fg-muted); }
 </style>

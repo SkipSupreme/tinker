@@ -1,6 +1,7 @@
 ---
 import { Font } from 'astro:assets';
 import Nav from '../components/Nav.astro';
+import WhileLoading from '../components/WhileLoading.astro';
 import '../styles/global.css';
 // svelte-mafs core.css wires --mafs-fg / --mafs-grid-color / axis palette to
 // our [data-theme="dark"] toggle so widget interiors flip with the rest of
@@ -17,6 +18,8 @@ interface Frontmatter {
 
 export interface Props extends Frontmatter {
   frontmatter?: Frontmatter;
+  /** The id of whoever the page is about, for the ones that are about somebody. */
+  account?: string;
 }
 
 const fm = Astro.props.frontmatter ?? {};
@@ -39,7 +42,7 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-account={Astro.props.account}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -146,6 +149,7 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
         if (e.error) console.error('[window-error]', e.error);
       });
     </script>
+    <WhileLoading />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>

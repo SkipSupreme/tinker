@@ -1,5 +1,6 @@
 /** The course in order. Every page that lists, links or counts lessons starts here. */
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { COURSE } from './course-id';
 
 export interface CourseLesson {
   slug: string;
@@ -43,7 +44,7 @@ export interface Course {
 
 const byOrder = <T extends { id: string; data: { order: number } }>(a: T, b: T) => a.data.order - b.data.order || a.id.localeCompare(b.id);
 
-export async function loadCourse(id = 'ml-math'): Promise<Course> {
+export async function loadCourse(id = COURSE): Promise<Course> {
   const [courses, modules, lessons] = await Promise.all([
     getCollection('courses'),
     getCollection('modules', (m) => !m.data.draft && m.data.course === id),

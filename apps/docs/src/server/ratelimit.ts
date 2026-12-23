@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import type { DB } from './db';
 import { rateLimit } from './schema';
 
@@ -9,18 +9,23 @@ import { rateLimit } from './schema';
 const WINDOW_MS = 60_000;
 
 /**
- * Allows `limit` calls per key. The minute starts again with every call that is
- * let through, so someone who keeps going at the limit waits for a quiet minute.
- *
- * Two calls at the same moment can count as one. That is fine for keeping floods
- * out, and no good for anything that has to be exact.
+ * Allows `limit` calls per key in each minute. A minute starts with the first
+ * call and ends 60 seconds later, however many calls there were in it. Counting
+ * is one statement, so calls at the same moment all count.
  */
 export async function checkRateLimit(db: DB, key: string, limit: number): Promise<{ allowed: boolean }> {
   const now = Date.now();
-  const row = await db.select().from(rateLimit).where(eq(rateLimit.key, key)).get();
-  const count = row && now - row.lastRequest <= WINDOW_MS ? row.count : 0;
-  if (count >= limit) return { allowed: false };
-  const set = { count: count + 1, lastRequest: now };
-  await db.insert(rateLimit).values({ id: crypto.randomUUID(), key, ...set }).onConflictDoUpdate({ target: rateLimit.key, set });
-  return { allowed: true };
+  const over = sql`${rateLimit.lastRequest} <= ${now - WINDOW_MS}`;
+  const [row] = await db
+    .insert(rateLimit)
+    .values({ id: crypto.randomUUID(), key, count: 1, lastRequest: now })
+    .onConflictDoUpdate({
+      target: rateLimit.key,
+      set: {
+        count: sql`case when ${over} then 1 else ${rateLimit.count} + 1 end`,
+        lastRequest: sql`case when ${over} then ${now} else ${rateLimit.lastRequest} end`,
+      },
+    })
+    .returning({ count: rateLimit.count });
+  return { allowed: row.count <= limit };
 }

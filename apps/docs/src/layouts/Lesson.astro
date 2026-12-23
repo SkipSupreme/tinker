@@ -33,7 +33,7 @@ const moduleEnd = lesson.number === module.lessons.length;
   >
   </div>
 
-  <div class="lesson" data-lesson-slug={lesson.slug} data-module-slug={module.id} data-module-end={moduleEnd || undefined}>
+  <div class="lesson" data-lesson-slug={lesson.slug} data-module-slug={module.id} data-module-lessons={module.lessons.map((l) => l.slug).join(' ')}>
     <header class="lesson-head">
       <div class="lesson-shell">
         <p class="lesson-where">
@@ -51,6 +51,9 @@ const moduleEnd = lesson.number === module.lessons.length;
           <span data-step-counter></span>
           <button type="button" class="button plain" data-resume hidden></button>
         </p>
+        <p class="lesson-unkept" role="status" data-unkept hidden>
+          This browser won't let Tinker save anything, so your place will be gone when you close the page. Blocked cookies are the usual reason.
+        </p>
       </div>
     </header>
 
@@ -58,9 +61,12 @@ const moduleEnd = lesson.number === module.lessons.length;
       <slot />
 
       <section class="finish" tabindex="-1" aria-labelledby="finish-title" data-finish>
-        <TinkerHop client:idle cap={moduleEnd} />
+        <TinkerHop client:idle />
         <div>
-          <h2 id="finish-title">{moduleEnd ? `That's all of ${module.title}.` : "That's the lesson."}</h2>
+          <h2 id="finish-title">
+            <span data-for="lesson">That's the lesson.</span>
+            <span data-for="module" hidden>That's all of{module.title.split(' ').map((word) => <Fragment>{' '}<span class="word">{word}</span></Fragment>)}.</span>
+          </h2>
           {
             next ? (
               <>
@@ -71,9 +77,24 @@ const moduleEnd = lesson.number === module.lessons.length;
               </>
             ) : (
               <>
-                <p>And that's the whole course. You trained a transformer, and you know what every part of it is for.</p>
+                <p data-for="lesson">It's the last one in the course.</p>
+                <p data-for="module" hidden>You trained a transformer, and you know what every part of it is for. That was the last lesson in the course.</p>
                 <a class="button go" href="/me">See what you've finished</a>
               </>
+            )
+          }
+          {
+            moduleEnd && (
+              <div class="finish-left" data-for="lesson">
+                <p>Still to do in {module.title}:</p>
+                <ul>
+                  {module.lessons.slice(0, -1).map((l) => (
+                    <li data-left={l.slug}>
+                      <a href={l.href}>{l.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )
           }
           <a class="finish-link" href="/review" data-due hidden></a>

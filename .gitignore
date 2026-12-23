@@ -21,3 +21,4 @@ secret.md
 worker-configuration.d.ts
 .context/
 .playwright-mcp/
+__pycache__/

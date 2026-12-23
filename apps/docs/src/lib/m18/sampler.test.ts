@@ -74,6 +74,13 @@ describe('write', () => {
     expect(seen).toEqual([encode('\n')]);
   });
 
+  it('remembers no more than the model can see, however long it writes', async () => {
+    let longest = 0;
+    const next = async (ids: number[]) => ((longest = Math.max(longest, ids.length)), new Float32Array(65));
+    for await (const _ of write(next, encode('ROMEO:'), 300, open, seededRng('go')));
+    expect(longest).toBe(64);
+  });
+
   it('feeds every letter back in, and repeats itself with the same dice', async () => {
     // A model that always wants the character after the last one.
     const next = async (ids: number[]) => Float32Array.from({ length: 65 }, (_, id) => (id === ids.at(-1)! + 1 ? 9 : 0));

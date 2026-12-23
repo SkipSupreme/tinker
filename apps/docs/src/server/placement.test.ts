@@ -60,6 +60,13 @@ describe('placement', () => {
     expect((await getPlacement(db.client, USER, COURSE))?.entryModule).toBe('m10-optimization');
   });
 
+  it('does not believe a clock that is ahead, or no later quiz would ever win', async () => {
+    const now = new Date('2026-05-03T12:00:00Z');
+    await upsertPlacement(db.client, USER, { ...sample, takenAt: new Date('2027-01-01T12:00:00Z') }, now);
+    await upsertPlacement(db.client, USER, { ...sample, entryModule: 'm10-optimization', takenAt: new Date('2026-05-04T12:00:00Z') }, new Date('2026-05-04T12:00:00Z'));
+    expect((await getPlacement(db.client, USER, COURSE))?.entryModule).toBe('m10-optimization');
+  });
+
   it('preserves a supplied takenAt (anon-merge keeps original timestamp)', async () => {
     const original = new Date('2026-05-01T12:00:00.000Z');
     await upsertPlacement(db.client, USER, { ...sample, takenAt: original });

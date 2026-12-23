@@ -1,20 +1,25 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { requireSession, requireCsrf, jsonError, jsonOk } from '../../../server/middleware';
-import { checkRateLimit } from '../../../server/ratelimit';
-import { recordStepAttempt } from '../../../server/steps';
 import { getEnv } from '../../../server/env';
 import { lessonPlace, withApiErrors } from '../../../server/lesson-slugs';
+import { jsonError, requireCsrf, requireSession } from '../../../server/middleware';
+import { checkRateLimit } from '../../../server/ratelimit';
 import { findQuestion, gradeAnswer } from '../../../server/step-manifest';
+import { recordAnswer } from '../../../server/steps';
 
 export const prerender = false;
 
 const Body = z.object({
+  id: z.string().min(8).max(400),
   step_id: z.string().min(1).max(300),
   answer: z.string().max(4_000),
-  rating: z.enum(['again', 'hard', 'good', 'easy']).optional(),
+  rating: z.enum(['again', 'hard', 'good', 'easy']),
+  /** In ms. */
+  answered_at: z.number().int().min(0).max(8.64e15),
+  review: z.boolean(),
 });
 
+/** One answer, from a lesson or from the review page. Sending it twice records it once. */
 export const POST: APIRoute = async ({ request }) => {
   const env = getEnv();
   const csrf = requireCsrf(request);
@@ -22,33 +27,32 @@ export const POST: APIRoute = async ({ request }) => {
 
   const ctx = await requireSession(request, env);
   if ('error' in ctx) return ctx.error;
+  const userId = ctx.session.user.id;
 
-  const rl = await checkRateLimit(ctx.db, `step-answer:${ctx.session.user.id}`, 60);
+  // Someone who did half the course before making an account has hundreds of these to send.
+  const rl = await checkRateLimit(ctx.db, `step-answer:${userId}`, 300);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many submissions');
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError(400, 'bad_json', 'Could not parse JSON body');
-  }
-  const parsed = Body.safeParse(body);
+  const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError(400, 'bad_request', 'Invalid payload');
 
-  return withApiErrors('steps/answer', ctx.session.user.id, async () => {
-    const { step_id: stepId, answer, rating } = parsed.data;
+  return withApiErrors('steps/answer', userId, async () => {
+    const { id, step_id: stepId, answer, rating, answered_at: answeredAt, review } = parsed.data;
     const question = findQuestion(stepId);
     const place = question && (await lessonPlace(question.lessonSlug));
     if (!place) return jsonError(404, 'unknown_step', 'Unknown question');
 
-    const r = await recordStepAttempt(ctx.db, ctx.session.user.id, {
+    await recordAnswer(ctx.db, userId, {
+      id,
       stepId,
       lessonSlug: question.lessonSlug,
       moduleSlug: place.moduleSlug,
       answer,
       isCorrect: gradeAnswer(question, answer),
       rating,
+      answeredAt: new Date(answeredAt),
+      review,
     });
-    return jsonOk({ stepId: r.stepId, rating: r.rating, due: r.due.getTime(), state: r.state, attemptNo: r.attemptNo });
+    return new Response(null, { status: 204 });
   });
 };

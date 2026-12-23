@@ -5,6 +5,7 @@
   import { Run } from '../../lib/m18/run.svelte';
   import type { RunLog } from '../../lib/m18/train';
   import LossChart from '../m18/LossChart.svelte';
+  import Passage from '../m18/Passage.svelte';
 
   const run = new Run();
   let at = $state(0);
@@ -29,7 +30,7 @@
   async function train(): Promise<void> {
     const which = at;
     const { recipe } = broken;
-    await run.start(recipe, BROKEN_STOPS);
+    if (!(await run.start(recipe, BROKEN_STOPS))) return;
     if (run.phase === 'finished' || run.phase === 'blownUp') logs = { ...logs, [which]: run.log };
     else if (run.phase === 'no-gpu') {
       const { default: runs } = await import('../../lib/m18/broken-runs.json');
@@ -83,7 +84,7 @@
 
   <figure>
     <figcaption>{text ? 'What it writes' : 'What it writes will show up here'}</figcaption>
-    <p>{text}</p>
+    <div class="text"><Passage {text} growing={run.writing !== ''} /></div>
   </figure>
 
   {#if !done}
@@ -137,7 +138,7 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .tab[aria-pressed='true'] { border-color: var(--site-fg); background: var(--site-fg); color: var(--site-bg); }
+  .tab[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
   .tick { margin-left: 0.35rem; }
   .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--site-fg-muted); }
   .legend li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
@@ -146,15 +147,7 @@
   .spot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-teal); }
   figure { margin: 0; padding: 0.9rem 1rem; border-radius: var(--radius-lg); background: var(--demo-stage); border: 1px solid var(--demo-card-border); }
   figcaption { font-size: 0.875rem; color: var(--site-fg-muted); }
-  figure p {
-    height: 9em;
-    margin: 0.4rem 0 0;
-    overflow: hidden;
-    font-family: var(--font-display);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
+  .text { height: 9em; margin-top: 0.4rem; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
   .note { color: var(--site-fg-muted); }
   fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; border: 0; }
@@ -167,6 +160,6 @@
   .verdict { min-height: 4.8em; margin: 0; }
   @media (max-width: 560px) {
     fieldset { grid-template-columns: minmax(0, 1fr); }
-    figure p { height: 7.5em; }
+    .text { height: 7.5em; }
   }
 </style>

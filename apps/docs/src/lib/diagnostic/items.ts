@@ -1,7 +1,7 @@
 /**
  * The placement quiz: its questions, and where each level sends you.
  *
- * Six levels, from arithmetic to probability. engine.ts searches them for the
+ * Seven levels, from arithmetic to probability. engine.ts searches them for the
  * lowest one the learner has not shown they know, and that level's module is
  * where they start.
  *
@@ -11,7 +11,7 @@
  * Math is plain Unicode (x², √, π), because these are too short to need KaTeX.
  */
 
-export type Level = 1 | 2 | 3 | 4 | 5 | 6;
+export type Level = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface Choice {
   text: string;
@@ -23,7 +23,7 @@ export interface Choice {
 export interface DiagnosticItem {
   id: string;
   level: Level;
-  /** A level opens with a `core` question and keeps `hard` ones for a tie-break. */
+  /** A level opens with `core` questions, and a `hard` one settles it when they got one of two. */
   difficulty: 'easy' | 'core' | 'hard';
   prompt: string;
   choices: Choice[];
@@ -35,11 +35,12 @@ export const LEVELS: Record<Level, { strand: string; entryModule: string }> = {
   2: { strand: 'Algebra', entryModule: 'm2-algebra' },
   3: { strand: 'Functions and angles', entryModule: 'm3-trigonometry' },
   4: { strand: 'Limits and slopes', entryModule: 'm4-precalc' },
-  5: { strand: 'Vectors and gradients', entryModule: 'm6-multivariable' },
-  6: { strand: 'Probability', entryModule: 'm8-probability' },
+  5: { strand: 'Derivatives', entryModule: 'm5-calculus' },
+  6: { strand: 'Vectors and gradients', entryModule: 'm6-multivariable' },
+  7: { strand: 'Probability', entryModule: 'm8-probability' },
 };
 
-/** For someone who knows all six. The quiz does not ask about information theory, so they start there. */
+/** For someone who knows all seven. The quiz does not ask about information theory, so they start there. */
 export const CLEARED_ALL = 'm9-information-theory';
 
 export const ITEMS: DiagnosticItem[] = [
@@ -87,7 +88,7 @@ export const ITEMS: DiagnosticItem[] = [
     prompt: 'What is 15% of 80?',
     choices: [
       { text: '12', correct: true },
-      { text: '1.2', misconception: 'misplaces the decimal (0.15 vs 0.0015)' },
+      { text: '1.2', misconception: 'misplaces the decimal (0.015 for 0.15)' },
       { text: '5.33' },
       { text: '15' },
     ],
@@ -341,8 +342,82 @@ export const ITEMS: DiagnosticItem[] = [
 
   // ---------------------------------------------------------------- Level 5
   {
-    id: 'l5-dot',
+    id: 'l5-power',
     level: 5,
+    difficulty: 'core',
+    prompt: 'What is the slope of y = x³ at x = 2?',
+    choices: [
+      { text: '12', correct: true },
+      { text: '8', misconception: 'gives the height of the curve there' },
+      { text: '6', misconception: 'multiplies 3 by 2 and forgets the square' },
+      { text: '4', misconception: 'drops the power by one and forgets to multiply by 3' },
+    ],
+  },
+  {
+    id: 'l5-chain',
+    level: 5,
+    difficulty: 'core',
+    prompt: 'What is the derivative of (3x + 1)²?',
+    choices: [
+      { text: '6(3x + 1)', correct: true },
+      { text: '2(3x + 1)', misconception: 'leaves out the slope of the inside' },
+      { text: '9', misconception: 'squares the slope of the inside' },
+      { text: '2x(3x + 1)' },
+    ],
+  },
+  {
+    id: 'l5-minimum',
+    level: 5,
+    difficulty: 'core',
+    prompt: 'A smooth curve reaches its lowest point at x = 3, where its height is 5. What is its slope there?',
+    choices: [
+      { text: '0', correct: true },
+      { text: '3', misconception: 'confuses the slope with the place' },
+      { text: '5', misconception: 'confuses the slope with the height' },
+      { text: 'As negative as it gets', misconception: 'expects the lowest point to have the lowest slope' },
+    ],
+  },
+  {
+    id: 'l5-exp',
+    level: 5,
+    difficulty: 'easy',
+    prompt: 'Which of these is its own derivative?',
+    choices: [
+      { text: 'eˣ', correct: true },
+      { text: 'x²' },
+      { text: 'sin x', misconception: 'remembers that sine comes back, which takes four derivatives' },
+      { text: 'ln x' },
+    ],
+  },
+  {
+    id: 'l5-product',
+    level: 5,
+    difficulty: 'hard',
+    prompt: 'What is the derivative of x · sin x?',
+    choices: [
+      { text: 'sin x + x · cos x', correct: true },
+      { text: 'cos x', misconception: 'multiplies the two derivatives' },
+      { text: 'x · cos x', misconception: 'only takes the derivative of the second part' },
+      { text: '1 + cos x', misconception: 'adds the two derivatives' },
+    ],
+  },
+  {
+    id: 'l5-second',
+    level: 5,
+    difficulty: 'hard',
+    prompt: 'A curve keeps rising, but less and less steeply. Its second derivative is ___.',
+    choices: [
+      { text: 'negative', correct: true },
+      { text: 'positive', misconception: 'confuses rising with a rising slope' },
+      { text: 'zero' },
+      { text: 'the same as its first derivative' },
+    ],
+  },
+
+  // ---------------------------------------------------------------- Level 6
+  {
+    id: 'l6-dot',
+    level: 6,
     difficulty: 'core',
     prompt: 'What is the dot product of (1, 2) and (3, 4)?',
     choices: [
@@ -353,8 +428,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-length',
-    level: 5,
+    id: 'l6-length',
+    level: 6,
     difficulty: 'easy',
     prompt: 'How long is the vector (3, 4)?',
     choices: [
@@ -365,8 +440,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-partial',
-    level: 5,
+    id: 'l6-partial',
+    level: 6,
     difficulty: 'core',
     prompt: 'If f(x, y) = x²y, what is its partial derivative with respect to x?',
     choices: [
@@ -377,8 +452,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-shape',
-    level: 5,
+    id: 'l6-shape',
+    level: 6,
     difficulty: 'core',
     prompt: 'A has 2 rows and 3 columns. B has 3 rows and 4 columns. What size is the matrix product AB?',
     choices: [
@@ -389,8 +464,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-right-angle',
-    level: 5,
+    id: 'l6-right-angle',
+    level: 6,
     difficulty: 'easy',
     prompt: 'Two arrows, neither of length zero, have a dot product of 0. What does that tell you?',
     choices: [
@@ -401,8 +476,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-gradient',
-    level: 5,
+    id: 'l6-gradient',
+    level: 6,
     difficulty: 'hard',
     prompt: 'You are standing on a hillside. The gradient of the height points ___.',
     choices: [
@@ -413,10 +488,10 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
 
-  // ---------------------------------------------------------------- Level 6
+  // ---------------------------------------------------------------- Level 7
   {
-    id: 'l6-two-coins',
-    level: 6,
+    id: 'l7-two-coins',
+    level: 7,
     difficulty: 'core',
     prompt: 'You flip two fair coins. What is the probability of getting two heads?',
     choices: [
@@ -427,8 +502,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l6-gambler',
-    level: 6,
+    id: 'l7-gambler',
+    level: 7,
     difficulty: 'core',
     prompt: 'A fair coin lands heads 5 times in a row. The probability the next flip is heads is ___.',
     choices: [
@@ -439,8 +514,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l6-ev',
-    level: 6,
+    id: 'l7-ev',
+    level: 7,
     difficulty: 'hard',
     prompt: 'You roll one fair six-sided die and win its face value in dollars. The expected payout is ___.',
     choices: [
@@ -451,8 +526,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l6-cond',
-    level: 6,
+    id: 'l7-cond',
+    level: 7,
     difficulty: 'hard',
     prompt: 'Draw one card from a standard deck. Given that it is a face card (J, Q, K), the probability it is a King is ___.',
     choices: [
@@ -463,8 +538,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l6-dist',
-    level: 6,
+    id: 'l7-dist',
+    level: 7,
     difficulty: 'easy',
     prompt: 'On a bell-shaped (normal) distribution, most of the data lies ___.',
     choices: [
@@ -475,8 +550,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l6-range',
-    level: 6,
+    id: 'l7-range',
+    level: 7,
     difficulty: 'easy',
     prompt: 'Which of these can NOT be a probability?',
     choices: [

@@ -61,6 +61,8 @@
   const holding = $derived(held === null ? null : live[held]);
   const brackets = $derived(live.some((p) => p.inside));
   const pairs = $derived(hasPair(live));
+  /** Taking a factor out and putting it back is not another way to write it. */
+  const ways = $derived(new Set(lines.map(writeLine)).size);
   const shared = $derived(live.length > 1 ? live.reduce((g, p) => gcd(g, p.k), 0) : 1);
 
   function choose(i: number) {
@@ -183,7 +185,7 @@
     {:else if pairs}
       <p>No brackets left. Tap two terms that match to add them.</p>
     {:else}
-      <p>As short as it gets. The same number, {lines.length} ways. Try another <Tex math={letter} />.</p>
+      <p>As short as it gets. The same number, {ways} ways. Try another <Tex math={letter} />.</p>
       {#if shared > 1}
         <button type="button" class="go" onclick={takeOut}>Take out the <Tex math={String(shared)} /></button>
       {/if}

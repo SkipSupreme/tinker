@@ -56,7 +56,6 @@ Those are the two spots you found by hand.
   title="Where does it bottom out?"
   prompt="$x =$"
   answer={3}
-  tolerance={0.02}
   hint="Find $f'(x)$ first. Then ask which $x$ makes it 0."
   why="The slope is $2x - 6$, and that's 0 when $x = 3$. To the left the curve falls and to the right it climbs."
   mistakes={{
@@ -113,7 +112,6 @@ You already know one from sitting in a car. If $f$ is where the car is, $f'$ is 
   title="Differentiate twice"
   prompt="$f''(-1) =$"
   answer={-6}
-  tolerance={0.05}
   hint="Take the derivative, then take the derivative of that. Put the $-1$ in at the very end."
   why="$x^3$ becomes $3x^2$ and then $6x$, and at $-1$ that's $-6$."
   mistakes={{
@@ -142,7 +140,6 @@ On $x^3$ at 0, the arc comes out as a straight line. $f''$ is 0 and has nothing 
   title="Run the second test"
   prompt="$f''(1) =$"
   answer={6}
-  tolerance={0.05}
   hint="You need the slope of the slope. Differentiate twice, then put in 1."
   why="$f'(x) = 3x^2 - 3$ and $f''(x) = 6x$, which is 6 at $x = 1$."
   mistakes={{
@@ -198,7 +195,6 @@ Last time you used the slope to pick a direction and take a step. With one weigh
   title="Train it in one move"
   prompt="$w =$"
   answer={0.5}
-  tolerance={0.004}
   hint="At the bottom the slope is 0. Which $w$ does that?"
   why="$4(2w - 1)$ is 0 when $2w = 1$. At $w = 0.5$ the guess is exactly 1. And $L''$ is 8 for every $w$, so the whole curve is one cup and this is the bottom of it."
   mistakes={{

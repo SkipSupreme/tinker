@@ -27,7 +27,7 @@ export const BROKEN: Broken[] = [
     fault: 'starved',
     recipe: { ...short, text: 145 },
     hint: 'The line and the dots disagree. The dots are text it never trained on.',
-    why: "It had one speech to read, 145 characters, over and over. By now it can recite it. On anything else it does far worse than guessing at random, because it's sure of itself and wrong.",
+    why: "It had the first 145 characters of the play to read and nothing else, over and over. By now it can recite them. On anything else it does far worse than guessing at random, because it's sure of itself and wrong.",
   },
   {
     fault: 'cold',

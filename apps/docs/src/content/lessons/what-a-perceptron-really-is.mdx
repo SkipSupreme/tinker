@@ -43,7 +43,6 @@ The name goes back to 1943, when Warren McCulloch and Walter Pitts described bra
   title="Work out z"
   prompt="$z =$"
   answer={0.5}
-  tolerance={0.01}
   hint="Multiply the pairs, add them up, then add the bias. The bias is negative."
   why="$1 + 1 - 1.5 = 0.5$, and that's above 0, so the neuron says 1. At the other three inputs $z$ is $-0.5$ or $-1.5$. This neuron does AND."
   mistakes={{
@@ -79,7 +78,6 @@ With three inputs the line becomes a flat sheet. With 64 there's nothing left to
   title="Put the line somewhere"
   prompt="$b =$"
   answer={-1}
-  tolerance={0.01}
   hint="On the line, what do the weighted sum and the bias come to together?"
   why="$0.5 + 0.5 + b$ has to be 0, so $b = -1$. That line runs through $[1, 0]$ and $[0, 1]$ too."
   mistakes={{
@@ -106,7 +104,6 @@ The bias is what lets the line leave the corner.
   title="Nothing in"
   prompt="it says"
   answer={1}
-  tolerance={0.01}
   hint="Both inputs are 0. What's left of the sum?"
   why="Both products are 0, so all that's left is the bias, 1. That's more than 0, so the neuron says 1."
   mistakes={{
@@ -132,7 +129,6 @@ Now press XOR, which wants a 1 when exactly one of the inputs is 1. Keep fixing 
   title="Do one fix by hand"
   prompt="new bias ="
   answer={-1.5}
-  tolerance={0.01}
   hint="It says 1 and should say 0. Does its sum have to go up or down?"
   why="Its sum was $1 - 1 = 0$, and that counts as a yes. The fix takes 0.5 off the first weight and 0.5 off the bias. Now the sum is $0.5 - 1.5 = -1$, so the neuron says 0."
   mistakes={{

@@ -21,6 +21,9 @@ export interface Recipe {
 
 export const RECIPE: Recipe = { seed: 'hamlet', lr: 3e-3, warmup: 100, steps: 2000, batch: 32 };
 
+/** What someone typed as a seed, without characters nobody can see. In a file each of those takes six bytes, and the header has 512. */
+export const readSeed = (typed: string): string => typed.replace(/[\p{Cc}\p{Cs}]/gu, '').trim() || RECIPE.seed;
+
 const ADAMW = { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm: 1 };
 const PROMPT = 'ROMEO:\n';
 const KNOBS: Knobs = { temperature: 0.8, topK: 65, topP: 1 };
@@ -90,7 +93,8 @@ export async function* train(engine: Engine, corpus: CorpusBundle, recipe: Recip
       }
       yield { kind: 'stop', stop: { step, loss, text: written } };
     }
-    if (last) return;
+    // Someone may have said so while it was writing.
+    if (last || enough()) return;
     const { x, y } = getBatch(text, batch, engine.cfg.contextLen, where);
     const loss = await engine.trainStep(x, recipe.unshifted ? x : y, cosineLR(step, warmup, steps, lr, lr / 10), step + 1, ADAMW);
     yield { kind: 'step', loss };

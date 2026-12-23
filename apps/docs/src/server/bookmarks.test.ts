@@ -33,6 +33,21 @@ describe('createBookmark', () => {
     expect(await listBookmarks(db.client, USER)).toHaveLength(1);
   });
 
+  it('saves it after all when another tab removes the old one in between', async () => {
+    const { id: old } = await createBookmark(db.client, USER, 'derivative', null);
+    // Removes it after the insert that found it there, and before the look at which one it is.
+    db.sqlite.function('remove_it', () => 0);
+    const client = new Proxy(db.client, {
+      get(target, key) {
+        if (key === 'select') db.sqlite.prepare('delete from bookmark where id = ?').run(old);
+        return Reflect.get(target, key);
+      },
+    });
+    const { id, created } = await createBookmark(client, USER, 'derivative', null);
+    expect(created).toBe(true);
+    expect((await listBookmarks(db.client, USER)).map((b) => b.id)).toEqual([id]);
+  });
+
   it('clears out the doubles from before', () => {
     const old = new Database(':memory:');
     const files = migrations();

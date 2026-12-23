@@ -10,7 +10,11 @@ const { svelte } = await import(pathToFileURL(engine.resolve('@sveltejs/vite-plu
 export default {
   root: fileURLToPath(new URL('.', import.meta.url)),
   cacheDir: `${repo}node_modules/.cache/bench`,
-  plugins: [svelte({ configFile: false })],
+  plugins: [
+    svelte({ configFile: false }),
+    // Vite watches its own folder, so without this it never hears about a new widget.
+    { name: 'watch-widgets', configureServer: (server) => void server.watcher.add(`${repo}apps/docs/src/components`) },
+  ],
   resolve: {
     dedupe: ['svelte', 'katex'],
     alias: [

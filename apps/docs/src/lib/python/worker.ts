@@ -35,9 +35,11 @@ async function start(): Promise<void> {
   const run = python.runPython(RUN);
 
   self.onmessage = ({ data: { source, ask } }: MessageEvent<Job>) => {
-    const result = run(source, python.toPy(ask));
+    const names = python.toPy(ask);
+    const result = run(source, names);
     const ran: Ran = result.toJs({ dict_converter: Object.fromEntries });
     result.destroy();
+    names.destroy();
     // Python's None arrives as undefined.
     self.postMessage({ ...ran, values: ran.values.map((v) => v ?? null), error: ran.error ?? null });
   };

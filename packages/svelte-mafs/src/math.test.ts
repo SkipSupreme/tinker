@@ -6,6 +6,7 @@ import {
   nearestPowerOfTen,
   snapAngleToDegrees,
   inferLabels,
+  multiples,
 } from "./math.js";
 
 describe("clamp", () => {
@@ -116,6 +117,18 @@ describe("snapAngleToDegrees", () => {
   });
 });
 
+describe("multiples", () => {
+  it("has both ends, whatever rounding does to them", () => {
+    expect(multiples(0.1, 0, 0.3)).toHaveLength(4);
+    expect(multiples(0.1, -0.3, 0.3)).toHaveLength(7);
+    expect(multiples(1e-13, 0, 1e-12)).toHaveLength(11);
+  });
+  it("has nothing when there is nothing in between", () => {
+    expect(multiples(1, 0.2, 0.8)).toEqual([]);
+    expect(multiples(1, 0, Infinity)).toEqual([]);
+  });
+});
+
 describe("inferLabels", () => {
   it("picks nice integer ticks for [0, 10]", () => {
     const labels = inferLabels(0, 10, 5);
@@ -158,6 +171,10 @@ describe("inferLabels", () => {
     const labels = inferLabels(10, 0, 5);
     expect(labels[0]).toBe(0);
     expect(labels.at(-1)).toBe(10);
+  });
+  it("comes to an end where a step no longer changes the number", () => {
+    const labels = inferLabels(1e16, 1e16 + 2);
+    expect(labels).toEqual([1e16, 1e16 + 2]);
   });
   it("empty range returns single label", () => {
     expect(inferLabels(5, 5, 5)).toEqual([5]);

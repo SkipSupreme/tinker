@@ -120,6 +120,7 @@ export function writeCheckpoint(flat: F32, meta: CheckpointMeta): Blob {
   if (flat.length !== expected) {
     throw new Error(`writeCheckpoint: got ${flat.length} weights, expected ${expected}`);
   }
+  if (!flat.every(Number.isFinite)) throw new Error('writeCheckpoint: a weight is not a number');
   const json = new TextEncoder().encode(JSON.stringify(meta));
   if (json.length > HEADER_BYTES) {
     throw new Error(`writeCheckpoint: header is ${json.length} bytes, max ${HEADER_BYTES}`);
@@ -150,6 +151,14 @@ export function readCheckpoint(buf: ArrayBuffer, expected: ModelConfig): {
   if (meta.format !== MAGIC) {
     throw new Error(`readCheckpoint: bad format '${meta.format}', want '${MAGIC}'`);
   }
+  // People open files from anywhere, and the page prints these.
+  const isFine =
+    typeof meta.seed === 'string' &&
+    typeof meta.vocabHash === 'string' &&
+    Number.isSafeInteger(meta.iter) && meta.iter >= 0 &&
+    Number.isFinite(meta.valLoss) &&
+    !Number.isNaN(Date.parse(meta.createdAt));
+  if (!isFine) throw new Error('readCheckpoint: something in the header is missing or makes no sense');
   const c = meta.config;
   const keys: (keyof ModelConfig)[] = ['vocabSize', 'contextLen', 'dModel', 'nHead', 'nLayer', 'dFF'];
   for (const k of keys) {
@@ -165,6 +174,7 @@ export function readCheckpoint(buf: ArrayBuffer, expected: ModelConfig): {
   // Copy the float section so the returned arrays don't alias the input buffer.
   const flat = new Float32Array(buf.byteLength - HEADER_BYTES >> 2);
   flat.set(new Float32Array(buf, HEADER_BYTES));
+  if (!flat.every(Number.isFinite)) throw new Error('readCheckpoint: a weight is not a number');
   const params = unflattenParams(flat, expected);
   return { meta, params };
 }

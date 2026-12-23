@@ -5,8 +5,7 @@ import { VOCAB } from './text';
 import type { RunLog } from './train';
 
 const SHELF = 'tinker-m18';
-const FILE = '/m18/mine.bin';
-const LOG = '/m18/mine.json';
+const MINE = '/m18/mine';
 
 export interface Saved {
   file: ArrayBuffer;
@@ -30,12 +29,13 @@ export const fileName = (seed: string, steps: number): string => `tinker-${seed.
 
 /** False when this browser won't store it, as in some private windows. */
 export async function keepModel(file: Blob, run: RunLog | null): Promise<boolean> {
+  // One record, so the model and its log always come from the same run.
+  const record = new FormData();
+  record.set('file', file);
+  if (run) record.set('run', JSON.stringify(run));
   try {
     const shelf = await caches.open(SHELF);
-    // First, so that a model can end up without a log but never with the wrong one.
-    await shelf.delete(LOG);
-    await shelf.put(FILE, new Response(file));
-    if (run) await shelf.put(LOG, Response.json(run));
+    await shelf.put(MINE, new Response(record));
     return true;
   } catch {
     return false;
@@ -45,8 +45,10 @@ export async function keepModel(file: Blob, run: RunLog | null): Promise<boolean
 export async function savedModel(): Promise<Saved | null> {
   try {
     const shelf = await caches.open(SHELF);
-    const [file, log] = await Promise.all([shelf.match(FILE), shelf.match(LOG)]);
-    return file ? { file: await file.arrayBuffer(), run: log ? await log.json() : null } : null;
+    const record = await (await shelf.match(MINE))?.formData();
+    const file = record?.get('file');
+    const run = record?.get('run');
+    return file instanceof Blob ? { file: await file.arrayBuffer(), run: typeof run === 'string' ? JSON.parse(run) : null } : null;
   } catch {
     return null;
   }

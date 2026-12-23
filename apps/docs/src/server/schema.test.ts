@@ -54,7 +54,7 @@ describe('stepCheck table', () => {
       isCorrect: false,
       createdAt: new Date(),
     });
-    const r = db.client.select().from(stepCheck).where(eq(stepCheck.id, 'sc-2')).get();
+    const r = await db.client.select().from(stepCheck).where(eq(stepCheck.id, 'sc-2')).get();
     expect(r?.rating).toBeNull();
   });
 });
@@ -96,7 +96,7 @@ describe('fsrsCard table', () => {
       stability: 0,
       difficulty: 0,
     });
-    const r = db.client.select().from(fsrsCard).where(eq(fsrsCard.stepId, 'fresh-step')).get();
+    const r = await db.client.select().from(fsrsCard).where(eq(fsrsCard.stepId, 'fresh-step')).get();
     expect(r?.lastReview).toBeNull();
     expect(r?.state).toBe(0);
     expect(r?.reps).toBe(0);

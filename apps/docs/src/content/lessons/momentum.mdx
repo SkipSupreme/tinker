@@ -46,7 +46,6 @@ People like to picture a heavy ball rolling downhill, and $\mathbf{v}$ is often 
   title="Three steps by hand"
   prompt="$v$ ="
   answer={2.71}
-  tolerance={0.01}
   hint="Go one step at a time. Fade the old total first, then add the new slope."
   why="It goes 1, then $0.9 + 1 = 1.9$, then $1.71 + 1 = 2.71$. The oldest slope has faded twice and still counts for 0.81."
   mistakes={{
@@ -89,7 +88,6 @@ It also explains why you could push the learning rate past Lesson 1's limit. The
   title="A slope that never changes"
   prompt="$v$ ="
   answer={5}
-  tolerance={0.01}
   hint="Once it has settled, fading and adding cancel out. Which $v$ is the same again after you take $0.8v$ and add 1?"
   why="5 fades to 4 and gets its 1 back. In general it's $\frac{1}{1 - \beta}$ times the slope."
   mistakes={{

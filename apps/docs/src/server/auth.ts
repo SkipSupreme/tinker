@@ -1,8 +1,9 @@
 import { waitUntil } from 'cloudflare:workers';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { isAPIError } from 'better-auth/api';
 import { and, eq, like } from 'drizzle-orm';
-import { getDb } from './db';
+import { getDb, reason } from './db';
 import { sendPasswordReset } from './email';
 import * as schema from './schema';
 
@@ -48,6 +49,14 @@ export function createAuth(env: AuthEnv) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.PUBLIC_SITE_URL,
     trustedOrigins: [env.PUBLIC_SITE_URL],
+    // Its own logging prints whole queries, with the email and the password hash in them.
+    logger: { log: (level, message, ...rest) => console[level]('[auth]', reason(message), ...rest.map(reason)) },
+    onAPIError: {
+      onError: (e) => {
+        // A wrong password is for the page to say.
+        if (!isAPIError(e) || e.statusCode >= 500) console.error('[auth]', reason(e));
+      },
+    },
     emailAndPassword: {
       enabled: true,
       autoSignIn: true,
@@ -62,7 +71,7 @@ export function createAuth(env: AuthEnv) {
           await sendPasswordReset(env.RESEND_API_KEY ?? '', user.email, link.href);
         } catch (e) {
           // The page can't mention it, because that would say the account exists.
-          console.error('[auth] reset email failed:', e instanceof Error ? e.message : e);
+          console.error('[auth] reset email failed:', reason(e));
         }
       },
       onPasswordReset: ({ user }) => forgetResetLinks(user.id),
@@ -85,10 +94,9 @@ export function createAuth(env: AuthEnv) {
         secure: isHttps,
         httpOnly: true,
       },
-      // Cloudflare Workers receive the real client IP in `cf-connecting-ip`;
-      // without listing it here Better Auth's rate limiter falls back to
-      // x-forwarded-for, which Workers don't always populate, and silently
-      // skips rate limiting when neither is present.
+      // Cloudflare puts the visitor's address in `cf-connecting-ip`. Without one of
+      // these, Better Auth counts everybody together, and a few strangers with wrong
+      // passwords would lock out the whole site.
       ipAddress: {
         ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for'],
       },
@@ -138,11 +146,16 @@ export type SessionContext = {
   };
 };
 
+/**
+ * Who a request comes from. It never makes the session last longer. That takes a
+ * new cookie as well, which only /api/auth/get-session sends, and every page asks
+ * that one itself.
+ */
 export async function getSession(
   auth: Auth,
   headers: Headers,
 ): Promise<SessionContext | null> {
-  const result = await auth.api.getSession({ headers });
+  const result = await auth.api.getSession({ headers, query: { disableRefresh: true } });
   if (!result || !result.user || !result.session) return null;
   return result as unknown as SessionContext;
 }

@@ -7,136 +7,16 @@
    */
   import { Tex } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { isBranch, parse, show, SIGN, spoken, trouble, valueOf, work, write, type Branch, type Op, type Tree } from './expression';
 
   interface Props {
     expression?: string;
   }
   let { expression }: Props = $props();
 
-  type Op = '+' | '-' | '*' | '/' | '^';
-  type Leaf = { value: number };
-  type Branch = { op: Op; left: Tree; right: Tree };
-  /** The minus in −2². It turns its branch over as soon as that is a number. */
-  type Minus = { minus: Tree };
-  type Tree = Leaf | Branch | Minus;
-
-  const isBranch = (tree: Tree): tree is Branch => 'op' in tree;
-
   // The same numbers and signs in the same order, bracketed every way there is.
   const GROUPINGS = ['1 + 3 * 2^2', '(1 + 3) * 2^2', '1 + (3 * 2)^2', '(1 + 3 * 2)^2', '((1 + 3) * 2)^2'];
   const SAY: Record<Op, string> = { '+': 'plus', '-': 'minus', '*': 'times', '/': 'divided by', '^': 'to the power of' };
-  const SIGN: Record<Op, string> = { '+': '+', '-': '-', '*': '\\times', '/': '\\div', '^': '\\text{\\textasciicircum}' };
-  const MOST = 1e9;
-
-  /** Reads an expression, or throws a sentence about what is wrong with it. */
-  function parse(source: string): Tree {
-    const text = source
-      .replaceAll('**', '^')
-      .replace(/[×·]/g, '*')
-      .replaceAll('÷', '/')
-      .replaceAll('−', '-')
-      .replaceAll('²', '^2')
-      .replaceAll('³', '^3');
-    let at = 0;
-    const next = () => {
-      while (text[at] === ' ') at++;
-      return text[at] ?? '';
-    };
-    const take = <T extends string>(...signs: T[]) => (signs.includes(next() as T) ? (text[at++] as T) : null);
-
-    function sum(): Tree {
-      let left = product();
-      for (let op; (op = take('+', '-')); ) left = { op, left, right: product() };
-      return left;
-    }
-    function product(): Tree {
-      let left = signed();
-      for (let op; (op = take('*', '/')); ) left = { op, left, right: signed() };
-      return left;
-    }
-    // Weaker than a power, so −2² is −(2²).
-    function signed(): Tree {
-      if (!take('-')) return power();
-      const minus = signed();
-      return 'value' in minus ? { value: -minus.value } : { minus };
-    }
-    function power(): Tree {
-      const left = atom();
-      return take('^') ? { op: '^', left, right: signed() } : left;
-    }
-    function atom(): Tree {
-      if (take('(')) {
-        const inside = sum();
-        if (!take(')')) throw new Error('One of the brackets never closes.');
-        return inside;
-      }
-      const here = next();
-      const from = at;
-      while (/[\d.]/.test(text[at] ?? '')) at++;
-      const digits = text.slice(from, at);
-      if (digits) {
-        const value = Number(digits);
-        if (Number.isNaN(value)) throw new Error(`${digits} isn't a number I know.`);
-        return { value };
-      }
-      if (!here) throw new Error('Something is missing at the end.');
-      if (here === ')') throw new Error('Something is missing before the closing bracket.');
-      if ('+-*/^'.includes(here)) throw new Error(`Something is missing before the ${here} sign.`);
-      throw new Error(`I don't know what to do with ${here}.`);
-    }
-
-    const tree = sum();
-    const left = next();
-    if (left === ')') throw new Error('There is a closing bracket with nothing to close.');
-    if (/[\d(]/.test(left)) throw new Error(`There is no sign before the ${left}. If you mean times, type *.`);
-    if (left) throw new Error(`I don't know what to do with ${left}.`);
-    return tree;
-  }
-
-  function work(op: Op, l: number, r: number): number {
-    if (op === '+') return l + r;
-    if (op === '-') return l - r;
-    if (op === '*') return l * r;
-    if (op === '/') return l / r;
-    return l ** r;
-  }
-
-  /** Why an operation can't be done, or nothing if it can. */
-  function trouble(op: Op, l: number, r: number): string {
-    if (op === '/' && r === 0)
-      return l === 0 ? 'Any number times 0 gives 0, so this has no single answer.' : `Nothing times 0 gives ${spoken(l)}, so this has no answer.`;
-    if (op === '^' && l === 0 && r === 0) return "People don't agree about 0 to the power of 0, so I'll leave that one alone.";
-    if (op === '^' && l === 0 && r < 0) return 'That would mean dividing by 0, so it has no answer.';
-    const value = work(op, l, r);
-    if (Number.isNaN(value)) return "I can't work out a power like that.";
-    return Math.abs(value) > MOST ? 'That comes to more than this picture can hold.' : '';
-  }
-
-  /** Four decimal places, with … when there are more. */
-  function show(value: number): string {
-    const near = Math.round(value * 1e4) / 1e4 + 0;
-    return Math.abs(near - value) < 1e-9 ? String(near) : `${(Math.trunc(value * 1e4) / 1e4).toFixed(4)}\\ldots`;
-  }
-  const spoken = (value: number) => show(value).replace('\\ldots', '…');
-
-  /** The expression as it stands, with finished branches written as numbers. */
-  function write(tree: Tree): { tex: string; strength: number; minusFirst: boolean } {
-    const value = valueOf(tree);
-    if (value !== null) return { tex: show(value), strength: value < 0 ? 3 : 9, minusFirst: value < 0 };
-    const bracket = (part: { tex: string }) => `(${part.tex})`;
-    if (!isBranch(tree)) {
-      const inside = write((tree as Minus).minus);
-      return { tex: `-${inside.strength < 4 ? bracket(inside) : inside.tex}`, strength: 3, minusFirst: true };
-    }
-    const left = write(tree.left);
-    const right = write(tree.right);
-    if (tree.op === '^') return { tex: `${left.strength < 9 ? bracket(left) : left.tex}^{${right.tex}}`, strength: 4, minusFirst: false };
-    const strength = tree.op === '+' || tree.op === '-' ? 1 : 2;
-    const first = left.strength < strength ? bracket(left) : left.tex;
-    const second = right.strength <= strength || right.minusFirst ? bracket(right) : right.tex;
-    return { tex: `${first} ${SIGN[tree.op]} ${second}`, strength, minusFirst: left.minusFirst && first === left.tex };
-  }
-
   let source = $state(expression ?? GROUPINGS[0]);
   let done: Map<Tree, number> = $state.raw(new Map());
   let lines: string[] = $state([]);
@@ -152,13 +32,7 @@
       return { tree: null, problem: source.trim() ? (e as Error).message : 'Type an expression to see its tree.' };
     }
   });
-  function valueOf(tree: Tree): number | null {
-    if ('value' in tree) return tree.value + 0;
-    if (isBranch(tree)) return done.get(tree) ?? null;
-    const inside = valueOf(tree.minus);
-    return inside === null ? null : -inside + 0;
-  }
-  const isReady = (tree: Branch) => valueOf(tree) === null && valueOf(tree.left) !== null && valueOf(tree.right) !== null;
+  const isReady = (tree: Branch) => valueOf(tree, done) === null && valueOf(tree.left, done) !== null && valueOf(tree.right, done) !== null;
 
   function load(next: string) {
     source = next;
@@ -168,18 +42,18 @@
   }
 
   function press(tree: Branch) {
-    if (valueOf(tree) !== null) return;
+    if (valueOf(tree, done) !== null) return;
     if (!isReady(tree)) {
       note = 'Not yet. That one is waiting for a branch below it.';
       return;
     }
-    const l = valueOf(tree.left)!;
-    const r = valueOf(tree.right)!;
+    const l = valueOf(tree.left, done)!;
+    const r = valueOf(tree.right, done)!;
     note = trouble(tree.op, l, r);
     if (note) return;
     done = new Map(done).set(tree, work(tree.op, l, r));
-    lines.push(write(parsed.tree!).tex);
-    const answer = valueOf(parsed.tree!);
+    lines.push(write(parsed.tree!, done).tex);
+    const answer = valueOf(parsed.tree!, done);
     if (answer === null) return;
     note = expression ? 'Done.' : 'Done. Now try another grouping.';
     if (!(source in answers)) celebrateCorrect(stage);
@@ -197,7 +71,7 @@
     let across = 0;
     let deepest = 0;
     function leaf(tree: Tree) {
-      const wide = Math.max(SIZE, 10 * spoken(valueOf(tree) ?? 0).length + 16);
+      const wide = Math.max(SIZE, 10 * spoken(valueOf(tree, done) ?? 0).length + 16);
       across += wide + GAP;
       return across - GAP - wide / 2;
     }
@@ -215,7 +89,7 @@
     return { spots, twigs, width: across - GAP, height: SIZE + DOWN * deepest };
   });
   const operations = $derived(drawing.spots.filter((s) => isBranch(s.tree)).length);
-  const name = (tree: Tree) => (valueOf(tree) === null ? 'a branch' : spoken(valueOf(tree)!));
+  const name = (tree: Tree) => (valueOf(tree, done) === null ? 'a branch' : spoken(valueOf(tree, done)!));
 </script>
 
 <div class="widget">
@@ -231,7 +105,7 @@
             {/each}
           </svg>
           {#each drawing.spots as { tree, x, y } (tree)}
-            {@const value = valueOf(tree)}
+            {@const value = valueOf(tree, done)}
             {#if isBranch(tree)}
               <button
                 type="button"

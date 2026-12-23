@@ -33,7 +33,6 @@ The valley stayed the same and so did the rule. You only changed how far each st
   title="Where does it come loose?"
   prompt="learning rate ="
   answer={1}
-  tolerance={0.01}
   hint="Try 0.9 and then 1.1, in the picture or on paper. Do the numbers shrink or grow?"
   why="At exactly 1 it jumps from $w$ to $-w$ and back forever, at the same height. Anything above that climbs."
   mistakes={{
@@ -67,7 +66,6 @@ Nearly everything that trains a network is a version of this. Most of the module
   title="One step by hand"
   prompt="$w$ after one step ="
   answer={1}
-  tolerance={0.01}
   hint="Find the slope at $w = 2$ first. What does the $+\,3$ do to a slope?"
   why="The slope is $2w$, so it's 4 here. A quarter of that is 1, and $2 - 1 = 1$. The 3 lifts the whole curve and tilts none of it."
   mistakes={{
@@ -106,7 +104,6 @@ The sharper the valley, the shorter your steps have to be.
   title="A sharper valley"
   prompt="learning rate ="
   answer={0.2}
-  tolerance={0.004}
   hint="$\lambda$ is the second derivative. Differentiate $5w^2$ twice."
   why="The first derivative is $10w$ and the second is 10, so the limit is $\frac{2}{10}$. It bends five times as sharply as $w^2$, and the limit is a fifth as big."
   mistakes={{

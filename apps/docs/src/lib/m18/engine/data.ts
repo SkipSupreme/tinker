@@ -1,6 +1,6 @@
-// tiny-shakespeare-char data utilities. Mirrors nanoGPT's get_batch + char
+// tiny-shakespeare-char data utilities, after nanoGPT's get_batch and character
 // tokenizer. Loaded once per page from /m18/tinyshakespeare.txt and split
-// 90/10 train/val.
+// 90/10 train/val. scripts/m18/README.md lists where it differs.
 
 export interface CorpusBundle {
   trainIds: Int32Array;
@@ -36,6 +36,8 @@ export function getBatch(
 ): { x: Int32Array; y: Int32Array } {
   const x = new Int32Array(B * T);
   const y = new Int32Array(B * T);
+  // nanoGPT's range is one longer. This one leaves out the very last piece of
+  // text, and changing it would change every recorded run.
   const range = data.length - T - 1;
   for (let b = 0; b < B; b++) {
     const ix = Math.floor(rng() * range);

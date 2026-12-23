@@ -1,84 +1,109 @@
 #!/usr/bin/env node
 // Takes lessons the way a learner does: works every widget, gets every question
-// wrong and then right, and finishes. Then checks it all again on a phone.
+// wrong and then right, and finishes. Then does the walk again on a phone.
 //   node scripts/qa/lessons.mjs [--base URL] [--only slug,slug] [--workers 4] [--browser webkit]
 //     --quick        skip the widgets, only walk the steps and questions
 //     --shots DIR    save a picture of every step
 //     --out FILE     save the findings as JSON
-import { chromium, webkit } from '@playwright/test';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exercise, tick } from './exercise.mjs';
 import { answer } from './learner.mjs';
+import { lessons } from './lessons-in-repo.mjs';
+import { collector, launch, picture, runAll } from './run.mjs';
 
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { base: str, only: str, workers: str, browser: str, shots: str, out: str, quick: { type: 'boolean' } } });
 const BASE = args.base ?? 'https://learntinker.com';
-const files = fileURLToPath(new URL('../../apps/docs/src/content/lessons/', import.meta.url));
-const slugs = args.only ? args.only.split(',') : readdirSync(files).filter((f) => f.endsWith('.mdx')).map((f) => f.slice(0, -4));
 const probe = { path: fileURLToPath(new URL('./probe.js', import.meta.url)) };
 const DESKTOP = { width: 1100, height: 1000 };
 const PHONE = { width: 375, height: 760 };
+const SMALLEST = { width: 320, height: 640 };
 if (args.shots) mkdirSync(args.shots, { recursive: true });
 
-async function take(browser, slug) {
-  const issues = [];
+async function take(browser, { slug, widgets }) {
+  const { issues, add } = collector();
   let where = 'load';
-  const add = (at, list) => { for (const i of list) if (!issues.some((k) => k.type === i.type && k.detail === i.detail)) issues.push({ where: at, ...i }); };
   const fail = (type) => (detail) => add(where, [{ type, detail }]);
-  const context = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce', hasTouch: true });
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  await page.addInitScript(probe);
-  page.on('pageerror', (e) => fail('exception')(e.message.split('\n')[0].slice(0, 200)));
-  page.on('console', (m) => m.type() === 'error' && fail('console-error')(m.text().split('\n')[0].slice(0, 200)));
-  page.on('response', (r) => r.status() >= 400 && fail('failed-request')(`${r.status()} ${new URL(r.url()).pathname}`));
+  const measure = async (el, ...checks) => { for (const check of checks) add(where, await el.evaluate((n, c) => window.__qa[c](n), check)); };
 
-  let links = [];
-  try {
+  /** The first step, in a browser that has never been here. */
+  async function open(viewport) {
+    where = 'load';
+    const context = await browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(probe);
+    page.on('pageerror', (e) => fail('exception')(e.message.split('\n')[0].slice(0, 200)));
+    page.on('console', (m) => m.type() === 'error' && fail('console-error')(m.text().split('\n')[0].slice(0, 200)));
+    page.on('response', (r) => r.status() >= 400 && fail('failed-request')(`${r.status()} ${new URL(r.url()).pathname}`));
     const res = await page.goto(`${BASE}/lessons/${slug}/`, { waitUntil: 'load' });
-    if (!res?.ok()) return { slug, links, issues: [{ where, type: 'missing-page', detail: `HTTP ${res?.status()}` }] };
+    if (!res?.ok()) throw new Error(`HTTP ${res?.status()}`);
     await page.waitForSelector('[data-step][data-state="open"]');
     await page.evaluate(() => document.fonts.ready);
-    const steps = page.locator('[data-step]');
-    const total = await steps.count();
+    const found = await page.locator('[data-step] astro-island').count();
+    if (found !== widgets.length) fail('missing-widget')(`the lesson has ${widgets.length} widgets and the page has ${found}`);
+    return page;
+  }
 
-    for (let i = 0; i < total; i++) {
+  /** Waits until the widgets of a step are running, and makes sure there is something to see. */
+  async function start(step) {
+    const islands = step.locator('astro-island');
+    for (let w = 0; w < await islands.count(); w++) {
+      await islands.nth(w).scrollIntoViewIfNeeded();
+      const runs = await islands.nth(w).evaluate((el) => new Promise((done) => {
+        const until = performance.now() + 7000;
+        const look = () => {
+          if (!el.hasAttribute('ssr')) done(true);
+          else if (performance.now() > until) done(false);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }));
+      if (!runs) fail('never-hydrated')(`widget ${w + 1} never started`);
+      else if (!(await islands.nth(w).evaluate((el) => window.__qa.drawn(el)))) fail('empty-widget')(`widget ${w + 1} shows nothing`);
+    }
+    return islands;
+  }
+
+  /** From the first step to the last. `look` sees each one while it is open, and again once its question is answered. */
+  async function walk(page, on, look) {
+    const steps = page.locator('[data-step]');
+    for (let i = 0; i < await steps.count(); i++) {
       const step = steps.nth(i);
-      where = `step ${i + 1} "${(await step.locator('.step-title').first().innerText({ timeout: 500 }).catch(() => '')).trim()}"`;
-      if (await step.getAttribute('data-state') !== 'open') { fail('stuck')('this step did not open'); break; }
-      const islands = step.locator('astro-island');
-      for (let w = 0; w < await islands.count(); w++) {
-        await islands.nth(w).scrollIntoViewIfNeeded();
-        await islands.nth(w).evaluate((el) => new Promise((done, no) => {
-          const t = setTimeout(() => no(new Error('widget never started')), 7000);
-          const look = () => (el.hasAttribute('ssr') ? requestAnimationFrame(look) : (clearTimeout(t), done()));
-          look();
-        })).catch((e) => fail('never-hydrated')(e.message.split('\n')[0]));
-      }
+      const title = await step.locator('.step-title').first().innerText({ timeout: 500 }).catch(() => '');
+      const at = `${on} step ${i + 1} "${title.trim()}"`;
+      where = at;
+      if (await step.getAttribute('data-state') !== 'open') return fail('stuck')('this step did not open');
+      const islands = await start(step);
       await tick(page, 200);
-      if (args.shots) await step.screenshot({ path: `${args.shots}/${slug}.${String(i + 1).padStart(2, '0')}.png` });
-      for (const f of ['layout', 'names']) add(where, await step.evaluate((el, f) => window.__qa[f](el), f));
-      if (!args.quick) {
-        for (let w = 0; w < await islands.count(); w++) {
-          const at = where;
-          await exercise(page, islands.nth(w), (inside, list) => add(`${at}, ${inside}`, list), { themes: false });
-        }
-      }
+      await look(step, i, islands);
       if (await step.locator('.ask').count()) {
         await answer(step, fail('question'));
+        where = `${at}, answered`;
+        await look(step, i);
         await step.locator('[data-onward]').click();
       } else {
         await step.locator('[data-continue]').click();
       }
     }
-
-    where = 'finish';
+    where = `${on} finish`;
     if (!(await page.locator('[data-finish]').isVisible())) fail('stuck')('the lesson did not finish');
-    links = await page.locator('main a[href]').evaluateAll((as) => as.map((a) => a.href));
+  }
 
-    const article = page.locator('.lesson');
+  let links = [];
+  let page;
+  try {
+    page = await open(DESKTOP);
+    await walk(page, 'desktop', async (step, i, islands) => {
+      if (args.shots) await picture(step, `${args.shots}/${slug}.${String(i + 1).padStart(2, '0')}${islands ? '' : 'b'}.png`);
+      await measure(step, 'layout', 'names');
+      if (args.quick || !islands) return;
+      const at = where;
+      for (let w = 0; w < await islands.count(); w++) await exercise(page, islands.nth(w), (inside, list) => add(`${at}, ${inside}`, list), { themes: false });
+    });
+    links = await page.locator('main a[href]').evaluateAll((as) => as.map((a) => a.href));
     for (const theme of ['light', 'dark']) {
       where = `${theme} theme`;
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
@@ -87,28 +112,35 @@ async function take(browser, slug) {
       for (let y = 0; y < height; y += DESKTOP.height - 120) {
         await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y);
         await tick(page, 30);
-        add(where, await article.evaluate((el) => window.__qa.contrast(el)));
+        await measure(page.locator('.lesson'), 'contrast');
       }
     }
-    where = 'phone';
-    await page.setViewportSize(PHONE);
-    await tick(page, 400);
-    for (const f of ['layout', 'touch']) add(where, await article.evaluate((el, f) => window.__qa[f](el), f));
+    await page.context().close();
+
+    page = await open(PHONE);
+    await walk(page, 'phone', async (step, i, islands) => {
+      if (args.shots) await picture(step, `${args.shots}/${slug}.${String(i + 1).padStart(2, '0')}${islands ? '' : 'b'}.phone.png`);
+      await measure(step, 'layout', 'touch');
+      const at = where;
+      where = at.replace('phone', '320px');
+      await page.setViewportSize(SMALLEST);
+      await tick(page, 120);
+      await measure(step, 'layout');
+      await page.setViewportSize(PHONE);
+      where = at;
+    });
+    await measure(page.locator('[data-finish]'), 'layout', 'touch');
   } catch (e) {
     fail('walk-crashed')(String(e.message).split('\n')[0].slice(0, 200));
   } finally {
-    await context.close();
+    await page?.context().close();
   }
   return { slug, links, issues };
 }
 
 const started = Date.now();
-const browser = await (args.browser === 'webkit' ? webkit : chromium).launch();
-const queue = [...slugs];
-const results = [];
-await Promise.all(Array.from({ length: Math.min(slugs.length, Number(args.workers ?? 4)) }, async () => {
-  while (queue.length) results.push(await take(browser, queue.shift()));
-}));
+const browser = await launch(args.browser);
+const results = await runAll(lessons(args.only?.split(',')), args.workers ?? 4, (lesson) => take(browser, lesson));
 await browser.close();
 
 const linkedFrom = new Map();

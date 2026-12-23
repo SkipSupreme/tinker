@@ -37,7 +37,6 @@ This sounds like bookkeeping. It is the entire reason calculus works.
   title="Height or slope?"
   prompt="$f'(-1) =$"
   answer={-2}
-  tolerance={0.05}
   hint="Is the curve going uphill or downhill at $-1$? That gives you the sign."
   why="The slope of $x^2$ is $2x$, and at $-1$ that's $-2$. The curve is above 0 there and on its way down."
   mistakes={{
@@ -64,12 +63,11 @@ You've met this one. It's cosine. So the slope of $\sin x$ is $\cos x$, and you 
   title="At the top of the hump"
   prompt="$f'(\pi/2) =$"
   answer={0}
-  tolerance={0.02}
   hint="Picture the tangent line at the very top of a hump. Which way does it point?"
   why="At the top the wave has stopped climbing and hasn't started to fall, so its tangent is flat. $\cos(\pi/2)$ is 0 too."
   mistakes={{
     1: "That's $\\sin(\\pi/2)$, how high the wave is. You want how steep it is.",
-    1.57: "That's $\\pi/2$ itself, the place you're asking about. What is the slope there?",
+    'π/2': "That's $\\pi/2$ itself, the place you're asking about. What is the slope there?",
   }}
 >
 Take $f(x) = \sin x$. At $x = \pi/2$ the wave is at the top of a hump.

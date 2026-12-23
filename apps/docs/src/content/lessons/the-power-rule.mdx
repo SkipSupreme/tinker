@@ -50,7 +50,6 @@ This is the **power rule**. Bring the power down in front, then take one off the
   title="Try the power rule"
   prompt="slope ="
   answer={32}
-  tolerance={0.5}
   hint="Find the slope of $x^4$ for any $x$ first. Put the 2 in at the end."
   why="The slope of $x^4$ is $4x^3$. At 2 that's $4 \times 8 = 32$."
   mistakes={{
@@ -80,7 +79,6 @@ You should be a little suspicious, since the picture doesn't cover these. So tes
   title="A power in disguise"
   prompt="slope ="
   answer={-0.25}
-  tolerance={0.004}
   hint="Write $\frac{1}{x^2}$ as a power of $x$ before you do anything else. Then be careful taking one off a negative number."
   why="$\frac{1}{x^2}$ is $x^{-2}$, so its slope is $-2x^{-3}$. At 2 that's $-\frac{2}{8}$, or $-\frac{1}{4}$. It's negative because the curve is falling."
   mistakes={{
@@ -110,7 +108,6 @@ The $2x^3$ turns into $2 \cdot 3x^2$, the $4x$ turns into 4, and the $-9$ is gon
   title="A number in front"
   prompt="slope ="
   answer={15}
-  tolerance={0.2}
   hint="Find the slope of $x^3$ and let the 5 come along."
   why="The slope of $x^3$ is $3x^2$, so the slope of $5x^3$ is $15x^2$, and at 1 that's 15."
   mistakes={{
@@ -127,7 +124,6 @@ The $2x^3$ turns into $2 \cdot 3x^2$, the $4x$ turns into 4, and the $-9$ is gon
   title="One term at a time"
   prompt="$f'(1) =$"
   answer={2}
-  tolerance={0.05}
   hint="Do the three terms separately. What is the slope of a number on its own?"
   why="The slopes are $12x^3$, $-10x$ and 0. At 1 they add up to $12 - 10 = 2$."
   mistakes={{
@@ -160,7 +156,6 @@ All of this needs radians. In radians the angle and the distance around the circ
   title="Cosine at the start"
   prompt="slope ="
   answer={0}
-  tolerance={0.02}
   hint="At $t = 0$ the point on the circle is at $(1, 0)$, about to move straight up. How fast is it moving sideways?"
   why="The slope of cosine is $-\sin x$, and $\sin 0$ is 0. Cosine is at the top of its hump there."
   mistakes={{
@@ -233,11 +228,10 @@ It's steep near 0 and gets flatter forever, without ever going level.
   title="How steep is ln?"
   prompt="slope ="
   answer={0.25}
-  tolerance={0.004}
   hint="Find the point on $e^x$ that is 4 high. What is its slope, and what happens to a slope when the axes swap?"
   why="The slope of $\ln x$ is $\frac{1}{x}$, so at 4 it's $\frac{1}{4}$."
   mistakes={{
-    1.386: "That's $\\ln 4$, the height. You want how steep it is there.",
+    1.38629: "That's $\\ln 4$, the height. You want how steep it is there.",
     4: "That's the slope of $e^x$ at the matching point. Swapping the axes flips it over.",
   }}
 >

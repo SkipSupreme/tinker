@@ -53,8 +53,8 @@ Textbooks call it the **information** you get from an outcome. If you were alrea
   why="$\frac{1}{2} \times \frac{1}{2} \times \frac{1}{2}$ is $\frac{1}{8}$, so it's as surprising as three heads in a row. In symbols, $-\log_2 \frac{1}{8} = 3$."
   mistakes={{
     8: "It's one outcome in 8, but surprise counts halvings. How many times do you cut 1 in half to get to $\\frac{1}{8}$?",
-    0.903: "That's $-\\log \\frac{1}{8}$ in base 10. Bits count halvings, so the base is 2.",
-    2.079: "That's $-\\ln \\frac{1}{8}$, which is in nats. Bits count halvings, so the base is 2.",
+    0.90309: "That's $-\\log \\frac{1}{8}$ in base 10. Bits count halvings, so the base is 2.",
+    2.07944: "That's $-\\ln \\frac{1}{8}$, which is in nats. Bits count halvings, so the base is 2.",
   }}
 >
 Something happens that had a chance of $\frac{1}{8}$. How many bits of surprise is that?
@@ -122,9 +122,9 @@ You do know what it is. It's how surprised you'll be on average, if your forecas
   hint="Work out the three surprises first. Then think about how often you'll feel each of them."
   why="The surprises are 1, 2 and 2 bits. You feel the first one half the time, so it's $\frac{1}{2} \cdot 1 + \frac{1}{4} \cdot 2 + \frac{1}{4} \cdot 2$."
   mistakes={{
-    1.667: "That's the plain average of 1, 2 and 2. The first letter comes twice as often as either of the others, so it counts for more.",
+    '5/3': "That's the plain average of 1, 2 and 2. The first letter comes twice as often as either of the others, so it counts for more.",
     5: "Those are the right three surprises, but you only ever get one of them at a time. Weigh each by its chance.",
-    1.04: "That's in nats. For bits, the log needs base 2.",
+    1.03972: "That's in nats. For bits, the log needs base 2.",
   }}
 >
 Three letters could come next. Their chances are $\frac{1}{2}$, $\frac{1}{4}$ and $\frac{1}{4}$. What's the entropy, in bits?
@@ -165,8 +165,8 @@ Near the top it's very forgiving. A coin that comes up heads 60% of the time wou
   why="A chance of $\frac{1}{32}$ is five halvings, so every block is 5 bits tall, and so is the average."
   mistakes={{
     32: "That's how many there are. How many heads in a row are as unlikely as one of them?",
-    0.156: "That's how much one option adds to the average, $\\frac{1}{32} \\cdot 5$. There are 32 of them.",
-    3.466: "That's $\\ln 32$. For bits you count halvings, so the base is 2.",
+    '5/32': "That's how much one option adds to the average, $\\frac{1}{32} \\cdot 5$. There are 32 of them.",
+    3.46574: "That's $\\ln 32$. For bits you count halvings, so the base is 2.",
   }}
 >
 There are 32 options, all equally likely. What's the entropy, in bits?

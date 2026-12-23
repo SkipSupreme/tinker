@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The otter, plus everything he can put on. The overlay is drawn in the
+   * The otter, plus everything it can put on. The overlay is drawn in the
    * artwork's own pixels (552 by 956), so it lines up at any size.
    * scripts/brand/build-otter.py makes the image.
    */
@@ -103,6 +103,12 @@
     stroke-width: 6;
     stroke-linecap: round;
     opacity: 0.7;
+  }
+  /* It is black, and so is the night behind it. */
+  :global([data-theme='dark']) .cap path:not(.tassel) {
+    stroke: var(--site-fg-muted);
+    stroke-width: 6;
+    stroke-linejoin: round;
   }
   .cap .tassel {
     fill: none;

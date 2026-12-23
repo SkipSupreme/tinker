@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The home page hero: the otter surfs a wave, and his board is the tangent
-   * line. Let go of him on a slope and he slides to the bottom, because he
+   * The home page hero: the otter surfs a wave, and the board is the tangent
+   * line. Let go of it on a slope and it slides to the bottom, because it
    * accelerates by -gravity * slope. That is gradient descent with momentum.
    */
   import { onMount } from 'svelte';
@@ -32,7 +32,7 @@
   const surface = $derived(height - (roomy ? 150 : 112));
   /** The label sits on whichever side has room for it. */
   const labelLeft = $derived(rider.x > width - (roomy ? 330 : 190));
-  /** He stays out of the headline's half of the page. */
+  /** The otter stays out of the headline's half of the page. */
   const range = $derived<[number, number]>(roomy ? [width * 0.52, width - 120] : [96, width - 96]);
 
   const breath = $derived(prefersReducedMotion.current ? 0 : clock);
@@ -58,7 +58,7 @@
       width = entry.contentRect.width;
       height = entry.contentRect.height;
       if (placed) rider = { x: clamp(wave.origin + fromValley), v: rider.v };
-      // He rides in from the crest beside the valley he settles in.
+      // It rides in from the crest beside the valley it settles in.
       else if (!prefersReducedMotion.current) rider = { x: clamp(wave.origin + wave.length * 0.44), v: -60 };
       else rider = { x: wave.origin, v: 0 };
       placed = true;
@@ -86,7 +86,7 @@
     };
   });
 
-  // After an arrow key he holds still for a moment, so the slope can be read.
+  // After an arrow key the otter holds still for a moment, so the slope can be read.
   let quietUntil = 0;
   let grabbedAt = { x: 0, offset: 0, moved: false, lastX: 0, lastT: 0 };
   const clamp = (x: number) => Math.min(range[1], Math.max(range[0], x));
@@ -112,6 +112,11 @@
     held = false;
     if (grabbedAt.moved) slides += 1;
     else jump(e.currentTarget as HTMLElement);
+  }
+  /** The browser took the finger over to scroll the page, so it was neither a tap nor a drag. */
+  function letGo() {
+    held = false;
+    rider = { x: rider.x, v: 0 };
   }
   function jump(el: HTMLElement) {
     play('jump');
@@ -171,7 +176,7 @@
       onpointerdown={grab}
       onpointermove={drag}
       onpointerup={release}
-      onpointercancel={release}
+      onpointercancel={letGo}
       {onkeydown}
     >
       <OtterFigure height="{otterPx}px" shades={eggs.sunglasses} eager />
@@ -182,6 +187,8 @@
   <p class="caption" aria-live="polite">
     {#if slides === 0}
       Drag the otter. The board is the tangent line.
+    {:else if prefersReducedMotion.current}
+      The number is the slope of the wave under the board. Neural networks learn by going down slopes like it.
     {:else}
       Let go on a slope and the otter slides to the bottom. Neural networks learn the same way.
     {/if}

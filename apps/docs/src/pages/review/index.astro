@@ -1,7 +1,7 @@
 ---
 /**
- * Questions from finished lessons, brought back when the learner is about to
- * forget the answer. They look and work as they did in the lesson.
+ * Questions they have answered before, brought back when they are about to forget
+ * the answer. They look and work as they did in the lesson.
  */
 export const prerender = false;
 import 'katex/dist/katex.min.css';
@@ -12,6 +12,7 @@ import Choice from '../../components/lesson/Choice.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import StepChoice from '../../components/lesson/StepChoice.astro';
 import { loadCourse } from '../../lib/course';
+import { remembered } from '../../lib/words';
 import { openPage } from '../../server/page';
 import { countRetainedSkills, getDueQuestions } from '../../server/steps';
 
@@ -29,10 +30,9 @@ const waiting = due.flatMap((q) => {
 });
 const questions = waiting.slice(0, PER_SITTING);
 const later = waiting.length - questions.length;
-const known = retained === 1 ? 'one answer' : `${retained} answers`;
 ---
 
-<Base title="Review">
+<Base title="Review" account={user.id}>
   <div class="review">
     <header data-top hidden={questions.length === 0}>
       <h1>Review</h1>
@@ -53,6 +53,7 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
                 id={q.stepId}
                 answer={q.answer}
                 tolerance={q.tolerance}
+                percent={q.percent}
                 prompt={q.answerLabel}
                 hint={q.hint}
                 why={q.why}
@@ -70,7 +71,6 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
                 ))}
               </StepChoice>
             )}
-            <p class="failed" role="alert" data-failed />
           </div>
         ))
       }
@@ -79,14 +79,15 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
     <section class="done" data-done hidden={questions.length > 0}>
       <Tinker client:visible height="240px" />
       <div>
-        <h1 tabindex="-1" data-done-title>{later > 0 ? `That's ${questions.length} done.` : questions.length > 0 ? 'That was all of them.' : 'Nothing to review.'}</h1>
+        <h1 tabindex="-1" data-done-title>{questions.length > 0 ? 'That was all of them.' : 'Nothing to review.'}</h1>
+        <p class="waiting" role="status" data-waiting></p>
         <p>
-          {retained > 0 ? `If we asked you today, you would probably remember ${known}. ` : ''}
+          <span data-remembered>{questions.length === 0 && retained > 0 && `${remembered(retained)} `}</span>
           Questions you have answered come back here a while later, about when you would be starting to forget them.
         </p>
         <p class="onward">
           <a class="button go" href="/lessons">Go to the course</a>
-          {later > 0 && <a class="button plain" href="/review">Do {Math.min(later, PER_SITTING)} more</a>}
+          <a class="button plain" href="/review" data-more data-per-sitting={PER_SITTING} hidden></a>
         </p>
       </div>
     </section>
@@ -95,63 +96,63 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
 
 <script>
   import { startQuestion } from '../../lib/lesson/questions';
-  import type { Rating } from '../../lib/lesson/answers';
+  import { ask, flush } from '../../lib/sync';
+  import { addAnswer, items } from '../../lib/work';
+  import { remembered } from '../../lib/words';
 
-  const cards = [...document.querySelectorAll<HTMLElement>('[data-card]')];
-  const left = document.querySelector<HTMLElement>('[data-left]')!;
+  const find = <T extends HTMLElement>(name: string) => document.querySelector<T>(`[data-${name}]`)!;
+  const account = document.documentElement.dataset.account!;
+  const stepOf = (card: HTMLElement) => card.querySelector<HTMLElement>('[data-step]')!;
+
+  // Answered here already, and still on its way when the server made this page.
+  const answered = new Set(items('answer', account).map((a) => a.data.step_id));
+  const cards = [...document.querySelectorAll<HTMLElement>('[data-card]')].filter((card) => !answered.has(stepOf(card).dataset.stepId!));
   let at = -1;
 
   function next(): void {
     if (at >= 0) cards[at].hidden = true;
     at += 1;
     const card = cards[at];
-    if (!card) {
-      document.querySelector<HTMLElement>('[data-top]')!.hidden = true;
-      document.querySelector<HTMLElement>('[data-done]')!.hidden = false;
-      document.querySelector<HTMLElement>('[data-done-title]')!.focus();
-      return;
-    }
+    if (!card) return void finish();
     card.hidden = false;
     const more = cards.length - at;
-    left.textContent = more === 1 ? (cards.length === 1 ? 'One question' : 'Last one') : `${more} questions`;
+    find('left').textContent = more === 1 ? (cards.length === 1 ? 'One question' : 'Last one') : `${more} questions`;
     window.scrollTo({ top: 0 });
     if (at > 0) card.querySelector<HTMLElement>('[data-input], [data-choice-option]')?.focus({ preventScroll: true });
   }
 
-  async function save(stepId: string, rating: Rating): Promise<boolean> {
-    try {
-      const res = await fetch('/api/review/grade', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ step_id: stepId, rating }),
-      });
-      // 404 means the question left the course while this page was open.
-      return res.ok || res.status === 404;
-    } catch {
-      return false;
-    }
+  async function finish(): Promise<void> {
+    find('top').hidden = true;
+    find('done').hidden = false;
+    find('done-title').focus();
+    if (!(await flush())) find('waiting').textContent = "Some answers haven't reached your account yet. They are safe in this browser, and go when there's a connection.";
+    // The numbers from before the review are old now.
+    const { status, said } = await ask(account, 'GET', '/api/me/review');
+    if (status !== 200) return;
+    const { due, retained } = said as { due: number; retained: number };
+    if (retained > 0) find('remembered').textContent = `${remembered(retained)} `;
+    if (due === 0) return;
+    find('done-title').textContent = `That's ${cards.length} done.`;
+    const more = find('more');
+    more.textContent = `Do ${Math.min(due, Number(more.dataset.perSitting))} more`;
+    more.hidden = false;
   }
 
   for (const card of cards) {
-    const step = card.querySelector<HTMLElement>('[data-step]')!;
-    const failed = card.querySelector<HTMLElement>('[data-failed]')!;
-    let saving = false;
+    const step = stepOf(card);
     startQuestion(step, {
       // Here, not knowing is an answer, so it is on offer from the start.
       triesBeforeAnswer: 0,
-      onDone: async ({ rating }) => {
-        if (saving) return;
-        saving = true;
-        failed.textContent = '';
-        const ok = await save(step.dataset.stepId!, rating);
-        saving = false;
-        if (ok) next();
-        else failed.textContent = "That didn't save. Check your connection and press it again.";
+      // And a right answer after a wrong one means they had forgotten.
+      afterAMiss: 'again',
+      onDone(result) {
+        addAnswer({ step_id: step.dataset.stepId!, ...result, answered_at: Date.now(), review: true });
+        void flush();
+        next();
       },
     });
   }
-  if (cards.length > 0) next();
+  if (find('done').hidden) next();
 </script>
 
 <style>
@@ -160,8 +161,8 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
   h1 { margin: 0 0 0.5rem; font-weight: 700; outline: none; }
   header p { margin: 0; color: var(--site-fg-muted); font-variant-numeric: tabular-nums; }
   .from { margin: 1rem 0 0; color: var(--site-fg-muted); }
-  .review :global(.step) { margin-top: 1rem; }
-  .failed { color: var(--site-error); }
+  .review :global([data-step]) { margin-top: 1rem; }
+  .waiting:empty { display: none; }
   .done { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 3rem; padding: clamp(0rem, 4vh, 3rem) 0; }
   .done > div { flex: 1 1 18rem; }
   .done p { max-width: 46ch; margin: 0 0 1.5rem; font-size: 1.125rem; }

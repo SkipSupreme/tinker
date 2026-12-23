@@ -49,7 +49,6 @@ We're going to live in that *just before*.
   title="Where was it heading?"
   prompt="slope →"
   answer={2}
-  tolerance={0.04}
   hint="Put $Q$ at $x = 1.1$ and find rise over run. Then put it at 0.9. The number you want is between those two."
   why="With $Q$ 0.05 to the right of $P$ the slope is 2.05, and 0.05 to the left it is 1.95. Both sides close in on 2."
   mistakes={{
@@ -104,7 +103,6 @@ So the slope of $x^2$ at $x$ is $2x$. That's every point on the curve, done in o
   title="Further up the same curve"
   prompt="$f'(3) =$"
   answer={6}
-  tolerance={0.05}
   hint="You have a formula for the slope of $x^2$ at any $x$. Or skip the formula and take the secant from 3 to 3.01."
   why="The slope of $x^2$ at $x$ is $2x$, and here $x$ is 3. The secant agrees. From 3 to 3.01 the curve climbs 0.0601, and $0.0601 / 0.01 = 6.01$."
   mistakes={{
@@ -133,7 +131,6 @@ So read a derivative as a multiplier. It says how many times bigger the change i
   title="Predict without the formula"
   prompt="$f(1.1) \approx$"
   answer={2.05}
-  tolerance={0.004}
   hint="The step is 0.1 wide. How much does a curve with slope 0.5 climb over a step that wide?"
   why="A step of 0.1 at slope 0.5 climbs $0.5 \times 0.1 = 0.05$, and you started at 2. It's an estimate, because the curve may bend a little on the way."
   mistakes={{
@@ -177,13 +174,12 @@ You may have learned that a tangent touches a curve once and stays on one side o
   title="The same trick on a new curve"
   prompt="$f'(2) =$"
   answer={12}
-  tolerance={0.2}
   hint="Stop with $Q$ a little to the right of $P$, then the same distance to the left. The slope you want is halfway between the two readings."
   why="With letters, $(2 + h)^3 - 8 = 12h + 6h^2 + h^3$. Divide by $h$, let $h$ go to 0, and only the 12 is left."
   mistakes={{
     8: "That's the height at $x = 2$. You want the slope there.",
     4: "That's the slope of $x^2$ at 2. This curve is steeper.",
-    12.3: "You're reading that with $Q$ still 0.05 away. From the left, the same distance away, you'd read 11.70. What's between them?",
+    12.3025: "You're reading that with $Q$ still 0.05 away. From the left, the same distance away, you'd read 11.70. What's between them?",
   }}
 >
 The trick doesn't care which curve you point it at. This one is $f(x) = x^3$, with $P$ at $x = 2$.

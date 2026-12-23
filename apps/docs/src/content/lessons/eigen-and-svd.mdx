@@ -65,7 +65,6 @@ Those are your two lines, with an arrow of length 1 along each.
   title="Find one by hand"
   prompt="$y$ ="
   answer={0}
-  tolerance={0.001}
   hint="Work out $[1, y]A$ with the $y$ left in. What does it have to equal if the eigenvalue is 3?"
   why="$[1, y]A$ is $[3, 2y]$, and it has to equal $[3, 3y]$. Only $y = 0$ manages that, so the eigenvector lies along the x-axis."
   mistakes={{
@@ -107,7 +106,6 @@ and there are your 2 and 0.5. For the quarter turn you get $\lambda^2 + 1 = 0$, 
   title="Solve for both"
   prompt="their sum ="
   answer={5}
-  tolerance={0.01}
   hint="Take $\lambda$ off both numbers on the diagonal, write out the determinant and set it to 0. One of the other two numbers is 0, which does you a favor."
   why="$(2 - \lambda)(3 - \lambda) - 1 \times 0 = 0$, so $\lambda$ is 2 or 3. With a 0 in either corner off the diagonal, the eigenvalues are sitting on the diagonal."
   mistakes={{
@@ -137,7 +135,6 @@ $$
   title="Give a point a new address"
   prompt="first number ="
   answer={2}
-  tolerance={0.01}
   hint="Call the address $[c_1, c_2]$. Then $c_1\,[2, 1] + c_2\,[1, -1]$ has to come out as $[5, 1]$."
   why="$2\,[2, 1] + 1\,[1, -1] = [5, 1]$, so the new address is $[2, 1]$."
   mistakes={{
@@ -171,7 +168,6 @@ Read it left to right. Switch to the new address, stretch, switch back.
   title="Ten times through"
   prompt="first number ="
   answer={1024}
-  tolerance={0}
   hint="Each time through multiplies it by the first eigenvalue."
   why="Ten doublings make $2^{10} = 1024$. The second number has been halved ten times and is down to about 0.001."
   mistakes={{
@@ -213,7 +209,6 @@ Watch the blue and red arrows on the way through. They start at a right angle an
   title="Read it off the ellipse"
   prompt="$\sigma_1$ ="
   answer={3}
-  tolerance={0.01}
   hint="Every arrow from the middle to the edge of the circle started out 1 long. How long is the longest one now?"
   why="It's 6 from tip to tip, so 3 from the middle to a tip. An arrow that was 1 long is now 3 long."
   mistakes={{
@@ -241,7 +236,6 @@ Do this to a table of data, with the average taken off first, and it's called **
   title="Count the savings"
   prompt="numbers to store ="
   answer={512}
-  tolerance={0}
   hint="Multiplied together, the two have to come out 64 by 64 again. Write down their shapes, with the rank as the number they share."
   why="One is 64 by 4 and the other is 4 by 64, so that's $256 + 256$, an eighth of what you started with. The singular values cost nothing extra, because you can multiply them into either one."
   mistakes={{

@@ -4,7 +4,6 @@
   import {
     buildPath,
     dashArrayFor,
-    defaultTolerance,
     withinReach,
     type StrokeStyle,
   } from "./_plot-utils.js";
@@ -20,8 +19,6 @@
     style?: StrokeStyle;
     /** Force this many unconditional subdivisions before the flatness check. */
     minSamplingDepth?: number;
-    /** Recursion cap to keep pathological functions terminating. */
-    maxSamplingDepth?: number;
   }
 
   let {
@@ -32,7 +29,6 @@
     weight = 2,
     style = "solid",
     minSamplingDepth = 4,
-    maxSamplingDepth = 14,
   }: Props = $props();
 
   const ctx = getCoordContext();
@@ -43,11 +39,10 @@
   );
 
   const samples = $derived(
-    sample(y, {
+    sample((x) => [x, y(x)], {
       domain: effectiveDomain,
-      tolerance: defaultTolerance(vb.yMax - vb.yMin),
+      view: vb,
       minDepth: minSamplingDepth,
-      maxDepth: maxSamplingDepth,
     }),
   );
 

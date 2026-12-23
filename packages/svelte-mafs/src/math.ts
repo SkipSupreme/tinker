@@ -29,6 +29,18 @@ export const snapAngleToDegrees = (rad: number, degrees: number): number => {
 };
 
 /**
+ * Every multiple of `step` from `min` to `max`. Counts them first, because past
+ * 2^53 adding a step can leave a number where it was.
+ */
+export const multiples = (step: number, min: number, max: number): number[] => {
+  const ROOM = 1e-9; // or rounding would lose the last one
+  const first = Math.ceil(min / step - ROOM);
+  const count = Math.floor(max / step + ROOM) - first + 1;
+  if (!Number.isFinite(count)) return [];
+  return [...new Set(Array.from({ length: Math.max(0, count) }, (_, i) => (first + i) * step))];
+};
+
+/**
  * Pick "nice" tick positions inside [min, max] aiming for roughly `target` ticks.
  * Uses 1× / 2× / 5× multiples of the nearest power of ten so labels read cleanly.
  */
@@ -53,11 +65,5 @@ export const inferLabels = (
   // Precision for rounding: enough decimal places to represent `step` exactly.
   const precision = Math.max(0, -Math.floor(Math.log10(step)));
 
-  const out: number[] = [];
-  const start = Math.ceil(min / step) * step;
-  // Small epsilon so float arithmetic doesn't exclude the endpoint.
-  for (let x = start; x <= max + step * 1e-9; x += step) {
-    out.push(round(x, precision));
-  }
-  return out;
+  return [...new Set(multiples(step, min, max).map((x) => round(x, precision)))];
 };

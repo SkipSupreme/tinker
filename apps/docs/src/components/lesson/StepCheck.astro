@@ -5,15 +5,16 @@
  *   <StepCheck id="slopes#rise-over-run" title="Your turn" answer={0.75} prompt="slope ="
  *     hint="How far up, for each step across?"
  *     why="It goes up 3 for every 4 across, so $\frac{3}{4}$."
- *     mistakes={{ 1.33: "That's run over rise. Slope is rise over run." }}
+ *     mistakes={{ '4/3': "That's run over rise. Slope is rise over run." }}
  *   >
  *   A line goes through (0, 0) and (4, 3). What is its slope?
  *   </StepCheck>
  *
  * Any correct way of writing the number is accepted: 0.75, 3/4, .75, 75%.
+ * If the answer is an approximation, say how good one has to be with `tolerance`.
  * hint, why and mistakes can use $math$, `code`, *emphasis* and **bold**.
  */
-import { DEFAULT_TOLERANCE } from '../../lib/answer';
+import { readNumber } from '../../lib/answer';
 import { renderInline } from '../../lib/inline-markup';
 import QuestionEnd from './QuestionEnd.astro';
 
@@ -21,24 +22,26 @@ interface Props {
   id: string;
   title?: string;
   answer: number;
-  /** How far off still counts. */
+  /** How far off still counts. Without it only the exact answer does. */
   tolerance?: number;
+  /** The answer is a percentage: 37.5 stands for 37.5%. */
+  percent?: boolean;
   /** What goes in front of the box, such as "slope =". */
   prompt?: string;
   /** Points at the next move without giving the answer. */
   hint?: string | null;
   /** Shown once it is answered: what makes that the answer. */
   why?: string | null;
-  /** Wrong answers people really give, and what to say to each. */
+  /** Wrong answers people really give, written as they would type them, and what to say to each. */
   mistakes?: Record<string, string>;
   /** The strings are already HTML, as they are on the review page. */
   html?: boolean;
 }
-const { id, title, answer, tolerance = DEFAULT_TOLERANCE, prompt = 'Answer', hint, why, mistakes = {}, html = false } = Astro.props;
+const { id, title, answer, tolerance = 0, percent = false, prompt = 'Answer', hint, why, mistakes = {}, html = false } = Astro.props;
 const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<section data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance}>
+<section data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance} data-percent={percent}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
@@ -62,6 +65,6 @@ const render = (text: string) => (html ? text : renderInline(text));
       <button class="button go" data-check-button>Check</button>
     </div>
     <QuestionEnd hint={hint} why={why} html={html} />
-    {Object.entries(mistakes).map(([value, says]) => <template data-mistake={value} set:html={render(says)} />)}
+    {Object.entries(mistakes).map(([typed, says]) => <template data-mistake={readNumber(typed)?.value} set:html={render(says)} />)}
   </form>
 </section>

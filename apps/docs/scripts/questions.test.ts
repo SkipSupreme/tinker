@@ -18,7 +18,8 @@ describe('reading questions', () => {
       widget: false,
       answerType: 'check',
       answer: 3,
-      tolerance: 0.01,
+      tolerance: 0,
+      percent: false,
       answerLabel: 'Answer',
       mistakes: [],
     });
@@ -32,6 +33,16 @@ describe('reading questions', () => {
       why: 'It goes <em>down</em> 3.',
       mistakes: [{ value: 3, says: 'Which way does it go?' }, { value: -0.5, says: 'Upside down.' }],
     });
+  });
+
+  it('reads mistakes the way it reads answers', () => {
+    const q = only(`<StepCheck id="slopes#one" answer={0.75} mistakes={{ '4/3': "Upside down.", '√2': "x" }}>\nx\n</StepCheck>`);
+    expect(q.mistakes).toEqual([{ value: 4 / 3, says: 'Upside down.' }, { value: Math.SQRT2, says: 'x' }]);
+  });
+
+  it('keeps a table a table', () => {
+    const q = only('<StepCheck id="slopes#one" answer={1}>\n| a | b |\n|---|---|\n| 1 | 2 |\n</StepCheck>');
+    expect(q.promptHTML).toContain('<td>1</td>');
   });
 
   it('reads a choice question and keeps the options in order', () => {
@@ -75,7 +86,13 @@ describe('broken questions', () => {
     ['an answer in quotes', '<StepCheck id="slopes#x" answer="3">\nx\n</StepCheck>', 'needs a numeric answer'],
     ['a computed answer', '<StepCheck id="slopes#x" answer={1 / 3}>\nx\n</StepCheck>', 'answer has to be a plain value'],
     ['an empty hint', '<StepCheck id="slopes#x" answer={1} hint="">\nx\n</StepCheck>', 'hint is empty'],
-    ['a mistake that is right', '<StepCheck id="slopes#x" answer={1} mistakes={{ 1.001: "no" }}>\nx\n</StepCheck>', 'would be graded as right'],
+    ['a mistake that is right', '<StepCheck id="slopes#x" answer={1} tolerance={0.01} mistakes={{ 1.001: "no" }}>\nx\n</StepCheck>', 'would be graded as right'],
+    ['a mistake nobody can type', '<StepCheck id="slopes#x" answer={1} mistakes={{ half: "no" }}>\nx\n</StepCheck>', '"half" is not a number'],
+    ['a rounded answer with no tolerance', '<StepCheck id="slopes#x" answer={0.3333}>\nx\n</StepCheck>', 'needs a tolerance'],
+    ['a true or false in quotes', '<StepChoice id="slopes#x" single="false">\nx\n\n<Choice correct>a</Choice>\n<Choice>b</Choice>\n</StepChoice>', 'single is either there or not'],
+    ['an option marked in quotes', '<StepChoice id="slopes#x">\nx\n\n<Choice correct="false">a</Choice>\n<Choice correct>b</Choice>\n</StepChoice>', 'correct is either there or not'],
+    ['a step with no title', '<Step>\nx\n</Step>', '<Step> has no title'],
+    ['two steps with one title', '<Step title="Again">\nx\n</Step>\n\n<Step title="Again">\nx\n</Step>', 'already a step called "Again"'],
     ['one option', '<StepChoice id="slopes#x">\nx\n\n<Choice correct>a</Choice>\n</StepChoice>', 'at least two'],
     ['no right option', '<StepChoice id="slopes#x">\nx\n\n<Choice>a</Choice>\n<Choice>b</Choice>\n</StepChoice>', 'has no <Choice correct>'],
     ['single with two right', '<StepChoice id="slopes#x" single>\nx\n\n<Choice correct>a</Choice>\n<Choice correct>b</Choice>\n</StepChoice>', 'is single but has 2'],

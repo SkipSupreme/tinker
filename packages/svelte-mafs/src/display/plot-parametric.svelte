@@ -1,9 +1,9 @@
 <script lang="ts">
   import { getCoordContext } from "../context/coordinate-context.js";
+  import { sample } from "../sampling.js";
   import {
     buildPath,
     dashArrayFor,
-    sampleParametric,
     withinReach,
     type StrokeStyle,
   } from "./_plot-utils.js";
@@ -18,7 +18,6 @@
     weight?: number;
     style?: StrokeStyle;
     minSamplingDepth?: number;
-    maxSamplingDepth?: number;
   }
 
   let {
@@ -29,24 +28,16 @@
     weight = 2,
     style = "solid",
     minSamplingDepth = 4,
-    maxSamplingDepth = 14,
   }: Props = $props();
 
   const ctx = getCoordContext();
   const vb = $derived(ctx.viewBox);
 
-  // Tolerance in output (x, y) space; scale against the smaller visible
-  // span so chord error is perceptually uniform on non-square viewBoxes.
-  const tolerance = $derived(
-    Math.min(vb.xMax - vb.xMin, vb.yMax - vb.yMin) / 500,
-  );
-
   const samples = $derived(
-    sampleParametric(xy, {
+    sample(xy, {
       domain: t,
-      tolerance,
+      view: vb,
       minDepth: minSamplingDepth,
-      maxDepth: maxSamplingDepth,
     }),
   );
 

@@ -25,6 +25,15 @@ export interface ModelParams {
   lnFGamma: Tensor; lnFBeta: Tensor;
 }
 
+type PerBlock<T> = Record<keyof BlockParams, T>;
+type PerTable<T> = Record<Exclude<keyof ModelParams, 'blocks'>, T> & { blocks: PerBlock<T>[] };
+/** Every table of a model, in the order flattenParams uses. */
+const inOrder = <T>(p: PerTable<T>): T[] => [
+  p.wte, p.wpe,
+  ...p.blocks.flatMap((b) => [b.ln1Gamma, b.ln1Beta, b.wQKV, b.wAttnOut, b.ln2Gamma, b.ln2Beta, b.wFFN1, b.wFFN2]),
+  p.lnFGamma, p.lnFBeta,
+];
+
 export interface KernelSources {
   embeddingGather: string;
   layerNorm:       string;
@@ -188,12 +197,7 @@ export class EngineCore {
 
   /** Every weight in one array, in the order flattenParams uses. */
   async readWeights(): Promise<F32> {
-    const p = this.params;
-    const tensors = [
-      p.wte, p.wpe,
-      ...p.blocks.flatMap((b) => [b.ln1Gamma, b.ln1Beta, b.wQKV, b.wAttnOut, b.ln2Gamma, b.ln2Beta, b.wFFN1, b.wFFN2]),
-      p.lnFGamma, p.lnFBeta,
-    ];
+    const tensors = inOrder(this.params);
     const readback = this.device.createBuffer({
       size: tensors.reduce((sum, t) => sum + t.buffer.size, 0),
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
@@ -220,28 +224,19 @@ export class EngineCore {
     this.device.queue.writeBuffer(buf, 0, data.buffer, data.byteOffset, data.byteLength);
   }
 
+  /** Puts these weights on the GPU. If it was training, Adam starts over with them. */
   loadParameters(weights: ModelParamData): void {
-    // Free the previous parameter graph (if any) before allocating the new one.
-    // Without this, every reset / preset reload / checkpoint load leaks the
-    // prior model weights for the lifetime of the device.
-    this.disposeParams();
-    const cfg = this.cfg;
-    const wte = this.alloc([cfg.vocabSize, cfg.dModel]); this.upload(wte, weights.wte);
-    const wpe = this.alloc([cfg.contextLen, cfg.dModel]); this.upload(wpe, weights.wpe);
-    const blocks: BlockParams[] = weights.blocks.map((b) => {
-      const ln1Gamma = this.alloc([cfg.dModel]); this.upload(ln1Gamma, b.ln1Gamma);
-      const ln1Beta  = this.alloc([cfg.dModel]); this.upload(ln1Beta, b.ln1Beta);
-      const wQKV     = this.alloc([cfg.dModel, 3 * cfg.dModel]); this.upload(wQKV, b.wQKV);
-      const wAttnOut = this.alloc([cfg.dModel, cfg.dModel]); this.upload(wAttnOut, b.wAttnOut);
-      const ln2Gamma = this.alloc([cfg.dModel]); this.upload(ln2Gamma, b.ln2Gamma);
-      const ln2Beta  = this.alloc([cfg.dModel]); this.upload(ln2Beta, b.ln2Beta);
-      const wFFN1    = this.alloc([cfg.dModel, cfg.dFF]); this.upload(wFFN1, b.wFFN1);
-      const wFFN2    = this.alloc([cfg.dFF, cfg.dModel]); this.upload(wFFN2, b.wFFN2);
-      return { ln1Gamma, ln1Beta, wQKV, wAttnOut, ln2Gamma, ln2Beta, wFFN1, wFFN2 };
-    });
-    const lnFGamma = this.alloc([cfg.dModel]); this.upload(lnFGamma, weights.lnFGamma);
-    const lnFBeta  = this.alloc([cfg.dModel]); this.upload(lnFBeta, weights.lnFBeta);
-    this.params = { wte, wpe, blocks, lnFGamma, lnFBeta };
+    // Always the same buffers, because the training slots point at them.
+    this.params ??= this.allocModel();
+    const tensors = inOrder(this.params);
+    inOrder(weights).forEach((data, i) => this.upload(tensors[i], data));
+    if (!this.trainCtx) return;
+    const enc = this.device.createCommandEncoder();
+    for (const { m, v } of this.trainCtx.flat) {
+      enc.clearBuffer(m.buffer);
+      enc.clearBuffer(v.buffer);
+    }
+    this.device.queue.submit([enc.finish()]);
   }
 
   async forward(tokenIds: Int32Array, batch: number): Promise<F32> {
@@ -436,20 +431,8 @@ export class EngineCore {
     try { t.buffer.destroy(); } catch { /* already destroyed */ }
   }
 
-  private disposeBlockParams(b: BlockParams): void {
-    this.destroyTensor(b.ln1Gamma); this.destroyTensor(b.ln1Beta);
-    this.destroyTensor(b.wQKV);     this.destroyTensor(b.wAttnOut);
-    this.destroyTensor(b.ln2Gamma); this.destroyTensor(b.ln2Beta);
-    this.destroyTensor(b.wFFN1);    this.destroyTensor(b.wFFN2);
-  }
-
   private disposeModelParams(p: ModelParams | undefined): void {
-    if (!p) return;
-    this.destroyTensor(p.wte);
-    this.destroyTensor(p.wpe);
-    for (const b of p.blocks) this.disposeBlockParams(b);
-    this.destroyTensor(p.lnFGamma);
-    this.destroyTensor(p.lnFBeta);
+    if (p) for (const table of inOrder(p)) this.destroyTensor(table);
   }
 
   /** Free GPU buffers for the current parameter graph. Idempotent; safe to
@@ -574,31 +557,13 @@ export class EngineCore {
     };
 
     // Per-parameter grads + AdamW (m, v) state.
-    const grads = this.makeGradMatchingParams();
-    const optM = this.makeGradMatchingParams();
-    const optV = this.makeGradMatchingParams();
+    const grads = this.allocModel();
+    const optM = this.allocModel();
+    const optV = this.allocModel();
 
-    // Flat list of (theta, grad, m, v, n) tuples; drives grad-clip + AdamW.
-    const flat: ParamSlot[] = [];
-    const push = (t: Tensor, g: Tensor, m: Tensor, v: Tensor): void => {
-      flat.push({ theta: t, grad: g, m, v, n: t.shape.reduce((a, b) => a * b, 1) });
-    };
-    push(this.params.wte, grads.wte, optM.wte, optV.wte);
-    push(this.params.wpe, grads.wpe, optM.wpe, optV.wpe);
-    for (let l = 0; l < cfg.nLayer; l++) {
-      const p = this.params.blocks[l]; const g = grads.blocks[l];
-      const m = optM.blocks[l]; const v = optV.blocks[l];
-      push(p.ln1Gamma, g.ln1Gamma, m.ln1Gamma, v.ln1Gamma);
-      push(p.ln1Beta,  g.ln1Beta,  m.ln1Beta,  v.ln1Beta);
-      push(p.wQKV,     g.wQKV,     m.wQKV,     v.wQKV);
-      push(p.wAttnOut, g.wAttnOut, m.wAttnOut, v.wAttnOut);
-      push(p.ln2Gamma, g.ln2Gamma, m.ln2Gamma, v.ln2Gamma);
-      push(p.ln2Beta,  g.ln2Beta,  m.ln2Beta,  v.ln2Beta);
-      push(p.wFFN1,    g.wFFN1,    m.wFFN1,    v.wFFN1);
-      push(p.wFFN2,    g.wFFN2,    m.wFFN2,    v.wFFN2);
-    }
-    push(this.params.lnFGamma, grads.lnFGamma, optM.lnFGamma, optV.lnFGamma);
-    push(this.params.lnFBeta,  grads.lnFBeta,  optM.lnFBeta,  optV.lnFBeta);
+    // One slot per table. They drive grad-clip and AdamW.
+    const [g, m, v] = [grads, optM, optV].map(inOrder);
+    const flat: ParamSlot[] = inOrder(this.params).map((theta, i) => ({ theta, grad: g[i], m: m[i], v: v[i], n: theta.shape.reduce((a, b) => a * b, 1) }));
 
     // Buffer holding one f32 sum-of-squares per parameter (read back per step
     // so we can compute the global norm on the CPU side).
@@ -619,7 +584,8 @@ export class EngineCore {
     this.trainCtx = { B, N, acts, back, grads, optM, optV, flat, normBuf, normReadback, lossReadback };
   }
 
-  private makeGradMatchingParams(): ModelParams {
+  /** Empty tables in the shape of the model. A new buffer is all zeros. */
+  private allocModel(): ModelParams {
     const cfg = this.cfg;
     return {
       wte: this.alloc([cfg.vocabSize, cfg.dModel]),

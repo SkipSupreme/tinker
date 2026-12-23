@@ -1,0 +1,44 @@
+---
+/**
+ * A widget is a picture until its script has loaded, which takes a moment on a
+ * slow connection. A tap on one of its buttons counts as soon as it works. If it
+ * can't load at all, because the connection is gone or the site has changed since
+ * this page was opened, it says so.
+ */
+---
+
+<script is:inline>
+  addEventListener('click', (e) => {
+    const widget = e.target.closest?.('astro-island[ssr]');
+    const button = widget && e.target.closest('button');
+    if (!button) return;
+    // A form would send itself off without us.
+    e.preventDefault();
+    if (widget.tapped) widget.tapped.removeAttribute('aria-busy');
+    else
+      widget.addEventListener('astro:hydrate', () => {
+        widget.tapped.removeAttribute('aria-busy');
+        widget.tapped.click();
+      }, { once: true });
+    widget.tapped = button;
+    button.setAttribute('aria-busy', 'true');
+  }, true);
+
+  addEventListener('astro:hydration-error', (e) => {
+    if (!e.target.closest('main')) return;
+    const note = document.createElement('p');
+    note.className = 'not-loaded';
+    note.setAttribute('role', 'status');
+    const again = Object.assign(document.createElement('button'), { type: 'button', className: 'button quiet', textContent: 'Try again' });
+    // Without a connection a reload would take the page away as well.
+    again.addEventListener('click', () => fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(() => location.reload(), () => {}));
+    note.append("This didn't load, so nothing in it works yet. ", again);
+    e.target.before(note);
+  });
+</script>
+
+<style is:global>
+  button[aria-busy='true'] { opacity: 0.6; cursor: progress; }
+  .not-loaded { margin: 1.75rem 0 0.75rem; padding: 0.4rem 1rem; border-radius: var(--radius-lg); background: var(--band-butter); }
+  .not-loaded + astro-island { margin-top: 0; }
+</style>

@@ -10,6 +10,7 @@
   ],
   "exclude": [
     "dist",
+    "public",
     "tests/e2e/**"
   ]
 }

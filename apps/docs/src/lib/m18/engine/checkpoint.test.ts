@@ -106,6 +106,26 @@ describe('writeCheckpoint / readCheckpoint', () => {
     expect(() => readCheckpoint(new ArrayBuffer(900_000), M18_CONFIG)).toThrow(/JSON/);
   });
 
+  it.each([
+    ['a seed that is not text', { seed: null }],
+    ['steps that are not a count', { iter: -3.5 }],
+    ['a loss that is not a number', { valLoss: Number.NaN }],
+    ['a date that is none', { createdAt: 'last Tuesday, I think' }],
+  ])('rejects %s', async (_, wrong) => {
+    const flat = flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG);
+    const file = await writeCheckpoint(flat, makeMeta(wrong as Partial<CheckpointMeta>)).arrayBuffer();
+    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/header/);
+  });
+
+  it.each([Number.NaN, Infinity])('neither reads nor writes a weight of %f', async (bad) => {
+    const flat = flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG);
+    const file = await writeCheckpoint(flat, makeMeta()).arrayBuffer();
+    new DataView(file).setFloat32(file.byteLength - 4, bad, true);
+    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/weight/);
+    flat[7] = bad;
+    expect(() => writeCheckpoint(flat, makeMeta())).toThrow(/weight/);
+  });
+
   it('rejects a config mismatch on read', async () => {
     const blob = writeCheckpoint(flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG), makeMeta());
     const buf = await blob.arrayBuffer();

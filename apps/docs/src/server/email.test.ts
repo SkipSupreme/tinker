@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { COLORS } from './email-templates';
 import { canSendEmail, forgetCanSendEmail, sendDropEmail, sendPasswordReset, signUnsubscribeToken, verifyUnsubscribeToken } from './email';
 
 const fetchMock = vi.fn();
@@ -11,9 +13,11 @@ beforeEach(() => {
 
 describe('sendDropEmail', () => {
   it('includes List-Unsubscribe headers', async () => {
-    await sendDropEmail('re_test', 'a@b.co', 'New module', '<p>hi</p>', 'https://x/unsub?token=t');
+    await sendDropEmail('re_test', 'a@b.co', 'New module', '<p>hi</p>', 'https://x/unsub?token=t', 'drop-1/ada');
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body as string);
+    // Resend sends it once, however often we ask.
+    expect(init.headers['Idempotency-Key']).toBe('drop-1/ada');
     expect(body.headers['List-Unsubscribe']).toBe('<https://x/unsub?token=t>');
     expect(body.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   });
@@ -87,4 +91,11 @@ describe('unsubscribe token', () => {
     const [, ts, sig] = tok.split('.');
     expect(await verifyUnsubscribeToken(`user-456.${ts}.${sig}`, 'secret')).toBeNull();
   });
+});
+
+it('uses the colors of the site', () => {
+  const css = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
+  // The light values come first in the file.
+  const light = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(css)?.[1].toLowerCase();
+  expect(Object.fromEntries(Object.keys(COLORS).map((name) => [name, light(name)]))).toEqual(COLORS);
 });

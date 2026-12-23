@@ -151,7 +151,15 @@ const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') 
 </style>
 
 <script>
-  import { isAuthed } from '../lib/auth-state';
-  import { syncToAccount } from '../lib/sync';
-  void isAuthed().then((yes) => yes && void syncToAccount());
+  import { onSession } from '../lib/auth-state';
+  import { flush } from '../lib/sync';
+
+  onSession((user) => {
+    // This page was made for somebody who isn't signed in here any more. The server knows what to show now.
+    const { account } = document.documentElement.dataset;
+    if (account !== undefined && account !== user?.id) location.reload();
+    else if (user) void flush();
+  });
+  // The last chance before they close it, for words typed a moment ago.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void flush());
 </script>

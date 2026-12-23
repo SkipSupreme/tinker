@@ -101,7 +101,6 @@ Keep an eye on the last two lines of that list. A term with no $x$ in it disappe
   title="Freeze y"
   prompt="$f_x(2, 1) =$"
   answer={4}
-  tolerance={0.04}
   hint="Pretend $y$ is 7 for a moment. Which of the two terms still moves when $x$ does?"
   why="$x^2 y$ is $x^2$ times a frozen number, so its slope is $2xy$. The other term has no $x$ in it and adds nothing. At $(2, 1)$ that's $2 \cdot 2 \cdot 1 = 4$."
   mistakes={{
@@ -117,7 +116,6 @@ For $f(x, y) = x^2 y + 3y^2$, **what is $f_x$ at $(2, 1)$?**
   title="Freeze x"
   prompt="$f_y(2, 1) =$"
   answer={10}
-  tolerance={0.05}
   hint="Treat $x$ as a plain number. How many of the two terms move when $y$ does?"
   why="With $x$ frozen, $x^2 y$ is a number times $y$, so its slope is $x^2$. The slope of $3y^2$ is $6y$. At $(2, 1)$ that's $4 + 6$."
   mistakes={{
@@ -178,7 +176,6 @@ Textbooks call this **Clairaut's theorem**. The small print says that the mixed 
   title="First x, then y"
   prompt="$f_{xy}(1, 2) =$"
   answer={14}
-  tolerance={0.05}
   hint="Two derivatives, one after the other. Freeze $y$ and find $f_x$. Then freeze $x$, and ask how $f_x$ changes when $y$ moves."
   why="$f_x = 2xy + y^3$, and its slope in $y$ is $2x + 3y^2$. At $(1, 2)$ that's $2 + 12$. The other order goes through $f_y = x^2 + 3xy^2$ and ends at the same $2x + 3y^2$."
   mistakes={{

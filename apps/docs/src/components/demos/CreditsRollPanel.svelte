@@ -40,8 +40,8 @@
       for await (const { id } of write(model.next, encode(PROMPT), still ? 200 : Infinity, { temperature: 0.8, topK: 65, topP: 1 }, seededRng('credits'))) {
         if (isGone) break;
         text += decode([id]);
-        // Whole lines go, so the ones on screen don't move.
-        if (text.length > 900) text = text.slice(text.indexOf('\n', 300) + 1);
+        // Whole lines go, so the ones on screen don't move. A bad model may never end one.
+        if (text.length > 900) text = text.slice(text.indexOf('\n', 300) + 1 || 300);
         if (!still) await wait(PACE);
         while (!isGone && !isSeen) await wait(400);
       }

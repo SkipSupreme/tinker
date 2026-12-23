@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { authRequest, type AuthResult } from '../../lib/auth-request';
+  import { checkSession } from '../../lib/auth-state';
   import { authLink } from '../../lib/return-path';
-  import { syncToAccount } from '../../lib/sync';
+  import { flush } from '../../lib/sync';
   import PasswordField from './PasswordField.svelte';
 
   export type Mode = 'signin' | 'signup' | 'forgot' | 'reset';
@@ -77,9 +78,13 @@
       busy = false;
     } else if (mode === 'reset') {
       location.assign('/auth?mode=signin&reset=done');
+    } else if ((await checkSession()) === null) {
+      // The password was right, and the browser threw the cookie away.
+      problem = { ok: false, code: 'NO_COOKIE', says: "Your browser isn't keeping you signed in. Allow cookies for this site, then try again." };
+      busy = false;
     } else {
-      // What they did before signing in goes with them.
-      await syncToAccount();
+      // What they did before signing in goes with them. The next page picks up what doesn't make it in time.
+      await Promise.race([flush(), new Promise((go) => setTimeout(go, 3000))]);
       location.assign(next);
     }
   }
@@ -99,7 +104,7 @@
       {#if mode !== 'reset'}
         <div class="field">
           <label for="email">Email</label>
-          <input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false" required bind:value={email} />
+          <input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false" required readonly={busy} bind:value={email} />
         </div>
       {/if}
       {#if mode !== 'forgot'}
@@ -107,13 +112,14 @@
           id="password"
           label={mode === 'reset' ? 'New password' : 'Password'}
           autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
+          readonly={busy}
           bind:value={password}
         />
       {/if}
       {#if mode === 'signup'}
         <div class="field">
           <label for="name">Name <span>(optional, goes on your certificates)</span></label>
-          <input id="name" type="text" name="name" autocomplete="name" maxlength="80" bind:value={name} />
+          <input id="name" type="text" name="name" autocomplete="name" maxlength="80" readonly={busy} bind:value={name} />
         </div>
       {/if}
       <div role="alert">

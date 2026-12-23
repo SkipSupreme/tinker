@@ -1,14 +1,8 @@
 import { and, asc, eq, inArray, lte, max, sql } from 'drizzle-orm';
+import { isDuplicate, type DB } from './db';
+import { retrievability, scheduleNext, seedCard, type FsrsCardState, type FsrsRating } from './fsrs';
 import { fsrsCard, stepCheck, stepIdAlias } from './schema';
-import type { DB } from './db';
 import { findQuestion, type Question } from './step-manifest';
-import {
-  retrievability,
-  scheduleNext,
-  seedCard,
-  type FsrsCardState,
-  type FsrsRating,
-} from './fsrs';
 
 /**
  * Reviews: what a learner answered, and when each question should come back.
@@ -16,55 +10,20 @@ import {
  * were renamed. `now` is there for the tests.
  */
 
-export interface StepAttemptInput {
+export interface AnswerInput {
+  /** The browser makes it up, so that sending an answer twice records it once. */
+  id: string;
   stepId: string;
   lessonSlug: string;
   moduleSlug: string;
+  /** What was typed, or the picked positions ("1,3"). Empty if they asked to see it. */
   answer: string;
   isCorrect: boolean;
-  rating?: FsrsRating;
-}
-
-export interface StepAttemptResult {
-  stepId: string;
   rating: FsrsRating;
-  due: Date;
-  state: 0 | 1 | 2 | 3;
-  reps: number;
-  lapses: number;
-  attemptNo: number;
+  answeredAt: Date;
+  /** They were asked on the review page. */
+  review: boolean;
 }
-
-export interface ReviewGradeResult {
-  stepId: string;
-  due: Date;
-  state: 0 | 1 | 2 | 3;
-  reps: number;
-  lapses: number;
-}
-
-/**
- * Thrown when {@link gradeReviewCard} is called for a step the user has
- * never attempted. The /review surface is for already-seeded cards; a
- * grade on an unknown step is a client bug, not a 500.
- */
-export class FsrsCardNotFoundError extends Error {
-  readonly userId: string;
-  readonly stepId: string;
-  constructor(userId: string, stepId: string) {
-    super(`No fsrs_card for user=${userId} step=${stepId}`);
-    this.name = 'FsrsCardNotFoundError';
-    this.userId = userId;
-    this.stepId = stepId;
-  }
-}
-
-const REVIEW_CONTEXT_SENTINEL = '{"context":"review"}';
-
-// FSRS desired-retention default. A card counts as a "retained skill" once
-// its current retrievability is at or above this — i.e. recall probability
-// >= 90% right now. Backs the Phase G mastery signal; see plan.
-const RETAINED_RETRIEVABILITY = 0.9;
 
 type FsrsRow = typeof fsrsCard.$inferSelect;
 
@@ -82,308 +41,112 @@ function readFsrsRow(row: FsrsRow): FsrsCardState {
   };
 }
 
-async function nextAttemptNo(db: DB, userId: string, stepId: string): Promise<number> {
-  const prev = await db
-    .select({ n: max(stepCheck.attemptNo) })
-    .from(stepCheck)
-    .where(and(eq(stepCheck.userId, userId), eq(stepCheck.stepId, stepId)))
-    .get();
-  return (prev?.n ?? 0) + 1;
+/** Every name a question has had, with the one it has now first. */
+async function namesOf(db: DB, stepId: string): Promise<string[]> {
+  const renamed = await db.select({ to: stepIdAlias.newStepId }).from(stepIdAlias).where(eq(stepIdAlias.oldStepId, stepId)).get();
+  const current = renamed?.to ?? stepId;
+  const old = await db.select({ from: stepIdAlias.oldStepId }).from(stepIdAlias).where(eq(stepIdAlias.newStepId, current));
+  return [...new Set([current, ...old.map((a) => a.from)])];
 }
 
-function isUniqueViolation(e: unknown): boolean {
-  const msg = e instanceof Error ? e.message : String(e);
-  return /UNIQUE constraint failed/i.test(msg);
-}
+/** The card to keep when a renamed question has one under each name. */
+const mostUrgentFirst = (a: FsrsRow, b: FsrsRow) =>
+  a.due.getTime() - b.due.getTime() || b.reps - a.reps || b.lapses - a.lapses || a.stepId.localeCompare(b.stepId);
+
+/** Answers can race when someone has two devices, and a few tries settle any race between people. */
+const TRIES = 5;
 
 /**
- * Insert a step_check audit row with a computed attemptNo (MAX+1). Two
- * concurrent submissions for the same (user, step) can compute the same
- * attemptNo; the step_check_user_step_attempt UNIQUE index then makes the
- * loser's insert fail, and we retry with a freshly recomputed number instead
- * of writing a silent duplicate (or 500ing). Returns the attemptNo used.
+ * Writes an answer down and works out when the question comes back.
+ *
+ * Every write goes in one transaction with the attempt's number, which can't be
+ * used twice. So if another answer got in first, nothing of this one is written,
+ * and it starts again from what is there now.
  */
-async function insertStepCheck(
-  db: DB,
-  row: {
-    userId: string;
-    lessonSlug: string;
-    stepId: string;
-    answerJson: string;
-    isCorrect: boolean;
-    rating: FsrsRating;
-    createdAt: Date;
-  },
-): Promise<number> {
-  for (let i = 0; ; i++) {
-    const attemptNo = await nextAttemptNo(db, row.userId, row.stepId);
+export async function recordAnswer(db: DB, userId: string, input: AnswerInput, now: Date = new Date()): Promise<void> {
+  const id = `${userId}:${input.id}`;
+  // A clock can be ahead, and nobody has answered anything tomorrow.
+  const at = new Date(Math.min(input.answeredAt.getTime(), now.getTime()));
+  const names = await namesOf(db, input.stepId);
+
+  for (let tries = 1; ; tries += 1) {
+    const [already, cards, attempts] = await db.batch([
+      db.select({ id: stepCheck.id }).from(stepCheck).where(eq(stepCheck.id, id)),
+      db.select().from(fsrsCard).where(and(eq(fsrsCard.userId, userId), inArray(fsrsCard.stepId, names))),
+      db
+        .select({ stepId: stepCheck.stepId, last: max(stepCheck.attemptNo) })
+        .from(stepCheck)
+        .where(and(eq(stepCheck.userId, userId), inArray(stepCheck.stepId, names)))
+        .groupBy(stepCheck.stepId),
+    ]);
+    if (already.length > 0) return;
+
+    const [card, ...copies] = cards.sort(mostUrgentFirst);
+    const stepId = card?.stepId ?? names[0];
+    // It waited in a browser while a later answer came in from somewhere else.
+    const late = !!card?.lastReview && at < card.lastReview;
+    // The page was open for a while, and they have reviewed this on another device since.
+    const reviewed = input.review && !!card && at < card.due;
+
+    const attempt = db.insert(stepCheck).values({
+      id,
+      userId,
+      lessonSlug: input.lessonSlug,
+      stepId,
+      answerJson: JSON.stringify(input.review ? { answer: input.answer, context: 'review' } : { answer: input.answer }),
+      isCorrect: input.isCorrect,
+      rating: input.rating,
+      attemptNo: (attempts.find((a) => a.stepId === stepId)?.last ?? 0) + 1,
+      createdAt: at,
+    });
     try {
-      await db.insert(stepCheck).values({ id: crypto.randomUUID(), ...row, attemptNo });
-      return attemptNo;
+      if (late || reviewed) await attempt;
+      else {
+        const { card: next } = scheduleNext(card ? readFsrsRow(card) : seedCard(at), input.rating, at);
+        await db.batch([
+          attempt,
+          db
+            .insert(fsrsCard)
+            .values({ userId, stepId, lessonSlug: input.lessonSlug, moduleSlug: input.moduleSlug, knowledgeType: null, ...next })
+            .onConflictDoUpdate({ target: [fsrsCard.userId, fsrsCard.stepId], set: next }),
+          db.delete(fsrsCard).where(and(eq(fsrsCard.userId, userId), inArray(fsrsCard.stepId, copies.map((c) => c.stepId)))),
+        ]);
+      }
+      return;
     } catch (e) {
-      if (i < 3 && isUniqueViolation(e)) continue;
-      throw e;
+      if (tries === TRIES || !isDuplicate(e)) throw e;
     }
   }
 }
 
-function compareFsrsRows(a: Pick<FsrsRow, 'due' | 'reps' | 'lapses' | 'stepId'>, b: Pick<FsrsRow, 'due' | 'reps' | 'lapses' | 'stepId'>): number {
-  const due = a.due.getTime() - b.due.getTime();
-  if (due !== 0) return due;
-  const reps = b.reps - a.reps;
-  if (reps !== 0) return reps;
-  const lapses = b.lapses - a.lapses;
-  if (lapses !== 0) return lapses;
-  return a.stepId.localeCompare(b.stepId);
-}
-
-async function canonicalStepId(db: DB, stepId: string): Promise<string> {
-  const alias = await db
-    .select({ newStepId: stepIdAlias.newStepId })
-    .from(stepIdAlias)
-    .where(eq(stepIdAlias.oldStepId, stepId))
-    .get();
-  return alias?.newStepId ?? stepId;
-}
-
-async function candidateStepIdsForCanonical(db: DB, canonical: string): Promise<string[]> {
-  const aliases = await db
-    .select({ oldStepId: stepIdAlias.oldStepId })
-    .from(stepIdAlias)
-    .where(eq(stepIdAlias.newStepId, canonical))
-    .orderBy(asc(stepIdAlias.oldStepId));
-  return Array.from(new Set([canonical, ...aliases.map((a) => a.oldStepId)]));
-}
-
-async function findReviewCard(
-  db: DB,
-  userId: string,
-  stepId: string,
-): Promise<{ row: FsrsRow; responseStepId: string; duplicateStepIds: string[] } | null> {
-  const responseStepId = await canonicalStepId(db, stepId);
-  const candidateStepIds = await candidateStepIdsForCanonical(db, responseStepId);
-  const rows = await db
-    .select()
-    .from(fsrsCard)
-    .where(and(eq(fsrsCard.userId, userId), inArray(fsrsCard.stepId, candidateStepIds)));
-
-  if (rows.length === 0) return null;
-  rows.sort(compareFsrsRows);
-  const [row, ...duplicates] = rows;
-  return {
-    row,
-    responseStepId,
-    duplicateStepIds: duplicates.map((r) => r.stepId),
-  };
-}
-
-async function deleteDuplicateCards(db: DB, userId: string, stepIds: string[]): Promise<void> {
-  if (stepIds.length === 0) return;
-  await db
-    .delete(fsrsCard)
-    .where(and(eq(fsrsCard.userId, userId), inArray(fsrsCard.stepId, stepIds)));
-}
-
-/**
- * Compose insert-or-update for the fsrs_card composite PK (userId, stepId).
- * Drizzle's onConflictDoUpdate maps to SQLite's
- * `INSERT INTO ... ON CONFLICT(user_id, step_id) DO UPDATE SET ...`.
- *
- * The conflict columns are required; without them SQLite errors with
- * "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint".
- */
-async function upsertCard(
-  db: DB,
-  userId: string,
-  stepId: string,
-  lessonSlug: string,
-  moduleSlug: string,
-  next: FsrsCardState,
-): Promise<void> {
-  await db
-    .insert(fsrsCard)
-    .values({
-      userId,
-      stepId,
-      lessonSlug,
-      moduleSlug,
-      // Phase C does not classify knowledge type; the Matuschak taxonomy
-      // is a Stage-1.5 polish (see plan). Leave null for now.
-      knowledgeType: null,
-      due: next.due,
-      stability: next.stability,
-      difficulty: next.difficulty,
-      elapsedDays: next.elapsedDays,
-      scheduledDays: next.scheduledDays,
-      reps: next.reps,
-      lapses: next.lapses,
-      state: next.state,
-      lastReview: next.lastReview,
-    })
-    .onConflictDoUpdate({
-      target: [fsrsCard.userId, fsrsCard.stepId],
-      set: {
-        // Don't touch lessonSlug/moduleSlug on update: those are
-        // denormalized identifiers, not mutable state. (A step that
-        // changes lesson/module is a rename, handled by step_id_alias,
-        // not by mutating an existing row.)
-        due: next.due,
-        stability: next.stability,
-        difficulty: next.difficulty,
-        elapsedDays: next.elapsedDays,
-        scheduledDays: next.scheduledDays,
-        reps: next.reps,
-        lapses: next.lapses,
-        state: next.state,
-        lastReview: next.lastReview,
-      },
-    });
-}
-
-/**
- * Record a step-gate submission from the lesson flow.
- *
- * Seeds a new fsrs_card on first attempt; otherwise applies the rating
- * to the existing card. Always inserts a step_check row with an
- * auto-incremented attemptNo.
- *
- * If the caller doesn't send a rating, default to 'good' on correct,
- * 'again' on incorrect.
- */
-export async function recordStepAttempt(
-  db: DB,
-  userId: string,
-  input: StepAttemptInput,
-  now: Date = new Date(),
-): Promise<StepAttemptResult> {
-  // Resolve aliases the same way the /review path does: if this step was
-  // renamed and the learner already has a mature card under the OLD id, reuse
-  // that card instead of seeding a fresh state=0 card under the new id (which
-  // would orphan months of retention history and produce a duplicate review
-  // card). findReviewCard does direct-then-reverse-alias lookup.
-  const found = await findReviewCard(db, userId, input.stepId);
-  const prior: FsrsCardState = found ? readFsrsRow(found.row) : seedCard(now);
-  const rating: FsrsRating = input.rating ?? (input.isCorrect ? 'good' : 'again');
-  const { card: next } = scheduleNext(prior, rating, now);
-
-  // Write under the existing card's stored id when one was found, so a
-  // post-rename re-attempt updates the mature card rather than forking a new
-  // row under the new id.
-  const targetStepId = found ? found.row.stepId : input.stepId;
-  await upsertCard(db, userId, targetStepId, input.lessonSlug, input.moduleSlug, next);
-  if (found) await deleteDuplicateCards(db, userId, found.duplicateStepIds);
-
-  const attemptNo = await insertStepCheck(db, {
-    userId,
-    lessonSlug: input.lessonSlug,
-    stepId: targetStepId,
-    answerJson: JSON.stringify({ answer: input.answer }),
-    isCorrect: input.isCorrect,
-    rating,
-    createdAt: now,
-  });
-
-  return {
-    stepId: found ? found.responseStepId : input.stepId,
-    rating,
-    due: next.due,
-    state: next.state,
-    reps: next.reps,
-    lapses: next.lapses,
-    attemptNo,
-  };
-}
-
-/**
- * Apply a rating to an existing fsrs_card from the /review surface.
- *
- * Distinct from {@link recordStepAttempt}: there's no answer to record
- * (the user re-rated the card without re-submitting an answer), and the
- * card must already exist (a review on an un-seeded step is a client bug).
- */
-export async function gradeReviewCard(
-  db: DB,
-  userId: string,
-  stepId: string,
-  rating: FsrsRating,
-  now: Date = new Date(),
-): Promise<ReviewGradeResult> {
-  const found = await findReviewCard(db, userId, stepId);
-
-  if (!found) {
-    throw new FsrsCardNotFoundError(userId, stepId);
-  }
-
-  const existing = found.row;
-  const prior = readFsrsRow(existing);
-  const { card: next } = scheduleNext(prior, rating, now);
-
-  await upsertCard(db, userId, existing.stepId, existing.lessonSlug, existing.moduleSlug, next);
-  await deleteDuplicateCards(db, userId, found.duplicateStepIds);
-
-  await insertStepCheck(db, {
-    userId,
-    lessonSlug: existing.lessonSlug,
-    stepId: existing.stepId,
-    // Sentinel meaning "this attempt came from /review, no actual answer
-    // was re-submitted." Distinct from a real lesson submission so a
-    // future review-history view can filter.
-    answerJson: REVIEW_CONTEXT_SENTINEL,
-    // Proxy: anything other than 'again' is treated as a pass for the
-    // step_check audit row. The authoritative scheduler state is on
-    // fsrs_card; this column just lets us count attempts.
-    isCorrect: rating !== 'again',
-    rating,
-    createdAt: now,
-  });
-
-  return {
-    stepId: found.responseStepId,
-    due: next.due,
-    state: next.state,
-    reps: next.reps,
-    lapses: next.lapses,
-  };
-}
+/** A learner's cards, under the names their questions have now. */
+const currentName = sql<string>`coalesce(${stepIdAlias.newStepId}, ${fsrsCard.stepId})`;
 
 /** What the learner can review now, the most overdue first. Skips questions that have left the course. */
 export async function getDueQuestions(db: DB, userId: string, now: Date = new Date()): Promise<(Question & { stepId: string })[]> {
   const cards = await db
-    .select({ stepId: sql<string>`coalesce(${stepIdAlias.newStepId}, ${fsrsCard.stepId})` })
+    .select({ stepId: currentName })
     .from(fsrsCard)
     .leftJoin(stepIdAlias, eq(stepIdAlias.oldStepId, fsrsCard.stepId))
     .where(and(eq(fsrsCard.userId, userId), lte(fsrsCard.due, now)))
     .orderBy(asc(fsrsCard.due));
-  // A renamed question can have a card under each name. Grading it merges them.
+  // A renamed question can have a card under each name. Answering it merges them.
   return [...new Set(cards.map((c) => c.stepId))].flatMap((stepId) => {
     const question = findQuestion(stepId);
     return question ? [{ stepId, ...question }] : [];
   });
 }
 
-/**
- * How many of the user's cards are currently "retained" — retrievability
- * >= 0.9 at `now`. Backs the "N skills retained" mastery framing (Phase G)
- * on /me, /lessons, and /review.
- *
- * Retrievability is a per-card power function of elapsed time and stability,
- * not something SQLite can filter on, so we read the user's cards and fold
- * in JS. A user has at most one card per step (low hundreds), so a full
- * scan per call is fine.
- */
-export async function countRetainedSkills(
-  db: DB,
-  userId: string,
-  now: Date = new Date(),
-): Promise<number> {
-  const rows = await db
-    .select()
-    .from(fsrsCard)
-    .where(eq(fsrsCard.userId, userId));
+/** Someone knows an answer if they have at least this chance of remembering it, which is also what a review aims for. */
+const KNOWN = 0.9;
 
-  let count = 0;
-  for (const row of rows) {
-    if (retrievability(readFsrsRow(row), now) >= RETAINED_RETRIEVABILITY) count++;
-  }
-  return count;
+/** How many answers they would probably remember if we asked them now. SQLite can't work that out, so it reads all their cards. */
+export async function countRetainedSkills(db: DB, userId: string, now: Date = new Date()): Promise<number> {
+  const cards = await db
+    .select({ stepId: currentName, card: fsrsCard })
+    .from(fsrsCard)
+    .leftJoin(stepIdAlias, eq(stepIdAlias.oldStepId, fsrsCard.stepId))
+    .where(eq(fsrsCard.userId, userId));
+  const known = cards.filter(({ stepId, card }) => findQuestion(stepId) && retrievability(readFsrsRow(card), now) >= KNOWN);
+  return new Set(known.map((c) => c.stepId)).size;
 }

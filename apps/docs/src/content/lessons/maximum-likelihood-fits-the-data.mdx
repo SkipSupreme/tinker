@@ -46,7 +46,6 @@ You'd use the same formula to work out the chance of some flips you haven't made
   title="Three in a row"
   prompt="$p$ ="
   answer={1}
-  tolerance={0}
   hint="The likelihood of three heads is p × p × p. Where between 0 and 1 is that biggest?"
   why="p³ keeps climbing until p is 1. Three flips are thin evidence for a coin that never lands on tails, but maximum likelihood goes by the data and nothing else. It has no prior."
   mistakes={{
@@ -112,8 +111,6 @@ In this table the letter you're on is down the side, and the one that comes next
 <BigramHeatmap
   client:visible
   corpus={['emma', 'olivia', 'noah', 'liam', 'ava', 'sophia', 'mason', 'isabella']}
-  editable={true}
-  showDistribution={true}
   focusOnLoad={'a'}
 />
 
@@ -127,11 +124,10 @@ There's no gradient descent in this, and no network. In module 14 you'll train a
   title="Train one by hand"
   prompt="$P(b \mid a)$ ="
   answer={0.5}
-  tolerance={0.01}
   hint="Find every a in the two words. What comes right after each of them?"
   why="There are two a's. One is followed by a b and the other by a c."
   mistakes={{
-    0.167: "That's 1 out of all six pairs, which is the joint. You've been told there's an a, so only pairs that start with a count.",
+    '1/6': "That's 1 out of all six pairs, which is the joint. You've been told there's an a, so only pairs that start with a count.",
     1: "A b did follow an a, but not every time. How many a's are there?"
   }}
 >

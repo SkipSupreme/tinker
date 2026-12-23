@@ -18,8 +18,9 @@
     2: 'Your arithmetic is fine. Algebra is the next thing everything else leans on.',
     3: 'You have the algebra. Angles and waves come next, then limits, and then calculus.',
     4: 'You know your functions. This short module is about limits and the number e, and calculus comes right after it.',
-    5: 'You know what a slope is. Next is the same idea with many variables at once, and then vectors and matrices.',
-    6: 'Calculus and vectors are fine. Probability is the piece to add.',
+    5: 'You know what a slope is. Next come the rules for finding one without a picture, and training a network is made of those.',
+    6: 'You can take a derivative. Next is the same idea with many variables at once, and then vectors and matrices.',
+    7: 'Calculus and vectors are fine. Probability is the piece to add.',
     cleared:
       'You know this math already. The one thing we did not ask about is information theory, which most people never meet and which the loss function comes from. It is a short module, and the machine learning starts right after it.',
   };
@@ -29,7 +30,11 @@
   const beginning = $derived(modules['m1-pre-algebra']);
 </script>
 
-<h1 tabindex="-1" bind:this={heading}>Start with {entry.title}.</h1>
+<h1 tabindex="-1" bind:this={heading}>
+  Start with
+  <!-- Pre-algebra would break after the hyphen. -->
+  {#each `${entry.title}.`.split(' ') as word, i (i)}{i ? ' ' : ''}<span class="word">{word}</span>{/each}
+</h1>
 <p class="why">{WHY[result.entryLevel]}</p>
 <div class="go-on">
   <a class="button go" href={entry.first.href}>Start the first lesson</a>
@@ -50,6 +55,7 @@
 
 <style>
   h1 { font-weight: 700; outline: none; }
+  .word { white-space: nowrap; }
   h2 { margin: 3rem 0 0.75rem; font-size: 1.35rem; }
   .why { max-width: 56ch; font-size: 1.125rem; }
   .go-on { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }

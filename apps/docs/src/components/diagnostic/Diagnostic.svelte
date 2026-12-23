@@ -2,8 +2,10 @@
   import { tick } from 'svelte';
   import { createSession, nextItem, recordAnswer, result, type DiagnosticSession, type PlacementResult } from '../../lib/diagnostic/engine';
   import { ITEMS } from '../../lib/diagnostic/items';
+  import { COURSE } from '../../lib/course-id';
   import { play } from '../../lib/sound';
-  import { savePlacement } from '../../lib/sync';
+  import { flush } from '../../lib/sync';
+  import { write } from '../../lib/work';
   import DiagnosticResult, { type Modules } from './DiagnosticResult.svelte';
 
   const { modules }: { modules: Modules } = $props();
@@ -48,8 +50,8 @@
   }
 
   function save(r: PlacementResult) {
-    void savePlacement({
-      course_slug: 'ml-math',
+    write('placement', COURSE, {
+      course_slug: COURSE,
       entry_module: r.entryModule,
       entry_level: r.entryLevel,
       items_answered: r.itemsAnswered,
@@ -57,6 +59,7 @@
       frontier: r.frontier,
       taken_at: new Date().toISOString(),
     });
+    void flush();
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -95,7 +98,7 @@
   {:else}
     <h1>Find your level</h1>
     <p class="lede">
-      Four to nine questions. They get harder or easier depending on how you do, and at the end you get a place to start.
+      Six to nine questions. They get harder or easier depending on how you do, and at the end you get a place to start.
       There is no timer and no score.
     </p>
     <p class="lede">If you don't know one, say so. A lucky guess only lands you somewhere too hard.</p>

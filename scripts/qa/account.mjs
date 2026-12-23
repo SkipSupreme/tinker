@@ -2,13 +2,17 @@
 // Lives one learner's account from sign-up to deletion, on two devices.
 //   node scripts/qa/account.mjs [--base URL] [--browser webkit] [--shots DIR]
 // The address is on example.com, which can't belong to anyone, and the account
-// is deleted at the end even when a check fails.
-import { chromium, webkit } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+// is deleted at the end even when a check fails. Against serve.mjs it also skips
+// ahead to the day the first questions come back, and reviews them.
+import { mkdirSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { tick } from './exercise.mjs';
-import { finishLesson } from './learner.mjs';
+import { answer, finishLesson } from './learner.mjs';
+import { launch, picture } from './run.mjs';
 
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { base: str, browser: str, shots: str } });
@@ -24,7 +28,7 @@ let doing = '';
 const fail = (what) => problems.push(`${doing}: ${what}`);
 const expect = (ok, what) => ok || fail(what);
 
-const browser = await (args.browser === 'webkit' ? webkit : chromium).launch();
+const browser = await launch(args.browser);
 async function device(name, viewport, theme) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: true });
   await context.addInitScript((t) => localStorage.setItem('theme', t), theme);
@@ -33,17 +37,26 @@ async function device(name, viewport, theme) {
   page.setDefaultNavigationTimeout(30_000);
   await page.addInitScript(probe);
   page.on('pageerror', (e) => fail(`${name} exception: ${e.message.split('\n')[0]}`));
-  page.on('response', (r) => r.status() >= 500 && fail(`${name} got ${r.status()} from ${new URL(r.url()).pathname}`));
+  /** Everything the page has sent to the server, and how that went. */
+  const sent = [];
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.status() >= 500) fail(`${name} got ${r.status()} from ${path}`);
+    if (r.request().method() !== 'GET') sent.push({ path, status: r.status() });
+  });
   return {
     name,
     page,
+    sent,
+    /** What this browser still holds of anybody's work. */
+    keeps: () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tinker:work:'))),
     at: () => new URL(page.url()).pathname.replace(/(.)\/$/, '$1'),
     go: (path) => page.goto(BASE + path, { waitUntil: 'load' }),
     /** `within` is for a dialog or a panel, which has the rest of the page behind it. */
     async look(shot, within = 'body') {
       await page.evaluate(() => document.fonts.ready);
       await tick(page, 350);
-      if (args.shots) await page.screenshot({ path: `${args.shots}/${shot}.${name}.png`, fullPage: true });
+      if (args.shots) await picture(page, `${args.shots}/${shot}.${name}.png`, { fullPage: true });
       for (const check of ['layout', 'names', 'contrast', 'touch']) {
         const found = await page.evaluate(([c, root]) => window.__qa[c](document.querySelector(root)), [check, within]);
         for (const i of found) fail(`${name} ${shot} ${i.type}: ${i.detail}`);
@@ -65,12 +78,29 @@ async function signIn(d, password, path = '/auth?mode=signin') {
   await d.page.locator('#password').fill(password);
   await d.page.locator('.card form button.go').click();
 }
+/** The database behind serve.mjs. Null for a real site, which nobody gets to edit. */
+function localDatabase() {
+  if (!['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) return null;
+  for (const run of readdirSync(tmpdir()).filter((d) => d.startsWith('tinker-qa-'))) {
+    const folder = join(tmpdir(), run, 'v3/d1/miniflare-D1DatabaseObject');
+    for (const file of readdirSync(folder).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')) {
+      const db = new DatabaseSync(join(folder, file));
+      if (db.prepare('select id from user where email = ?').get(who.email)) return db;
+      db.close();
+    }
+  }
+  throw new Error('no local database has this account in it');
+}
+
 const leaves = (d, from = '/auth') => d.page.waitForURL((u) => !u.pathname.startsWith(from)).then(() => d.page.waitForLoadState('load'));
 
 const FIRST = '/lessons/quantities-live-on-a-line/';
+/** Questions in that lesson. */
+let asked = 0;
 const checks = {
   async 'finish a lesson before having an account'() {
     await laptop.go(FIRST);
+    asked = await laptop.page.locator('[data-step] .ask').count();
     await finishLesson(laptop.page, fail);
     expect(await laptop.finished() === 1, 'the course page does not show it as finished');
   },
@@ -92,6 +122,9 @@ const checks = {
     expect(laptop.at() === FIRST.slice(0, -1), `"Start at the beginning" went to ${laptop.at()}`);
     await laptop.go('/welcome');
     expect(laptop.at() === '/lessons', 'the welcome page shows up twice');
+    const arrived = laptop.sent.filter((r) => r.path === '/api/steps/answer' && r.status === 204).length;
+    expect(arrived === asked, `${arrived} of the ${asked} answers from before the account arrived`);
+    expect((await laptop.keeps()).every((k) => !k.startsWith('tinker:work:nobody:')), 'work from before the account still belongs to nobody');
   },
   async 'never see a password in the address'() {
     // What a browser does with the form on its own, before our script has started.
@@ -175,6 +208,32 @@ const checks = {
     await phone.page.getByText('Nothing to review.').waitFor();
     await phone.look('review-empty');
   },
+  async 'review the answers from before the account, once they are due'() {
+    const db = localDatabase();
+    if (!db) return;
+    const { page } = phone;
+    const mine = 'from fsrs_card where user_id = (select id from user where email = ?)';
+    const due = () => db.prepare(`select count(*) as n ${mine} and due < ?`).get(who.email, Date.now()).n;
+    expect(db.prepare(`select count(*) as n ${mine}`).get(who.email).n === asked, 'not every answer has a day to come back');
+    expect(due() === 0, 'an answer from a minute ago is due already');
+    db.prepare('update fsrs_card set due = 1 where user_id = (select id from user where email = ?)').run(who.email);
+    await laptop.go('/lessons');
+    await phone.go('/review');
+    await phone.look('review');
+    for (let i = 0; i < asked; i++) {
+      const card = page.locator('[data-card]:not([hidden])');
+      expect(await card.count() === 1, `${await card.count()} questions show at once`);
+      await answer(card.locator('[data-step]'), fail);
+      if (i === 0) await phone.look('review-answered');
+      await card.locator('[data-onward]').click();
+    }
+    await page.getByRole('heading', { name: 'That was all of them.' }).waitFor();
+    await phone.look('review-done');
+    expect(due() === 0, `${due()} of the reviewed questions are still due`);
+    db.close();
+    await phone.go('/review');
+    expect(await page.getByText('Nothing to review.').count() === 1, 'the same questions come up again');
+  },
   async 'change the password, which signs the phone out'() {
     const { page } = laptop;
     await laptop.go('/me');
@@ -213,7 +272,7 @@ const checks = {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.waitForURL(`${BASE}/`);
     expect(await page.locator('.sign-in').isVisible(), '"Sign in" is not back');
-    const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => /^tinker:(lesson|placement|progress)/.test(k)));
+    const left = await phone.keeps();
     expect(left.length === 0, `the next person here would inherit ${left.join(', ')}`);
     await phone.go('/me/bookmarks');
     expect(phone.at() === '/auth', 'the saved page still opens');
@@ -223,13 +282,14 @@ const checks = {
     await phone.go('/diagnostic');
     await phone.look('quiz-start');
     await page.getByRole('button', { name: 'Start the quiz' }).click();
-    let asked = 0;
-    for (; asked < 10 && await page.locator('.count').count(); asked++) {
-      if (asked === 0) await phone.look('quiz');
+    await page.locator('.count').waitFor();
+    let questions = 0;
+    for (; questions < 10 && await page.locator('.count').count(); questions++) {
+      if (questions === 0) await phone.look('quiz');
       await page.getByRole('button', { name: "I don't know this one" }).click();
       await tick(page, 60);
     }
-    expect(asked >= 4 && asked <= 9, `it asked ${asked} questions`);
+    expect(questions >= 6 && questions <= 9, `it asked ${questions} questions`);
     await page.getByRole('heading', { name: 'Start with Pre-algebra.' }).waitFor();
     await phone.look('quiz-result');
     expect(await page.getByRole('link', { name: 'Start the first lesson' }).getAttribute('href').then((h) => h.startsWith(FIRST.slice(0, -1))), 'it does not lead to the first lesson');
@@ -251,6 +311,7 @@ const checks = {
     await page.waitForURL(`${BASE}/`);
     who.gone = true;
     expect(await page.locator('.sign-in').isVisible(), '"Sign in" is not back');
+    expect((await laptop.keeps()).length === 0, 'the deleted account left something in the browser');
     await signIn(phone, who.old);
     await phone.page.locator('.problem').waitFor();
   },
@@ -267,7 +328,12 @@ try {
 } finally {
   if (!who.gone) {
     await laptop.go('/').catch(() => {});
-    const status = await laptop.page.evaluate(() => fetch('/api/me', { method: 'DELETE' }).then((r) => r.status)).catch((e) => e.message);
+    const status = await laptop.page
+      .evaluate(async () => {
+        const session = await fetch('/api/auth/get-session').then((r) => r.json());
+        return session ? fetch('/api/me', { method: 'DELETE', headers: { 'x-tinker-account': session.user.id } }).then((r) => r.status) : 'not signed in';
+      })
+      .catch((e) => e.message);
     console.log(`Deleted ${who.email} through the API: ${status}`);
   }
   await browser.close();

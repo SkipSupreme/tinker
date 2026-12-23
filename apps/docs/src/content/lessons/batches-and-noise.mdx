@@ -51,7 +51,6 @@ The guess misses, but it doesn't lean. Average all the guesses you might have dr
   title="Make a guess"
   prompt="slope ="
   answer={2.5}
-  tolerance={0.01}
   hint="The loss of the batch is the average of four losses. What does that make its slope?"
   why="The slope of an average is the average of the slopes, and $\frac{10}{4} = 2.5$."
   mistakes={{
@@ -79,7 +78,6 @@ We measured it on the model you'll train. At the first step, the true slope is a
   title="Twenty-five at a time"
   prompt="variance ="
   answer={0.04}
-  tolerance={0.001}
   hint="When you average $B$ independent things, the variance gets divided by $B$. The square root only comes in when you want the typical miss."
   why="$\frac{1}{25} = 0.04$. Its square root, 0.2, is the typical miss."
   mistakes={{

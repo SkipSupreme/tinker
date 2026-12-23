@@ -10,6 +10,6 @@ const course = await loadCourse();
 const modules = Object.fromEntries(course.modules.map((m) => [m.id, { title: m.title, href: m.href, first: { title: m.lessons[0].title, href: m.lessons[0].href } }]));
 ---
 
-<Base title="Find your level" description="Four to nine questions that find the right place to start in Tinker's math course. No account, no timer, no score.">
+<Base title="Find your level" description="Six to nine questions that find the right place to start in Tinker's math course. No account, no timer, no score.">
   <Diagnostic client:load modules={modules} />
 </Base>

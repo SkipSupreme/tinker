@@ -78,11 +78,16 @@ export class Run {
     this.problem = PROBLEMS[why];
   }
 
-  /** Resolves when the run is over, however it ended. */
-  async start(recipe: Recipe, stops: number[] = stopsFor(recipe.steps)): Promise<void> {
+  /** Resolves when the run is over, however it ended. False when it was abandoned, maybe for another one. */
+  async start(recipe: Recipe, stops: number[] = stopsFor(recipe.steps)): Promise<boolean> {
     this.abandon();
     const turn = this.#turn;
     const mine = () => turn === this.#turn;
+    await this.#go(recipe, stops, mine);
+    return mine();
+  }
+
+  async #go(recipe: Recipe, stops: number[], mine: () => boolean): Promise<void> {
     this.recipe = recipe;
     this.phase = 'starting';
 
@@ -108,7 +113,8 @@ export class Run {
       const weights = await engine.readWeights();
       if (!mine()) return;
       this.weights = weights;
-      this.phase = Number.isFinite(this.loss.at(-1) ?? 0) && Number.isFinite(this.stops.at(-1)?.loss ?? 0) ? 'finished' : 'blownUp';
+      const numbers = [this.loss.at(-1) ?? 0, this.stops.at(-1)?.loss ?? 0, ...weights];
+      this.phase = numbers.every(Number.isFinite) ? 'finished' : 'blownUp';
     } catch (e) {
       console.error(e);
       if (mine()) this.#fail('gpu');

@@ -67,6 +67,20 @@ test.describe('course', () => {
 });
 
 test.describe('quiz', () => {
+  test('a tap before it has loaded counts once it has', async ({ page }) => {
+    let go = () => {};
+    const slow = new Promise<void>((resolve) => (go = resolve));
+    await page.route(/\/Diagnostic\.[^/]*\.js/, async (route) => (await slow, route.continue()));
+    // In Safari the page has not loaded until this script has.
+    await page.goto('/diagnostic', { waitUntil: 'domcontentloaded' });
+    const start = page.getByRole('button', { name: 'Start the quiz' });
+    await start.click();
+    await start.click();
+    await expect(start).toHaveAttribute('aria-busy', 'true');
+    go();
+    await expect(page.getByText('Question 1')).toBeVisible();
+  });
+
   test('someone who knows it all skips the math', async ({ page }) => {
     await page.goto('/diagnostic');
     await started(page);
@@ -79,6 +93,6 @@ test.describe('quiz', () => {
       await page.getByRole('button', { name: 'Next' }).click();
     }
     await expect(page.getByRole('heading', { name: 'Start with Information theory.' })).toBeVisible();
-    await expect(page.getByText('you know this', { exact: true })).toHaveCount(6);
+    await expect(page.getByText('you know this', { exact: true })).toHaveCount(7);
   });
 });

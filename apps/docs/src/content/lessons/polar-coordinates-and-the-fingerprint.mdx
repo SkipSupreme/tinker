@@ -38,7 +38,7 @@ Going back, the distance is Pythagoras, $r = \sqrt{x^2 + y^2}$. The angle takes 
   title="From polar to across"
   prompt="$x =$"
   answer={4.3301}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="Find the spot at $\tfrac{\pi}{6}$ on the unit circle first. This point is 5 times as far out."
   why="$\cos\frac{\pi}{6}$ is $\frac{\sqrt{3}}{2}$, about 0.866, and 5 times that is 4.3301."
   mistakes={{
@@ -75,7 +75,7 @@ Calculators write $\sin^{-1}$ for arcsin. It's the small $-1$ from Module 2 that
   title="Undo a sine"
   prompt="$\arcsin\tfrac{1}{2} =$"
   answer={0.5236}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="Two points on the unit circle are at a height of $\tfrac{1}{2}$. Which one does arcsin pick?"
   why="The sine is $\frac{1}{2}$ at $\frac{\pi}{6}$ and at $\frac{5\pi}{6}$, and arcsin picks the one on the right."
   mistakes={{
@@ -109,7 +109,7 @@ It never mixes the two up, and it answers with something from $-\pi$ to $\pi$. Y
   title="Which way is it?"
   prompt="radians ="
   answer={2.3562}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="Up goes first. Where is the point that's 1 up and 1 to the left?"
   why="It's halfway between straight up, $\frac{\pi}{2}$, and straight left, $\pi$. That's $\frac{3\pi}{4}$."
   mistakes={{
@@ -148,7 +148,6 @@ Every position now has eight numbers, a sine and a cosine from each hand. They w
   title="The first fingerprint"
   prompt="ones ="
   answer={4}
-  tolerance={0}
   hint="At position 0 every hand points straight to the right. What are its sine and its cosine?"
   why="Each hand has a cosine of 1 and a sine of 0 there, and there are four hands."
   mistakes={{

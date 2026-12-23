@@ -20,13 +20,21 @@ describe('checkRateLimit', () => {
     expect(r.allowed).toBe(false);
   });
 
-  it('starts over after a minute without a call', async () => {
+  // Someone who writes notes for twenty minutes was cut off at the 121st save.
+  it('starts over a minute after the first call, however many came after it', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 0 });
-    await checkRateLimit(db.client, 'k', 1);
-    vi.setSystemTime(61_000);
-    const r = await checkRateLimit(db.client, 'k', 1);
+    const allowed: boolean[] = [];
+    for (let s = 0; s <= 600; s += 10) {
+      vi.setSystemTime(s * 1000);
+      allowed.push((await checkRateLimit(db.client, 'k', 6)).allowed);
+    }
     vi.useRealTimers();
-    expect(r.allowed).toBe(true);
+    expect(new Set(allowed)).toEqual(new Set([true]));
+  });
+
+  it('counts calls that come at the same moment', async () => {
+    const calls = await Promise.all(Array.from({ length: 5 }, () => checkRateLimit(db.client, 'k', 3)));
+    expect(calls.filter((c) => c.allowed)).toHaveLength(3);
   });
 
   it('isolates limiters by key', async () => {

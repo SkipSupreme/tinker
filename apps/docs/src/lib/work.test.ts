@@ -1,0 +1,483 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeAccount } from '../../tests/support/account';
+import { makeWindow } from '../../tests/support/window';
+import { mergeLessons, newRecord, startedOver, stepsDone, withStep, type LessonRecord } from './lesson-record';
+
+let server: ReturnType<typeof makeAccount>['server'];
+let browser: ReturnType<typeof makeWindow>;
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-06-01T12:00:00Z') });
+  const made = makeAccount();
+  server = made.server;
+  browser = makeWindow(made.reply);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+type Tab = Awaited<ReturnType<typeof browser.open>>;
+const NAMES = ['one', 'two', 'three'];
+const step = (tab: Tab, name: string, page: LessonRecord | null = null) => tab.updateLesson('a', page, (r, now) => withStep(r, name, NAMES, now));
+const answer = (tab: Tab, step_id: string, rating: 'good' | 'again' = 'good') => tab.addAnswer({ step_id, answer: '3', rating, answered_at: Date.now(), review: false });
+const settle = () => vi.advanceTimersByTimeAsync(50);
+const signedIn = async (user: string) => {
+  server.user = user;
+  const tab = await browser.open();
+  await tab.checkSession();
+  return tab;
+};
+
+describe('a lesson', () => {
+  it('is finished with its last step, and stays finished when it gains one', () => {
+    const r = NAMES.reduce((before, name, i) => withStep(before, name, NAMES, 10 + i), newRecord(1));
+    expect(r.finished).toBe(12);
+    expect(stepsDone(r, [...NAMES, 'new'])).toEqual([true, true, true, true]);
+  });
+
+  it('starts over with nothing done, and keeps the day it was first finished', () => {
+    const done = NAMES.reduce((before, name) => withStep(before, name, NAMES, 5), newRecord(1));
+    const again = startedOver(done);
+    expect(stepsDone(again, NAMES)).toEqual([false, false, false]);
+    // A device that hasn't heard yet can't bring the old steps back.
+    expect(stepsDone(mergeLessons(again, done), NAMES)).toEqual([false, false, false]);
+    expect(NAMES.reduce((before, name) => withStep(before, name, NAMES, 9), again).finished).toBe(5);
+  });
+});
+
+describe('without an account', () => {
+  it('keeps everything here, and asks the server for nothing but who is there', async () => {
+    const tab = await browser.open();
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    await tab.checkSession();
+    await tab.flush();
+    expect(browser.asked.map((a) => a.path)).toEqual(['/api/auth/get-session']);
+    const next = await browser.open();
+    expect(next.read('lesson', 'a')!.data.steps).toEqual(['one']);
+  });
+
+  it('finishes a lesson whose steps were done in two tabs', async () => {
+    const [left, right] = [await browser.open(), await browser.open()];
+    step(left, 'one');
+    step(right, 'two');
+    expect(step(left, 'three').finished).not.toBeNull();
+  });
+
+  it('tells the other tabs, and only once for everything that happened together', async () => {
+    const tab = await browser.open();
+    const heard = vi.fn();
+    tab.watch('lesson', heard);
+    step(tab, 'one');
+    step(tab, 'two');
+    await settle();
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it.each(['full', 'blocked'] as const)('goes on working when storage is %s, and says that nothing is kept', async (storage) => {
+    browser.state.storage = storage;
+    const tab = await browser.open();
+    // Before anyone has done something they could lose.
+    expect(tab.isKept()).toBe(false);
+    step(tab, 'one');
+    expect(step(tab, 'two').steps).toEqual(['one', 'two']);
+    expect(tab.isKept()).toBe(false);
+  });
+
+  it('keeps things when there is room, and leaves nothing behind from trying', async () => {
+    const tab = await browser.open();
+    expect(tab.isKept()).toBe(true);
+    expect(tab.storedKeys()).toEqual([]);
+  });
+
+  it('does not fill the browser with answers', async () => {
+    const tab = await browser.open();
+    for (let i = 0; i < 510; i++) {
+      vi.setSystemTime(Date.now() + 1);
+      answer(tab, `a#${i}`);
+    }
+    const kept = tab.items('answer').map((a) => a.data.step_id);
+    expect(kept).toHaveLength(500);
+    expect(kept).not.toContain('a#9');
+    expect(kept).toContain('a#509');
+  });
+});
+
+describe('signing in', () => {
+  it('takes along what was done before', async () => {
+    const tab = await browser.open();
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    tab.write('placement', 'ml-math', { entry_module: 'm5', taken_at: '2026-06-01T10:00:00Z' });
+    server.lessons.a = { ...newRecord(1), steps: ['two'] };
+    server.user = 'ada';
+    await tab.checkSession();
+    expect(await tab.flush()).toBe(true);
+    expect(server.lessons.a.steps).toEqual(['one', 'two']);
+    expect([...server.answers.values()]).toMatchObject([{ step_id: 'a#1' }]);
+    expect(server.placement).toMatchObject({ entry_module: 'm5' });
+    expect(tab.items('answer')).toEqual([]);
+  });
+
+  it('is not undone by a connection that is gone', async () => {
+    await signedIn('ada');
+    server.down = true;
+    const tab = await browser.open();
+    const heard = vi.fn();
+    tab.onSession(heard);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(heard).not.toHaveBeenCalled();
+    expect(browser.classes.has('signed-in')).toBe(true);
+    server.down = false;
+    browser.online();
+    await settle();
+    expect(heard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'ada' }));
+  });
+
+  it('reaches the other tabs', async () => {
+    const tab = await browser.open();
+    await tab.checkSession();
+    const heard = vi.fn();
+    tab.onSession(heard);
+    await signedIn('ada');
+    await settle();
+    expect(heard.mock.calls.map(([user]) => user?.id)).toEqual([undefined, 'ada']);
+  });
+
+  it('believes the newest answer when an older question is answered late', async () => {
+    const tab = await browser.open();
+    let release = () => {};
+    server.meanwhile = () => new Promise<void>((go) => (release = go));
+    // Asked while nobody was signed in, and stuck on the way.
+    const slow = tab.checkSession();
+    server.meanwhile = undefined;
+    server.user = 'ada';
+    expect(await tab.checkSession()).toMatchObject({ id: 'ada' });
+    server.user = null;
+    release();
+    expect(await slow).toMatchObject({ id: 'ada' });
+  });
+});
+
+describe('with an account', () => {
+  it('shows what this browser knows first, and what the account knows as soon as it answers', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    server.lessons.b = { ...newRecord(5), finished: 7 };
+    const shown: string[][] = [];
+    tab.showProgress(({ lessons }) => shown.push([...lessons.keys()].sort()));
+    await settle();
+    expect(shown[0]).toEqual(['a']);
+    expect(shown.at(-1)).toEqual(['a', 'b']);
+  });
+
+  it('asks again for what the account knows when the connection comes back', async () => {
+    const tab = await signedIn('ada');
+    server.lessons.b = newRecord(5);
+    server.down = true;
+    tab.showProgress(() => {});
+    await settle();
+    expect(tab.items('lesson')).toEqual([]);
+    server.down = false;
+    browser.online();
+    await settle();
+    expect(tab.items('lesson').map((l) => l.id)).toEqual(['b']);
+  });
+
+  it('sends what did not arrive when the connection is back, once each', async () => {
+    const tab = await signedIn('ada');
+    server.down = true;
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    expect(await tab.flush()).toBe(false);
+    server.down = false;
+    browser.online();
+    await settle();
+    expect(server.lessons.a.steps).toEqual(['one']);
+    expect(server.answers.size).toBe(1);
+    expect(tab.unsent('lesson')).toEqual([]);
+  });
+
+  it('counts an answer once when the reply got lost, and when two tabs send it', async () => {
+    const [left, right] = [await signedIn('ada'), await signedIn('ada')];
+    answer(left, 'a#1');
+    await Promise.all([left.flush(), right.flush()]);
+    expect(server.answers.size).toBe(1);
+  });
+
+  it('sends answers in the order they were given', async () => {
+    const tab = await signedIn('ada');
+    for (const id of ['z', 'a', 'm']) {
+      vi.setSystemTime(Date.now() + 1000);
+      answer(tab, id);
+    }
+    await tab.flush();
+    expect([...server.answers.values()].map((a) => a.step_id)).toEqual(['z', 'a', 'm']);
+  });
+
+  it('does not lose a step that is done while the last one is on its way', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    server.meanwhile = ({ path }) => {
+      if (path !== '/api/progress') return;
+      server.meanwhile = undefined;
+      step(tab, 'two');
+    };
+    await tab.flush();
+    expect(tab.unsent('lesson')).toHaveLength(1);
+    await tab.flush();
+    expect(server.lessons.a.steps).toEqual(['one', 'two']);
+  });
+
+  it('goes round again when it is asked to send while it is sending', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    server.meanwhile = ({ path }) => {
+      if (path !== '/api/progress') return;
+      server.meanwhile = undefined;
+      step(tab, 'two');
+      void tab.flush();
+    };
+    await tab.flush();
+    expect(server.lessons.a.steps).toEqual(['one', 'two']);
+  });
+
+  it('keeps a retaken quiz when the older result arrives late', async () => {
+    const tab = await signedIn('ada');
+    tab.write('placement', 'ml-math', { entry_module: 'm9', taken_at: '2026-06-01T11:00:00Z' });
+    tab.receive('ada', {}, { 'ml-math': { entry_module: 'm1', taken_at: '2026-05-01T11:00:00Z' } });
+    expect(tab.read('placement', 'ml-math')!.data.entry_module).toBe('m9');
+    tab.receive('ada', {}, { 'ml-math': { entry_module: 'm12', taken_at: '2026-06-02T11:00:00Z' } });
+    expect(tab.read('placement', 'ml-math')!.data.entry_module).toBe('m12');
+  });
+
+  it('works in a browser that stores nothing', async () => {
+    browser.state.storage = 'blocked';
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    expect(await tab.flush()).toBe(true);
+    expect(server.lessons.a.steps).toEqual(['one']);
+  });
+});
+
+describe('signing out', () => {
+  it('leaves nothing for the next person, and keeps what has not arrived for its owner', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    await tab.flush();
+    server.down = true;
+    answer(tab, 'a#1');
+    expect(await tab.flush()).toBe(false);
+    server.down = false;
+    server.user = null;
+    tab.signedOut();
+
+    const bob = await signedIn('bob');
+    await bob.flush();
+    expect(bob.items('lesson')).toEqual([]);
+    expect(server.answers.size).toBe(0);
+    expect((await signedIn('ada')).unsent('answer')).toHaveLength(1);
+  });
+
+  it('keeps nothing that arrives from the account after that', async () => {
+    const tab = await signedIn('ada');
+    server.user = null;
+    tab.signedOut();
+    tab.receive('ada', { a: newRecord(1) }, { 'ml-math': { entry_module: 'm5', taken_at: '2026-06-01T10:00:00Z' } });
+    tab.noteArrived('ada', 'a', 'from the phone', 'v1');
+    expect([...browser.disk.keys()]).toEqual([]);
+  });
+
+  it('keeps nothing that reaches the account after that', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    tab.typeNote('a', 'typed here');
+    const [lesson, note] = [tab.unsent('lesson')[0], tab.unsent('note')[0]];
+    server.user = null;
+    tab.signedOut();
+    expect([...browser.disk.keys()]).toHaveLength(2);
+    tab.markSent(lesson);
+    tab.noteSaved(note, 'v1');
+    expect([...browser.disk.keys()]).toEqual([]);
+  });
+
+  // The session ended on another device, and this browser finds out on its own.
+  it('clears up after a session that ended elsewhere', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    await tab.flush();
+    server.user = null;
+    const next = await browser.open();
+    await next.checkSession();
+    expect(next.items('lesson')).toEqual([]);
+    expect([...browser.disk.keys()]).toEqual([]);
+  });
+
+  it('never puts work into the account of whoever signed in since', async () => {
+    const tab = await signedIn('ada');
+    server.user = 'bob';
+    server.lessons.b = newRecord(5);
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    expect(await tab.flush()).toBe(false);
+    await settle();
+    expect(server.lessons).toEqual({ b: newRecord(5) });
+    expect(server.answers.size).toBe(0);
+    expect(await tab.getSessionUser()).toMatchObject({ id: 'bob' });
+    // Bob sees Bob's, and Ada's is still there for Ada.
+    expect(tab.items('lesson')).toEqual([]);
+    const ada = await signedIn('ada');
+    expect(await ada.flush()).toBe(true);
+    expect(server.answers.size).toBe(1);
+  });
+
+  it('shows the next person their own progress on a page that stayed open', async () => {
+    const tab = await signedIn('ada');
+    server.lessons = { a: newRecord(1) };
+    tab.showProgress(() => {});
+    await settle();
+    [server.user, server.lessons] = ['bob', { b: newRecord(2) }];
+    await tab.checkSession();
+    await settle();
+    expect(tab.items('lesson').map((l) => l.id)).toEqual(['b']);
+  });
+
+  it('takes everything along when the account is deleted', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    answer(tab, 'a#1');
+    tab.signedOut({ deleted: true });
+    expect([...browser.disk.keys()]).toEqual([]);
+  });
+});
+
+describe('notes', () => {
+  const words = (tab: Tab) => tab.read('note', 'a')?.data.text;
+
+  it('are safe here from the first letter, and in the account after that', async () => {
+    const tab = await signedIn('ada');
+    tab.typeNote('a', 'Slope is');
+    expect(tab.unsent('note')).toHaveLength(1);
+    expect(await tab.flush()).toBe(true);
+    expect(server.note!.body).toBe('Slope is');
+    expect(tab.unsent('note')).toEqual([]);
+  });
+
+  it('keep the last words when more is typed during a save, or taken back', async () => {
+    const tab = await signedIn('ada');
+    tab.typeNote('a', 'one');
+    server.meanwhile = ({ method }) => {
+      if (method !== 'PUT') return;
+      server.meanwhile = undefined;
+      tab.typeNote('a', 'one two');
+    };
+    await tab.flush();
+    expect(server.note!.body).toBe('one two');
+    server.meanwhile = ({ method }) => {
+      if (method !== 'PUT') return;
+      server.meanwhile = undefined;
+      tab.typeNote('a', 'one two');
+    };
+    tab.typeNote('a', 'one two three');
+    await tab.flush();
+    expect(server.note!.body).toBe('one two');
+    expect(words(tab)).toBe('one two');
+  });
+
+  it('put both versions together when another device has changed them', async () => {
+    const tab = await signedIn('ada');
+    tab.typeNote('a', 'shared');
+    await tab.flush();
+    server.note = { body: 'shared\nfrom the phone', updatedAt: 'v7' };
+    tab.typeNote('a', 'shared\nfrom the laptop');
+    expect(await tab.flush()).toBe(true);
+    expect(server.note!.body).toBe('shared\nfrom the phone\nfrom the laptop');
+    expect(words(tab)).toBe(server.note!.body);
+  });
+
+  it('show what another device wrote, with what was typed here on top', async () => {
+    const tab = await signedIn('ada');
+    tab.noteArrived('ada', 'a', 'from the phone', 'v1');
+    expect(words(tab)).toBe('from the phone');
+    expect(tab.unsent('note')).toEqual([]);
+    tab.typeNote('a', 'from the phone\nand here');
+    tab.noteArrived('ada', 'a', 'from the phone!', 'v2');
+    expect(words(tab)).toBe('from the phone!\nand here');
+    // An empty one that nobody has written yet changes nothing.
+    tab.noteArrived('ada', 'b', '', null);
+    expect(tab.unsent('note').map((n) => n.id)).toEqual(['a']);
+  });
+});
+
+describe('what the site kept until December 2026', () => {
+  const row = (slug: string, extra = {}) => ({ lesson_slug: slug, course_slug: 'ml-math', module_slug: 'm1', first_seen_at: '2026-05-01T10:00:00.000Z', last_seen_at: '2026-05-02T10:00:00.000Z', view_count: 3, ...extra });
+  const seed = (user_id: string, step_id: string) => ({ step_id, lesson_slug: 'a', module_slug: 'm1', answer: '3', is_correct: true, rating: 'good', user_id, queued_at: 1_780_000_000_000, attempts: 1 });
+
+  it('comes along, and the old keys go', async () => {
+    browser.disk.set('tinker:progress:v1', JSON.stringify([row('a'), row('b'), null, row('c', { last_seen_at: 'soon' })]));
+    browser.disk.set('tinker:lesson:a:completed', '1');
+    browser.disk.set('tinker:lesson:a:unlocked', '4');
+    browser.disk.set('tinker:xp', '120');
+    browser.disk.set('tinker:sound-muted', '1');
+    browser.disk.set('tinker:placement', JSON.stringify({ course_slug: 'ml-math', entry_module: 'm5-calculus', taken_at: '2026-05-03T10:00:00.000Z' }));
+    browser.disk.set('tinker:fsrs-seed-retry:v1', JSON.stringify([seed('ada', 'a#1'), seed('bob', 'a#2'), { step_id: 'a#3' }]));
+    const tab = await signedIn('ada');
+    await tab.flush();
+    const [first, last] = [Date.parse('2026-05-01T10:00:00Z'), Date.parse('2026-05-02T10:00:00Z')];
+    expect(server.lessons).toEqual({
+      a: { firstSeen: first, lastSeen: last, finished: last, restarts: 0, steps: [] },
+      b: { firstSeen: first, lastSeen: last, finished: null, restarts: 0, steps: [] },
+    });
+    expect(server.placement).toMatchObject({ entry_module: 'm5-calculus' });
+    expect([...server.answers.values()]).toMatchObject([{ step_id: 'a#1' }]);
+    expect([...browser.disk.keys()].filter((k) => !k.startsWith('tinker:work:')).sort()).toEqual(['tinker:signed-in', 'tinker:sound-muted']);
+  });
+
+  // These belong to whoever was signed in here last, and nobody can tell who that was.
+  it('gives nobody a lesson that only has a flag', async () => {
+    browser.disk.set('tinker:lesson:a:completed', '1');
+    expect((await browser.open()).items('lesson')).toEqual([]);
+    expect(browser.disk.size).toBe(0);
+  });
+
+  it('stays where it is while the browser is full', async () => {
+    browser.disk.set('tinker:progress:v1', JSON.stringify([row('a')]));
+    browser.state.storage = 'full';
+    expect((await browser.open()).items('lesson')).toHaveLength(1);
+    expect(browser.disk.has('tinker:progress:v1')).toBe(true);
+  });
+
+  it('survives junk', async () => {
+    browser.disk.set('tinker:progress:v1', '{"not":"a list"}');
+    browser.disk.set('tinker:placement', '7');
+    browser.disk.set('tinker:fsrs-seed-retry:v1', 'oops');
+    browser.disk.set('tinker:work:nobody:lesson:a', 'oops');
+    expect((await browser.open()).items('lesson')).toEqual([]);
+  });
+});
+
+describe('nextLesson', () => {
+  const course = [
+    { slug: 'a', module: 'm1' },
+    { slug: 'b', module: 'm1' },
+    { slug: 'c', module: 'm2' },
+    { slug: 'd', module: 'm2' },
+  ];
+  const at = (lastSeen: number, finished = false): LessonRecord => ({ ...newRecord(lastSeen), finished: finished ? lastSeen : null });
+  const quiz = (time: number) => ({ entry_module: 'm2', taken_at: new Date(time).toISOString() });
+  it.each<[string, Record<string, LessonRecord>, ReturnType<typeof quiz> | null, string | null]>([
+    ['nothing for somebody new', {}, null, null],
+    ['the one they were in', { a: at(1, true), b: at(5) }, null, 'b'],
+    ['the one after a finished one', { a: at(1), b: at(5, true) }, null, 'c'],
+    ['an earlier one when nothing is left after it', { b: at(1), d: at(5, true) }, null, 'a'],
+    ['nothing when everything is finished', { a: at(1, true), b: at(1, true), c: at(1, true), d: at(1, true) }, null, null],
+    ['where the quiz put them', {}, quiz(3), 'c'],
+    ['where a newer quiz put them', { a: at(1) }, quiz(3), 'c'],
+    ['the lesson they opened after the quiz', { a: at(9) }, quiz(3), 'a'],
+    ['a module that is gone', {}, { ...quiz(3), entry_module: 'm99' }, null],
+  ])('gives %s', async (_name, lessons, placement, expected) => {
+    const { nextLesson } = await browser.open();
+    expect(nextLesson(course, { lessons: new Map(Object.entries(lessons)), placement })).toBe(expected);
+  });
+});

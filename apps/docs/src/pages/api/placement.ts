@@ -1,16 +1,18 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { requireSession, requireCsrf, jsonError, jsonOk } from '../../server/middleware';
+import { requireSession, requireCsrf, jsonError } from '../../server/middleware';
 import { checkRateLimit } from '../../server/ratelimit';
-import { upsertPlacement, getPlacement } from '../../server/placement';
+import { upsertPlacement } from '../../server/placement';
 import { loadModuleOrder } from '../../server/module-order';
+import { LEVELS } from '../../lib/diagnostic/items';
 import { getEnv } from '../../server/env';
 import { withApiErrors } from '../../server/lesson-slugs';
 
 export const prerender = false;
 
+const LEVEL_COUNT = Object.keys(LEVELS).length;
 const StrandSchema = z.object({
-  level: z.number().int().min(1).max(6),
+  level: z.number().int().min(1).max(LEVEL_COUNT),
   strand: z.string().min(1).max(60),
   status: z.enum(['passed', 'start', 'ahead']),
 });
@@ -18,7 +20,7 @@ const StrandSchema = z.object({
 const Body = z.object({
   course_slug: z.string().min(1).max(100),
   entry_module: z.string().min(1).max(100),
-  // '1'..'6' or 'cleared'; accept a number and coerce so the client can send
+  // '1'..'7' or 'cleared'; accept a number and coerce so the client can send
   // the engine's `entryLevel` verbatim.
   entry_level: z.union([z.number().int(), z.string().min(1).max(20)]).transform(String),
   items_answered: z.number().int().min(0).max(100),
@@ -56,7 +58,7 @@ export const POST: APIRoute = async ({ request }) => {
 
   return withApiErrors('placement/post', ctx.session.user.id, async () => {
     const takenAt = parsed.data.taken_at ? new Date(parsed.data.taken_at) : undefined;
-    const r = await upsertPlacement(ctx.db, ctx.session.user.id, {
+    await upsertPlacement(ctx.db, ctx.session.user.id, {
       courseSlug: parsed.data.course_slug,
       entryModule: parsed.data.entry_module,
       entryLevel: parsed.data.entry_level,
@@ -67,27 +69,6 @@ export const POST: APIRoute = async ({ request }) => {
       itemsAnswered: parsed.data.items_answered,
       takenAt: takenAt && !isNaN(takenAt.getTime()) ? takenAt : undefined,
     });
-    return jsonOk({ takenAt: r.takenAt.toISOString() });
-  });
-};
-
-export const GET: APIRoute = async ({ request, url }) => {
-  const env = getEnv();
-  const ctx = await requireSession(request, env);
-  if ('error' in ctx) return ctx.error;
-  const courseSlug = url.searchParams.get('course') ?? 'ml-math';
-  return withApiErrors('placement/get', ctx.session.user.id, async () => {
-    const r = await getPlacement(ctx.db, ctx.session.user.id, courseSlug);
-    if (!r) return jsonOk({ placement: null });
-    return jsonOk({
-      placement: {
-        courseSlug: r.courseSlug,
-        entryModule: r.entryModule,
-        entryLevel: r.entryLevel,
-        itemsAnswered: r.itemsAnswered,
-        takenAt: r.takenAt.toISOString(),
-        ...(JSON.parse(r.strandScores) as Record<string, unknown>),
-      },
-    });
+    return new Response(null, { status: 204 });
   });
 };

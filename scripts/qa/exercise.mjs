@@ -3,11 +3,43 @@
 const DRAG_PX = 26;
 export const tick = (page, ms = 45) => page.waitForTimeout(ms);
 
+/** Opens whatever is folded away, so that the controls in there get checked too. */
+async function unfold(page, root, add) {
+  const closed = root.locator('details:not([open]) > summary:visible');
+  for (let left = await closed.count(); left > 0; left = await closed.count()) {
+    const label = (await closed.first().innerText()).trim().slice(0, 40);
+    await closed.first().click({ timeout: 6000 }).catch(() => {});
+    await tick(page);
+    if (await closed.count() >= left) return add('folds', [{ type: 'dead-control', detail: `"${label}" does not open` }]);
+  }
+}
+
+/** Moves every slider to both ends and the middle, and measures the page each time. */
+export async function slide(page, root, add) {
+  const ranges = root.locator('input[type=range]:visible');
+  for (let i = 0; i < await ranges.count(); i++) {
+    if (await ranges.nth(i).isDisabled()) continue;
+    const start = await ranges.nth(i).inputValue();
+    for (const at of ['min', 'max', 'mid', 'start']) {
+      await set(ranges.nth(i), at, start);
+      await tick(page);
+      if (at !== 'start') add(`slider ${i + 1} at ${at}`, await root.evaluate((el) => window.__qa.layout(el)));
+    }
+  }
+}
+const set = (range, at, start) =>
+  range.evaluate((n, [at, start]) => {
+    const [lo, hi] = [Number(n.min || 0), Number(n.max || 100)];
+    n.value = at === 'min' ? lo : at === 'max' ? hi : at === 'mid' ? (lo + hi) / 2 : start;
+    n.dispatchEvent(new Event('input', { bubbles: true }));
+    n.dispatchEvent(new Event('change', { bubbles: true }));
+  }, [at, start]).catch(() => {});
+
 /** Calls `add(where, issues)` for everything it finds. */
 export async function exercise(page, root, add, { themes = true } = {}) {
   const ask = (fn) => root.evaluate((el, f) => window.__qa[f](el), fn);
-  let where = '';
-  where = 'sliders';
+  await unfold(page, root, add);
+  let where = 'sliders';
   const ranges = root.locator('input[type=range]:visible');
   for (let i = 0; i < await ranges.count(); i++) {
     const el = ranges.nth(i);
@@ -18,12 +50,7 @@ export async function exercise(page, root, add, { themes = true } = {}) {
     const look = () => root.evaluate((r, n) => window.__qa.fingerprint(r, n), slider);
     const seen = new Set([await look()]);
     for (const at of ['min', 'max', 'mid', 'start']) {
-      await el.evaluate((n, [at, start]) => {
-        const [lo, hi] = [Number(n.min || 0), Number(n.max || 100)];
-        n.value = at === 'min' ? lo : at === 'max' ? hi : at === 'mid' ? (lo + hi) / 2 : start;
-        n.dispatchEvent(new Event('input', { bubbles: true }));
-        n.dispatchEvent(new Event('change', { bubbles: true }));
-      }, [at, start]).catch(() => {});
+      await set(el, at, start);
       await tick(page);
       if (at !== 'start') { seen.add(await look()); add(`slider "${label}" at ${at}`, at === 'mid' ? await ask('values') : await ask('layout')); }
     }
@@ -72,13 +99,21 @@ export async function exercise(page, root, add, { themes = true } = {}) {
     }
     if (!moved) add('points', [{ type: 'dead-control', detail: `point "${name}" does not move when dragged` }]);
     else if (drift > 8) add('points', [{ type: 'drag-drift', detail: `point "${name}" lands ${Math.round(drift)}px from the cursor` }]);
-    const before = await center().catch(() => null);
-    if (before) {
+    // Measured inside the chart, because focusing it can scroll the page.
+    const spot = () => p.evaluate((n) => { const [b, c] = [n.getBoundingClientRect(), n.ownerSVGElement.getBoundingClientRect()]; return [b.left - c.left, b.top - c.top]; });
+    if (await p.isVisible().catch(() => false)) {
       await p.focus().catch(() => {});
-      for (const k of ['ArrowRight', 'ArrowUp', 'ArrowUp']) await page.keyboard.press(k);
-      await tick(page);
-      const after = await center().catch(() => before);
-      if (Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.3) add('points', [{ type: 'keyboard-dead', detail: `point "${name}" ignores arrow keys` }]);
+      const focused = await p.evaluate((n) => n.contains(document.activeElement));
+      let went = false;
+      // It can be at the end of its track, so every direction gets a try.
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        const from = await spot();
+        await page.keyboard.press(key);
+        await tick(page, 25);
+        const to = await spot().catch(() => from);
+        went ||= Math.hypot(to[0] - from[0], to[1] - from[1]) > 0.3;
+      }
+      if (!focused || !went) add('points', [{ type: 'keyboard-dead', detail: `point "${name}" ${focused ? 'ignores arrow keys' : "can't get the focus"}` }]);
     }
   }
   add('after dragging', await ask('layout'));
@@ -88,7 +123,7 @@ export async function exercise(page, root, add, { themes = true } = {}) {
   for (let i = 0; i < Math.min(await custom.count(), 6); i++) {
     const el = custom.nth(i);
     const label = await el.getAttribute('aria-label').catch(() => '');
-    await el.focus({ timeout: 800 }).catch(() => {});
+    await el.focus({ timeout: 6000 }).catch(() => {});
     const before = await ask('fingerprint');
     let changed = false;
     for (const k of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown']) { await page.keyboard.press(k); await tick(page, 25); changed ||= (await ask('fingerprint')) !== before; }
@@ -99,10 +134,17 @@ export async function exercise(page, root, add, { themes = true } = {}) {
   const selects = root.locator('select:visible');
   for (let i = 0; i < await selects.count(); i++) {
     const values = await selects.nth(i).locator('option').evaluateAll((o) => o.filter((x) => !x.disabled).map((x) => x.value));
-    const before = await ask('fingerprint');
-    let changed = false;
-    for (const v of values.slice(0, 8)) { await selects.nth(i).selectOption(v, { timeout: 800 }).catch(() => {}); await tick(page); changed ||= (await ask('fingerprint')) !== before; add(`select = ${v}`, await ask('values')); }
-    if (values.length > 1 && !changed) add(where, [{ type: 'dead-control', detail: `select #${i + 1} changes nothing` }]);
+    const select = await selects.nth(i).elementHandle();
+    const look = () => root.evaluate((r, n) => window.__qa.fingerprint(r, n), select);
+    const changesSomething = async () => {
+      const before = await look();
+      let changed = false;
+      for (const v of values.slice(0, 8)) { await selects.nth(i).selectOption(v, { timeout: 6000 }).catch(() => {}); await tick(page); changed ||= (await look()) !== before; add(`select = ${v}`, await ask('values')); }
+      return changed;
+    };
+    // A rule for a machine shows once something has gone through the machine.
+    const runThrough = async () => { for (const slider of await root.locator('input[type=range]:visible').all()) await slider.press('End', { timeout: 6000 }).catch(() => {}); await tick(page); };
+    if (values.length > 1 && !(await changesSomething()) && !(await runThrough(), await changesSomething())) add(where, [{ type: 'dead-control', detail: `select #${i + 1} changes nothing` }]);
   }
 
   where = 'buttons';
@@ -113,7 +155,8 @@ export async function exercise(page, root, add, { themes = true } = {}) {
     if (!(await b.isVisible().catch(() => false)) || await b.isDisabled().catch(() => true)) continue;
     const info = await b.evaluate((n) => ({ label: (n.innerText || n.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40), on: n.matches('[aria-pressed=true],[aria-selected=true],[aria-checked=true],.active,.selected,.on') }));
     const before = await ask('fingerprint');
-    await b.click({ timeout: 900 }).catch(() => add(where, [{ type: 'blocked-button', detail: `"${info.label}" cannot be clicked, something covers it` }]));
+    // Twice, because on a busy machine the first can run out of time.
+    await b.click({ timeout: 900 }).catch(() => b.click({ timeout: 6000 })).catch(() => add(where, [{ type: 'blocked-button', detail: `"${info.label}" cannot be clicked, something covers it` }]));
     await tick(page, 70);
     if (!info.on && !/reset|clear|re-?run/i.test(info.label) && (await ask('fingerprint')) === before) { await tick(page, 260); if ((await ask('fingerprint')) === before) add(where, [{ type: 'dead-control', detail: `button "${info.label}" changes nothing` }]); }
     add(`button "${info.label}"`, await ask('values'));

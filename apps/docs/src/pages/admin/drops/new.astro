@@ -35,10 +35,13 @@ const everyone = readers === 1 ? 'one person' : `${readers} people`;
   const status = form.querySelector<HTMLElement>('[data-status]')!;
   const buttons = [...form.querySelectorAll('button')];
   let armed = false;
+  /** One for each text and each button. Sending the same one again only reaches people who don't have it yet. */
+  let ids = { me: crypto.randomUUID(), all: crypto.randomUUID() };
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const toAll = (e.submitter as HTMLButtonElement).value === 'all';
+    const to = (e.submitter as HTMLButtonElement).value as 'me' | 'all';
+    const toAll = to === 'all';
     if (toAll && !armed) {
       armed = true;
       status.textContent = 'This cannot be unsent. Press it again to send it.';
@@ -52,15 +55,22 @@ const everyone = readers === 1 ? 'one person' : `${readers} people`;
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ subject: data.get('subject'), body_html: data.get('body'), test_only: !toAll }),
+      body: JSON.stringify({ id: ids[to], subject: data.get('subject'), body_html: data.get('body'), test_only: !toAll }),
     }).catch(() => null);
-    const said = (await res?.json().catch(() => null)) as { sent_count?: number; target_count?: number; error?: { message: string }; failures?: string[] } | null;
-    status.textContent = res?.ok
-      ? `Delivered to ${said?.sent_count} of ${said?.target_count}. ${said?.failures?.join('. ') ?? ''}`
-      : `Not sent. ${said?.error?.message ?? 'No answer from the server.'}`;
+    const said = (await res?.json().catch(() => null)) as { accepted_count?: number; target_count?: number; error?: { message: string }; failures?: string[] } | null;
+    const again = "Press it again to try the rest. Nobody gets it twice, as long as that's today.";
+    if (res?.ok) {
+      const all = said?.accepted_count === said?.target_count;
+      status.textContent = `Resend took ${said?.accepted_count} of ${said?.target_count}. ${all ? 'They should arrive in a minute or two.' : `${said?.failures?.join('. ')}. ${again}`}`;
+    } else if (res && (res.status < 500 || res.status === 503)) status.textContent = `Not sent. ${said?.error?.message ?? ''}`;
+    else status.textContent = `${said?.error?.message ?? 'No answer.'} Some of them may have gone out. ${again}`;
     for (const b of buttons) b.disabled = false;
   });
-  form.addEventListener('input', () => (armed = false));
+  form.addEventListener('input', () => {
+    armed = false;
+    // Other words are another email.
+    ids = { me: crypto.randomUUID(), all: crypto.randomUUID() };
+  });
 </script>
 
 <style>

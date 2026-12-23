@@ -44,7 +44,7 @@ How far is it once around? That's a question for $\pi$. Take any circle, divide 
   title="Once around"
   prompt="distance ="
   answer={6.2832}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="$\pi$ says how many times the distance *across* the circle fits around it. How far across is this one?"
   why="The circle is 2 across, so once around is $2\pi$, about 6.2832. That's also how many radians there are in a full turn."
   mistakes={{
@@ -71,12 +71,11 @@ With a radius of 1 there's nothing to multiply, and the walk and the angle are t
   title="A wheel on the road"
   prompt="meters ="
   answer={1.4}
-  tolerance={0.01}
   hint="One radian of turning rolls the bike forward by one radius."
   why="Each radian is one radius of road, and $4 \times 0.35$ is 1.4."
   mistakes={{
-    8.796: "That's 4 full turns. A radian is a lot less than a full turn. It's one radius of road.",
-    11.43: "That's $4 \\div 0.35$. A bigger wheel gets further with the same turn, so multiply by the radius.",
+    '2.8π': "That's 4 full turns. A radian is a lot less than a full turn. It's one radius of road.",
+    '4/0.35': "That's $4 \\div 0.35$. A bigger wheel gets further with the same turn, so multiply by the radius.",
     4: "That would be right for a wheel with a radius of 1 meter. This one is smaller.",
   }}
 >
@@ -100,7 +99,7 @@ That one line is enough to convert anything. Ask what part of a half turn you ha
   title="From degrees to radians"
   prompt="radians ="
   answer={1.0472}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="What part of $180^\circ$ is it? Take that part of $\pi$."
   why="$60^\circ$ is a third of a half turn, so it's $\frac{\pi}{3}$, about 1.0472."
   mistakes={{
@@ -117,13 +116,12 @@ How many radians is $60^\circ$?
   title="A walk of 3"
   prompt="radians ="
   answer={3}
-  tolerance={0.01}
   hint="Go back to what a radian is. What does it measure?"
   why="The walk *is* the angle. $\pi$ isn't a unit, and an angle doesn't need one in it. It turns up when you want a simple part of a turn, such as half or a quarter."
   mistakes={{
-    9.4248: "That's $3\\pi$, one and a half times around. Nothing here needs a $\\pi$.",
-    171.9: "That's the angle in degrees. In radians there's nothing to convert.",
-    0.955: "That's $3 \\div \\pi$, which says how much of a half turn it is.",
+    '3π': "That's $3\\pi$, one and a half times around. Nothing here needs a $\\pi$.",
+    171.88734: "That's the angle in degrees. In radians there's nothing to convert.",
+    '3/π': "That's $3 \\div \\pi$, which says how much of a half turn it is.",
   }}
 >
 A point on the unit circle has walked 3 along the rim. What's its angle, in radians?

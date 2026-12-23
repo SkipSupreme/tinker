@@ -60,6 +60,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--site-fg-muted);
 }
+.lesson-unkept { max-width: 60ch; margin: 0.75rem 0 0; }
 
 /* Steps */
 [data-step] {
@@ -79,11 +80,12 @@
 }
 .step-body > :first-child { margin-top: 0; }
 .step-body > :last-child { margin-bottom: 0; }
-.step-body p { margin: 0 0 1.1rem; }
+/* :where() because widgets have paragraphs and tables too, and their own styles have to win. */
+:where(.step-body) p { margin: 0 0 1.1rem; }
 .step-body .katex-display { margin: 1.4rem 0; }
 .step-body astro-island { display: block; margin: 1.75rem 0; }
 .step-body .astro-code { margin: 1.4rem 0; font-size: 0.9rem; }
-.step-body table {
+:where(.step-body) table {
   display: block;
   max-width: 100%;
   margin: 1.4rem 0;
@@ -91,7 +93,7 @@
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-.step-body :is(th, td) {
+:where(.step-body) :is(th, td) {
   padding: 0.5rem 0.9rem;
   border-bottom: 1px solid var(--site-border);
   text-align: left;
@@ -246,6 +248,11 @@
 }
 .is-finished .finish { display: flex; }
 .finish h2 { margin: 0 0 0.4rem; }
+.finish .word { white-space: nowrap; } /* or Pre-algebra breaks at its hyphen */
+.finish p { text-wrap: pretty; }
+.finish-left { margin-top: 1.25rem; }
+.finish-left p { margin: 0; }
+.finish-left ul { margin: 0.25rem 0 0; }
 .finish-link { display: block; margin-top: 1.25rem; }
 .finish-account { margin: 1.25rem 0 0; font-size: 0.9375rem; color: var(--site-fg-muted); }
 .is-signed-in .finish-account { display: none; }

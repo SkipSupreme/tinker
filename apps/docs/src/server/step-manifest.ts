@@ -15,6 +15,7 @@ export interface NumberQuestion extends Shared {
   answerType: 'check';
   answer: number;
   tolerance: number;
+  percent: boolean;
   answerLabel: string;
   mistakes: { value: number; says: string }[];
 }
@@ -34,7 +35,8 @@ export const findQuestion = (stepId: string): Question | null => (Object.hasOwn(
  * of the picked options ("1,3"). An empty answer means the learner asked to see it.
  */
 export function gradeAnswer(question: Question, submitted: string): boolean {
-  if (question.answerType === 'check') return gradeNumber(submitted, question.answer, question.tolerance) === 'right';
+  if (question.answerType === 'check') return gradeNumber(submitted, question) === 'right';
+  const right = question.options.flatMap((o, i) => (o.correct ? [String(i)] : []));
   const picked = new Set(submitted.split(','));
-  return question.options.every((o, i) => o.correct === picked.has(String(i)));
+  return picked.size === right.length && right.every((i) => picked.has(i));
 }

@@ -1,7 +1,7 @@
 ---
 /**
- * The way into the course. A new visitor gets the first lesson, and someone who
- * has been here before gets the lesson they were on.
+ * The way into the course. A new visitor gets the first lesson. Someone who has been
+ * here before gets the lesson they were on, or the one the quiz picked if that's newer.
  */
 import type { Course } from '../../lib/course';
 
@@ -12,7 +12,7 @@ interface Props {
 }
 const { course, note } = Astro.props;
 const [first] = course.lessons;
-const order = course.lessons.map((l) => [l.slug, l.title]);
+const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.title, m.id]));
 ---
 
 <div class="start" data-start data-order={JSON.stringify(order)}>
@@ -27,19 +27,21 @@ const order = course.lessons.map((l) => [l.slug, l.title]);
   import { nextLesson, showProgress } from '../../lib/my-progress';
 
   const all = [...document.querySelectorAll<HTMLElement>('[data-start]')];
-  void showProgress((progress) => {
+  showProgress((progress) => {
     for (const el of all) {
-      const order = JSON.parse(el.dataset.order!) as [string, string][];
-      const next = nextLesson(order.map(([slug]) => slug), progress);
-      const finished = order.filter(([slug]) => progress.get(slug)?.finished).length;
+      const order = (JSON.parse(el.dataset.order!) as [string, string, string][]).map(([slug, title, module]) => ({ slug, title, module }));
+      const next = nextLesson(order, progress);
+      const finished = order.filter((l) => progress.lessons.get(l.slug)?.finished).length;
       if (!next && finished === 0) continue;
       const go = el.querySelector<HTMLAnchorElement>('[data-start-go]')!;
       const other = el.querySelector<HTMLAnchorElement>('[data-start-other]')!;
       const note = el.querySelector('[data-start-note]')!;
       if (next) {
+        const { title } = order.find((l) => l.slug === next)!;
+        const isNew = !order.some((l) => progress.lessons.has(l.slug));
         go.href = `/lessons/${next}/`;
-        go.textContent = progress.has(next) ? 'Continue' : 'Next lesson';
-        note.textContent = `${order.find(([slug]) => slug === next)![1]}. ${finished} of ${order.length} lessons finished.`;
+        go.textContent = isNew ? 'Start learning' : progress.lessons.has(next) ? 'Continue' : 'Next lesson';
+        note.textContent = isNew ? `The quiz says to start with "${title}".` : `${title}. ${finished} of ${order.length} lessons finished.`;
       } else {
         go.href = '/review';
         go.textContent = 'Review what you know';

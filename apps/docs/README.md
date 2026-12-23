@@ -53,7 +53,8 @@ Widgets, one at a time, straight from source:
 
 ```bash
 pnpm bench                         # http://localhost:4400/?w=SlopeOfLine&theme=dark
-node scripts/qa/widgets.mjs        # works every control on every widget
+node scripts/qa/widgets.mjs        # works every control on every widget, in every way a lesson uses it
+node scripts/qa/widgets.mjs --lessons what-is-a-derivative            # only that lesson's
 node scripts/qa/shots.mjs out.png SlopeOfLine TangentDemo --phone --dark
 ```
 
@@ -61,11 +62,11 @@ The whole site, built, with an empty database and made-up secrets:
 
 ```bash
 pnpm -F docs build && node scripts/qa/serve.mjs                 # http://localhost:4330
-node scripts/qa/lessons.mjs --base http://localhost:4330        # takes all the lessons, wrong answers included
+node scripts/qa/lessons.mjs --base http://localhost:4330        # takes all the lessons, wrong answers included, and again on a phone
 node scripts/qa/account.mjs --base http://localhost:4330        # one account, from sign-up to deletion
 ```
 
-Add `--browser webkit` for Safari's engine. `node scripts/m18/check-engine.mjs` checks the GPT on this machine's GPU.
+Add `--browser webkit` for Safari's engine. If you change what these look for, run `node --test scripts/qa/qa.test.mjs`. It plants faults and makes sure they get caught. `node scripts/m18/check-engine.mjs` checks the GPT on this machine's GPU.
 
 ## Deploying
 

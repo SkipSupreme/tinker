@@ -55,7 +55,6 @@ Every row of the first matrix goes through the second. Press R and then S in the
   title="Multiply two matrices"
   prompt="row 1, column 1 ="
   answer={1}
-  tolerance={0}
   hint="The top row of the left matrix is $[1, 1]$. It tells you how much of each row on the right to take."
   why="$1\,[0, -1] + 1\,[1, 0] = [1, -1]$. That's the whole top row, and it starts with 1."
   mistakes={{
@@ -89,7 +88,6 @@ This is where queries come from. The model learns a 64 by 16 matrix called $W_q$
   title="Follow the shapes"
   prompt="numbers per row ="
   answer={256}
-  tolerance={0}
   hint="Write the two shapes side by side. Which numbers have to match, and which are left over?"
   why="$(10 \times 64)$ with $(64 \times 256)$ leaves $(10 \times 256)$. There are still ten rows, and each is now 256 numbers long."
   mistakes={{
@@ -161,7 +159,6 @@ Swapping rows with columns doesn't change it, so for once every book agrees with
   title="Work out a determinant"
   prompt="$\det$ ="
   answer={5}
-  tolerance={0}
   hint="Multiply along one diagonal, multiply along the other, and subtract."
   why="$3 \times 2 - 1 \times 1 = 5$. Anything with an area of 1 comes out with an area of 5."
   mistakes={{
@@ -195,12 +192,11 @@ It divides by the determinant.
   title="Undo a stretch"
   prompt="row 1, column 1 ="
   answer={0.5}
-  tolerance={0.01}
   hint="This matrix stretches sideways by 2 and upward by 3, and the two don't interfere. What would put the sideways part back?"
   why="Halving undoes doubling. The whole inverse is $\begin{bmatrix} \frac{1}{2} & 0 \\ 0 & \frac{1}{3} \end{bmatrix}$."
   mistakes={{
-    0.3333: "That undoes the 3, and it belongs in row 2.",
-    0.1667: "That's 1 over the determinant. The formula still multiplies it by $d$.",
+    '1/3': "That undoes the 3, and it belongs in row 2.",
+    '1/6': "That's 1 over the determinant. The formula still multiplies it by $d$.",
     "-2": "Taking away 2 undoes adding 2. This matrix multiplies by 2."
   }}
 >

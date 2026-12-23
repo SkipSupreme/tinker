@@ -50,7 +50,6 @@ That's the **multivariable chain rule**. Multiply along each path, and add the p
   title="Add two paths"
   prompt="$\frac{dz}{dx} =$"
   answer={3}
-  tolerance={0.03}
   hint="How steep is each path at $x = 1$? There are two of them."
   why="The path through $u$ brings 1. The path through $v$ brings $2x$, which is 2 at $x = 1$. You can check it without any paths, because $z$ is $x + x^2$ and its slope is $1 + 2x$."
   mistakes={{
@@ -68,7 +67,6 @@ $x$ feeds two machines, $u = x$ and $v = x^2$. Then $z = u + v$.
   title="Around the circle"
   prompt="$\frac{dz}{dt} =$"
   answer={0}
-  tolerance={0.01}
   hint="One path goes through $x$ and the other through $y$. Write out both before you add. The slope of $\cos t$ is $-\sin t$, and the slope of $\sin t$ is $\cos t$."
   why="The path through $x$ brings $2\cos t \cdot (-\sin t)$ and the path through $y$ brings $2\sin t \cdot \cos t$. They cancel at every $t$. On the unit circle $x^2 + y^2$ is always 1, and something that never changes has slope 0."
   mistakes={{
@@ -108,7 +106,6 @@ You've seen the small ones. A row of it is the gradient of one output. With one 
   title="Top left"
   prompt="top left ="
   answer={2}
-  tolerance={0.02}
   hint="The first row is about the first output, and the first column is about $x$. Which slope is that?"
   why="It's the slope of $x^2 - y$ when $x$ moves. That's $2x$, and $x$ is 1."
   mistakes={{
@@ -124,7 +121,6 @@ For $F(x, y) = [\,x^2 - y,\; xy\,]$, **what is the top left number of the Jacobi
   title="Bottom right"
   prompt="bottom right ="
   answer={1}
-  tolerance={0.01}
   hint="Second row, second column. Which output is that, and which input is moving?"
   why="It's the slope of $xy$ when $y$ moves. With $x$ frozen, that's $x$, and $x$ is 1."
   mistakes={{
@@ -151,7 +147,6 @@ The later machine's table is on the left. It has to be, because the finished tab
   title="Fill one box"
   prompt="slope ="
   answer={8}
-  tolerance={0.05}
   hint="$L$ hears about $x_2$ along two paths, one through $u_1$ and one through $u_2$. Which column is about $x_2$?"
   why="Through $u_1$ it's $3 \cdot 4 = 12$, and through $u_2$ it's $2 \cdot (-2) = -4$. Together that's 8."
   mistakes={{
@@ -200,7 +195,6 @@ Flip the tables and their order flips as well. With a row for each input, the fi
   title="Read a layer"
   prompt="bottom left ="
   answer={0}
-  tolerance={0.01}
   hint="The bottom row is about $y_2$, and the left column is about $x_1$. How much does the one move when the other does?"
   why="$y_2$ doesn't have $x_1$ in it, so moving $x_1$ does nothing to it. A 0 in the table means those two aren't connected."
   mistakes={{

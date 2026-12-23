@@ -20,7 +20,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
       Nothing is locked, so start wherever you like.
     </p>
     <StartHere course={course} note={`Not sure where to start? "Find your level" asks a few questions and picks a module.`} />
-    <p class="review" data-review hidden><a href="/review"></a></p>
+    <a class="review" href="/review" data-review hidden></a>
   </header>
 
   <div class="find" role="search">
@@ -37,7 +37,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
           <h2>{arc.title}</h2>
           <p class="arc-about">{arc.description}</p>
           {arc.modules.map((m) => (
-            <details class="module" id={m.anchor} data-module open={m === modules[0]}>
+            <details class="module" id={m.anchor} data-module={m.id} open={m === modules[0]}>
               <summary>
                 <span class="stone" data-stone>
                   {m.number}
@@ -76,7 +76,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
 </Base>
 
 <script>
-  import { isAuthed } from '../../lib/auth-state';
+  import { showDue } from '../../lib/lesson/account';
   import { nextLesson, showProgress } from '../../lib/my-progress';
 
   const map = document.querySelector<HTMLElement>('[data-map]')!;
@@ -91,16 +91,20 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     target.scrollIntoView({ block: 'start' });
     return true;
   }
-  const cameByLink = openLinked();
+  /** They are finding their own way, so nothing opens or closes by itself any more. */
+  let leaveOpen = openLinked();
   window.addEventListener('hashchange', openLinked);
+  map.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('summary')) leaveOpen = true;
+  });
 
   /* Progress, and the otter at the module the learner is in. */
   const otter = Object.assign(new Image(), { src: '/otter/peek.webp', alt: '', className: 'otter' });
   modules[0].querySelector('[data-stone]')!.appendChild(otter);
-  let placed = false;
-  void showProgress((progress) => {
+  const order = lessons.map((el) => ({ slug: el.dataset.lesson!, module: el.closest<HTMLElement>('[data-module]')!.dataset.module! }));
+  showProgress((progress) => {
     for (const el of lessons) {
-      const at = progress.get(el.dataset.lesson!);
+      const at = progress.lessons.get(el.dataset.lesson!);
       el.dataset.progress = at?.finished ? 'finished' : at ? 'started' : '';
       el.querySelector('[data-state]')!.textContent = at?.finished ? ', finished' : at ? ', started' : '';
     }
@@ -111,25 +115,13 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
       m.toggleAttribute('data-finished', done === inside.length);
       m.querySelector('[data-done]')!.textContent = done === 0 ? '' : done === inside.length ? 'Finished' : `${done} finished`;
     }
-    const next = nextLesson(lessons.map((el) => el.dataset.lesson!), progress);
-    const here = next && lessons.find((el) => el.dataset.lesson === next)!.closest<HTMLDetailsElement>('[data-module]');
+    const next = nextLesson(order, progress);
+    const here = next && modules.find((m) => m.dataset.module === order.find((l) => l.slug === next)!.module);
     if (!here) return;
     here.querySelector('[data-stone]')!.appendChild(otter);
-    if (placed) return;
-    placed = true;
-    if (!cameByLink) for (const m of modules) m.open = m === here;
+    if (!leaveOpen) for (const m of modules) m.open = m === here;
   });
-
-  void (async () => {
-    if (!(await isAuthed())) return;
-    const res = await fetch('/api/me/review', { credentials: 'same-origin' }).catch(() => null);
-    if (!res?.ok) return;
-    const { due } = (await res.json()) as { due: number };
-    if (due === 0) return;
-    const line = document.querySelector<HTMLElement>('[data-review]')!;
-    line.querySelector('a')!.textContent = due === 1 ? 'One question is ready to review' : `${due} questions are ready to review`;
-    line.hidden = false;
-  })();
+  void showDue(document.querySelector<HTMLElement>('[data-review]')!);
 
   /* Search. Every word typed has to turn up somewhere in the lesson. */
   const box = document.querySelector<HTMLInputElement>('[data-find-box]')!;
@@ -138,6 +130,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   function search(): void {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
     const searching = words.length > 0;
+    if (searching) leaveOpen = true;
     if (searching) openBefore ??= new Set(modules.filter((m) => m.open));
     let hits = 0;
     for (const el of lessons) {

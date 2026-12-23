@@ -1,40 +1,140 @@
-/**
- * Moves what this browser recorded while signed out into the account. Runs on
- * every page while signed in, so it does not matter where someone lands after
- * signing in, and work done offline catches up on its own.
- */
-import { isAuthed } from './auth-state';
-import { sendUnsentAnswers } from './lesson/answers';
-import { dropLocalLessons, readLocalLessons } from './local-progress';
-import { post } from './post';
-import { parseStored, readStored, store } from './storage';
-import { LS_KEY } from './storage-keys';
+/** Carries what work.ts has written down to the learner's account, and brings back what the account knows. */
+import { anotherChance } from './another-chance';
+import { checkSession, getSessionUser } from './auth-state';
+import { ACCOUNT_HEADER, COURSE } from './course-id';
+import type { LessonRecord } from './lesson-record';
+import { drop, markSent, noteArrived, noteSaved, receive, unsent, type Placement } from './work';
 
-/** As many as the server takes at once. */
-const MAX_LESSONS = 200;
+const TRY_AGAIN_MS = 60_000;
+/** Browsers refuse to finish more than 64 KB for a page that has closed, and that is for everything together. */
+const MOST_AFTER_CLOSING = 15_000;
+const LESSONS_AT_ONCE = 25;
 
-async function sendPlacement(placement: unknown): Promise<void> {
-  // What the server refuses now, it always will.
-  if ((await post('/api/placement', placement)) !== 'try-later') store(LS_KEY.placement, null);
+interface Reply {
+  /** 0 when no answer came back. */
+  status: number;
+  said: unknown;
 }
 
-/** Keeps where the quiz placed someone, and puts it in their account if they have one. */
-export async function savePlacement(placement: object): Promise<void> {
-  store(LS_KEY.placement, JSON.stringify(placement));
-  if (await isAuthed()) await sendPlacement(placement);
+/** A request about somebody's account. The server refuses it if somebody else is signed in by now. */
+export async function ask(user: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object): Promise<Reply> {
+  const text = body && JSON.stringify(body);
+  try {
+    const res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', [ACCOUNT_HEADER]: user },
+      body: text,
+      keepalive: !!text && text.length < MOST_AFTER_CLOSING,
+    });
+    if (res.status === 401 || res.status === 412) void checkSession();
+    // Our server always speaks JSON. Anything else is a broken connection, or somebody in between.
+    return { status: res.status, said: res.status === 204 ? null : await res.json() };
+  } catch {
+    return { status: 0, said: null };
+  }
+}
+/** Nothing was wrong with what we sent, so the same thing can work later. */
+const isLater = (status: number) => status === 0 || status >= 500 || [401, 403, 408, 412, 425, 429].includes(status);
+
+/** Each of these sends all there is of one kind, and says whether that worked. */
+const senders = {
+  async lesson(user: string): Promise<boolean> {
+    const all = unsent('lesson');
+    for (let i = 0; i < all.length; i += LESSONS_AT_ONCE) {
+      const some = all.slice(i, i + LESSONS_AT_ONCE);
+      const { status } = await ask(user, 'POST', '/api/progress', { lessons: some.map(({ id, data }) => ({ slug: id, ...data })) });
+      if (status !== 204) return false;
+      some.forEach(markSent);
+    }
+    return true;
+  },
+  async answer(user: string): Promise<boolean> {
+    for (const item of unsent('answer').sort((a, b) => a.data.answered_at - b.data.answered_at)) {
+      const { status } = await ask(user, 'POST', '/api/steps/answer', { id: item.id, ...item.data });
+      if (isLater(status)) return false;
+      // It is there, or the question has left the course.
+      drop(item);
+    }
+    return true;
+  },
+  async placement(user: string): Promise<boolean> {
+    for (const item of unsent('placement')) {
+      const { status } = await ask(user, 'POST', '/api/placement', item.data);
+      if (isLater(status)) return false;
+      markSent(item);
+    }
+    return true;
+  },
+  async note(user: string): Promise<boolean> {
+    let all = true;
+    for (const item of unsent('note')) {
+      const { status, said } = await ask(user, 'PUT', `/api/notes/${encodeURIComponent(item.id)}`, { body: item.data.text, based_on: item.data.based_on });
+      const { body, updatedAt } = (said ?? {}) as { body: string; updatedAt: string };
+      if (status === 200) noteSaved(item, updatedAt);
+      // Another device got there first. Both versions go together, and then that goes.
+      else if (status === 409) noteArrived(user, item.id, body, updatedAt);
+      else all = false;
+    }
+    return all && (unsent('note').length === 0 || (await senders.note(user)));
+  },
+};
+
+/** One at a time, and once more if somebody asks while it runs. */
+function inTurn(send: (user: string) => Promise<boolean>): (user: string) => Promise<boolean> {
+  let running: Promise<boolean> | null = null;
+  let again = false;
+  return (user) => {
+    again = true;
+    return (running ??= (async () => {
+      let all = true;
+      while (again) {
+        again = false;
+        all = await send(user);
+      }
+      return all;
+    })().finally(() => (running = null)));
+  };
+}
+const lanes = Object.values(senders).map(inTurn);
+
+let waiting = false;
+/** Sends everything there is, and keeps trying. Says whether it has all arrived. */
+export async function flush(): Promise<boolean> {
+  const user = await getSessionUser();
+  if (!user) return false;
+  const arrived = await Promise.all(lanes.map((send) => send(user.id)));
+  if (arrived.every(Boolean)) return true;
+  if (!waiting) {
+    waiting = true;
+    void anotherChance(TRY_AGAIN_MS).then(() => {
+      waiting = false;
+      void flush();
+    });
+  }
+  return false;
 }
 
-export async function sync(): Promise<void> {
-  const lessons = readLocalLessons()
-    .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
-    .slice(0, MAX_LESSONS);
-  if (lessons.length > 0 && (await post('/api/progress/merge', { entries: lessons })) === 'sent') dropLocalLessons(lessons);
-  const placement = readStored(LS_KEY.placement);
-  if (placement) await sendPlacement(parseStored(placement));
-  // There can be hundreds of these, and nothing on the page waits for them.
-  void sendUnsentAnswers();
+interface AccountState {
+  lessons: Record<string, LessonRecord>;
+  placement: Placement | null;
 }
-
-let running: Promise<void> | null = null;
-/** Once per page. Only call it for someone who is signed in. */
-export const syncToAccount = (): Promise<void> => (running ??= sync());
+const restored = new Map<string, Promise<void>>();
+/** Brings the account's lessons and placement into this browser, once per page. */
+export async function restore(): Promise<void> {
+  const user = await getSessionUser();
+  if (!user) return;
+  const run = async () => {
+    for (;;) {
+      const { status, said } = await ask(user.id, 'GET', '/api/me/state');
+      if (status === 200) {
+        const { lessons, placement } = said as AccountState;
+        return receive(user.id, lessons, placement ? { [COURSE]: placement } : {});
+      }
+      if (!isLater(status) || status === 401 || status === 412) return;
+      await anotherChance(TRY_AGAIN_MS);
+    }
+  };
+  if (!restored.has(user.id)) restored.set(user.id, run());
+  await restored.get(user.id);
+}

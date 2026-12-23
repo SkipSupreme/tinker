@@ -47,7 +47,6 @@ That's the rule for turning a point counterclockwise around the middle, by any a
   title="A quarter turn"
   prompt="new $x =$"
   answer={-5}
-  tolerance={0.01}
   hint="For a quarter turn the cosine is 0 and the sine is 1. Put those in the rule for the new $x$."
   why="$3 \times 0 - 5 \times 1$ is $-5$. The 5 used to go up, and now it goes to the left."
   mistakes={{
@@ -63,7 +62,6 @@ Turn $(3, 5)$ counterclockwise by a quarter turn. What is its new $x$?
   title="Some other angle"
   prompt="new $x =$"
   answer={0.4}
-  tolerance={0.01}
   hint="You don't need the angle itself. The rule only asks for its cosine and its sine."
   why="$2 \times 0.6 - 1 \times 0.8$ is 0.4. The new $y$ is 2.2. The point is as far from the middle as it was, because $0.4^2 + 2.2^2$ and $2^2 + 1^2$ are both 5."
   mistakes={{
@@ -120,7 +118,7 @@ Module 7 uses that one to get the angle between two arrows.
   title="Build a new angle"
   prompt="$\sin 75^\circ =$"
   answer={0.9659}
-  tolerance={0.01}
+  tolerance={0.005}
   hint="$75$ is $45 + 30$, and you know both of those spots on the circle."
   why="Both products start with $\cos 45^\circ$ or $\sin 45^\circ$, which is 0.7071. That's $0.7071 \times 0.5 + 0.7071 \times 0.8660$, about 0.9659."
   mistakes={{

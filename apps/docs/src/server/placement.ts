@@ -23,12 +23,9 @@ export interface PlacementRow {
 }
 
 /** Saves a learner's placement for a course. The newest quiz wins, in whatever order they arrive. */
-export async function upsertPlacement(
-  db: DB,
-  userId: string,
-  input: PlacementInput,
-): Promise<{ takenAt: Date }> {
-  const takenAt = input.takenAt ?? new Date();
+export async function upsertPlacement(db: DB, userId: string, input: PlacementInput, now: Date = new Date()): Promise<void> {
+  // A clock can be ahead, and then no later quiz would ever win.
+  const takenAt = new Date(Math.min((input.takenAt ?? now).getTime(), now.getTime()));
   const set = {
     entryModule: input.entryModule,
     entryLevel: input.entryLevel,
@@ -44,7 +41,6 @@ export async function upsertPlacement(
       set,
       setWhere: lte(placement.takenAt, takenAt),
     });
-  return { takenAt };
 }
 
 export async function getPlacement(

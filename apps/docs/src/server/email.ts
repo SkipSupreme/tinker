@@ -1,3 +1,4 @@
+import { reason } from './db';
 import { dropTemplate, resetTemplate, resetText } from './email-templates';
 
 const RESEND_URL = 'https://api.resend.com';
@@ -28,12 +29,14 @@ export class ResendError extends Error {
   }
 }
 
-async function postResend(apiKey: string, payload: ResendPayload): Promise<{ id: string }> {
+/** The same `once` sends the same email only once, for a day. https://resend.com/docs/dashboard/emails/idempotency-keys */
+async function postResend(apiKey: string, payload: ResendPayload, once?: string): Promise<{ id: string }> {
   const res = await fetch(`${RESEND_URL}/emails`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...(once && { 'Idempotency-Key': once }),
     },
     body: JSON.stringify(payload),
   });
@@ -50,17 +53,22 @@ export async function sendDropEmail(
   subject: string,
   bodyHtml: string,
   unsubUrl: string,
+  once: string,
 ) {
-  return postResend(apiKey, {
-    from: FROM,
-    to: [to],
-    subject,
-    html: dropTemplate({ bodyHtml, unsubUrl }),
-    headers: {
-      'List-Unsubscribe': `<${unsubUrl}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  return postResend(
+    apiKey,
+    {
+      from: FROM,
+      to: [to],
+      subject,
+      html: dropTemplate({ bodyHtml, unsubUrl }),
+      headers: {
+        'List-Unsubscribe': `<${unsubUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
     },
-  });
+    once,
+  );
 }
 
 export const sendPasswordReset = (apiKey: string, to: string, link: string) =>
@@ -133,9 +141,9 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
  */
 const UNSUB_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
-export async function signUnsubscribeToken(userId: string, secret: string): Promise<string> {
+export async function signUnsubscribeToken(userId: string, secret: string, at = new Date()): Promise<string> {
   const key = await importHmacKey(secret);
-  const ts = Date.now();
+  const ts = at.getTime();
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`${userId}|${ts}`));
   return `${userId}.${ts}.${bytesToB64Url(sig)}`;
 }
@@ -160,7 +168,7 @@ export async function verifyUnsubscribeToken(
     );
     return ok ? userId : null;
   } catch (e) {
-    console.error('[unsub] token verify threw:', e);
+    console.error('[unsub] token verify threw:', reason(e));
     return null;
   }
 }

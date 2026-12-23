@@ -41,7 +41,7 @@ The names are no help at all. *Sine* goes back to a mix-up in the 1100s. Arabic 
   title="Read a coordinate"
   prompt="$\cos\tfrac{3\pi}{4} =$"
   answer={-0.7071}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="The point stops a quarter of $\pi$ short of half a turn. Is that to the left or to the right of the middle?"
   why="The point is a mirror image of the one at $45^\circ$. It's as far to the left as that one is to the right, so its cosine is $-\frac{\sqrt{2}}{2}$."
   mistakes={{
@@ -91,12 +91,11 @@ The **opposite** side is the one across from the angle. The **adjacent** side is
   title="How high is the ramp?"
   prompt="meters ="
   answer={5}
-  tolerance={0.01}
   hint="The ramp is the long side, and the height is across from the angle. Which of the two has that side on top?"
   why="$\sin 30^\circ$ is $\frac{1}{2}$, so the height is half of the long side."
   mistakes={{
-    8.66: "That's $10\\cos 30^\\circ$, how far the ramp gets along the ground.",
-    '-9.88': "Your calculator is set to radians. Switch it to degrees, or remember that $\\sin 30^\\circ$ is $\\frac{1}{2}$.",
+    '5√3': "That's $10\\cos 30^\\circ$, how far the ramp gets along the ground.",
+    '-9.88032': "Your calculator is set to radians. Switch it to degrees, or remember that $\\sin 30^\\circ$ is $\\frac{1}{2}$.",
     20: "That's 10 divided by $\\frac{1}{2}$. Nothing in a right triangle is longer than the long side.",
   }}
 >
@@ -124,12 +123,11 @@ As the point gets close to the top, the tangent grows without end. At the top th
   title="A tangent value"
   prompt="$\tan\tfrac{\pi}{4} =$"
   answer={1}
-  tolerance={0.01}
   hint="Where is the point at $45^\circ$? Compare how far up it is with how far across."
   why="Up and across are the same there, and a number divided by itself is 1. It's the slope of the line $y = x$."
   mistakes={{
-    0.7071: "That's the sine, and the cosine too. The tangent is one divided by the other.",
-    0.0137: "Your calculator is set to degrees, and $\\frac{\\pi}{4}$ is in radians.",
+    '1/√2': "That's the sine, and the cosine too. The tangent is one divided by the other.",
+    0.013709: "Your calculator is set to degrees, and $\\frac{\\pi}{4}$ is in radians.",
   }}
 >
 What is $\tan\tfrac{\pi}{4}$?
@@ -156,7 +154,6 @@ It's a handy trade. If you know one of the two, you can work out the other, all 
   title="Trade one for the other"
   prompt="$\sin\theta =$"
   answer={0.8}
-  tolerance={0.01}
   hint="Square the one you have. How much of the 1 is left?"
   why="$0.6^2$ is 0.36, which leaves 0.64 for $\sin^2\theta$. Its square root is 0.8."
   mistakes={{

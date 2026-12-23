@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Stop } from '../../lib/m18/train';
+  import Passage from './Passage.svelte';
 
   /** What a model wrote at each stop of its training, with a slider through them. */
   interface Props {
@@ -19,7 +20,7 @@
 </script>
 
 <div class="pages">
-  <p class="page">{writing || (stop?.text ?? '')}</p>
+  <div class="page"><Passage text={writing || (stop?.text ?? '')} growing={writing !== ''} /></div>
   <div class="controls">
     <label for={id}>{at === 0 && invite ? invite : `After ${count(stop?.step ?? 0)} steps`}</label>
     <input
@@ -39,16 +40,8 @@
 <style>
   .page {
     height: 20rem;
-    margin: 0;
     padding: clamp(1.25rem, 3vw, 2rem);
-    overflow: hidden;
-    font-family: var(--font-display);
     font-size: clamp(1.05rem, 1.6vw, 1.25rem);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    -webkit-mask: linear-gradient(black 78%, transparent);
-    mask: linear-gradient(black 78%, transparent);
   }
   .controls {
     display: grid;

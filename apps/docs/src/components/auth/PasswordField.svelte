@@ -5,8 +5,9 @@
     /** `current-password` or `new-password`, so password managers know what to do. */
     autocomplete: 'current-password' | 'new-password';
     id: string;
+    readonly?: boolean;
   }
-  let { label, value = $bindable(), autocomplete, id }: Props = $props();
+  let { label, value = $bindable(), autocomplete, id, readonly = false }: Props = $props();
   let shown = $state(false);
   const isNew = $derived(autocomplete === 'new-password');
 </script>
@@ -20,6 +21,7 @@
       name={autocomplete}
       {autocomplete}
       required
+      {readonly}
       minlength={isNew ? 8 : undefined}
       maxlength="128"
       autocapitalize="off"

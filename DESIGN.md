@@ -100,7 +100,8 @@ Every pair passes a color-blindness check at full severity, in both themes. Cora
 
 - Sentence case everywhere. CSS never changes the case of text. In math, `x` and `X` are different things, and an uppercase label once turned `a_n` into `A_N`.
 - Body text is 16px or larger. Nothing in HTML is under 12px. Axis numbers use the formula typeface at 14px, so they match the math beside them, and may shrink to 11.5px on a phone.
-- Numbers that change use `font-variant-numeric: tabular-nums`, so the line does not jitter.
+- Numbers that change use `font-variant-numeric: tabular-nums`, so the line does not jitter. Put it on the number and never on a whole sentence.
+- Monospace is for code, for the letters a model reads and writes, and for vectors and matrices. A number in a sentence or a readout is set in Inter like the rest.
 - Headings are plain. No single word in italics or a second color.
 - No small label above every heading. A label has to tell the reader something the heading does not.
 
@@ -111,6 +112,8 @@ The unit is 4px: `--space-2xs` (2) through `--space-3xl` (64). Prose is at most 
 Corners are `--radius-sm` (4) for code, `--radius-md` (8) for inputs, `--radius-lg` (12) for panels, `--radius-card` (20) for widgets, and a pill for buttons. Widgets share one soft shadow, `--shadow-card`. Shadows are never colored.
 
 **Buttons.** There are three, in `global.css`. `button go` is green, sits on a 4px shelf and travels down onto it when pressed. `button plain` does the same in the card color. `button quiet` looks like a link and is for the lesser choice, such as a reset. Every button is at least 44px tall on a touch screen.
+
+**Options.** A choice between a few things is a row of pills with an `--input-border` outline. The one that is on is filled with `--river`. A widget may fill it with an ink instead when the choice belongs to something drawn in that ink.
 
 ## Motion
 
@@ -153,7 +156,7 @@ A lesson runs 15 to 40 minutes and is a stack of short steps. Each step makes on
 
 The last step says where the idea shows up in the transformer they will train.
 
-**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. Every question carries three kinds of help:
+**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. Accept nothing else. Only an answer that has to be rounded gets a `tolerance`, and only a question that asks for a percentage gets `percent`, which reads 37.5 as 37.5%. Every question carries three kinds of help:
 
 - `hint` points at the next move. It never gives the answer away.
 - `mistakes`, or `why` on a wrong choice, answers one particular wrong answer. It says what the learner did, then turns them around.
@@ -198,6 +201,8 @@ A widget is finished when all of this is true. `node scripts/qa/widgets.mjs` che
 8. **It lets go of the page.** A finger on a handle drags it. A finger anywhere else scrolls. `MovablePoint` does this already. A handle you draw yourself needs `touch-action: none` in its `style`.
 9. **It starts somewhere interesting,** with a reset when the learner can wreck it.
 10. **Colors come from tokens** and hold up in both themes.
+
+Until its script has loaded, a widget is a picture of itself. The next step's widget loads while the learner is on this one. A tap on one of its buttons counts as soon as it works, and a widget that can't load says so.
 
 ## Accessibility
 

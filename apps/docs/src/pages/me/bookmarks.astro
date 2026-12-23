@@ -22,20 +22,16 @@ const saved = course.lessons.flatMap((l) => bookmarks.filter((b) => b.lessonSlug
 const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug === l.slug).map((n) => ({ ...l, body: n.body })));
 ---
 
-<Base title="Saved lessons and notes">
+<Base title="Saved lessons and notes" account={user.id}>
   <div class="saved">
-    <h1>Saved lessons and notes</h1>
-    {
-      saved.length + written.length === 0 && (
-        <div class="empty">
-          <Tinker client:visible height="220px" />
-          <p>Nothing here yet. Every lesson has a "Save this lesson" button at the bottom and a Notes button in the corner.</p>
-        </div>
-      )
-    }
+    <h1 tabindex="-1">Saved lessons and notes</h1>
+    <div class="empty" data-empty hidden={saved.length + written.length > 0}>
+      <Tinker client:visible height="220px" />
+      <p>Nothing here yet. Every lesson has a "Save this lesson" button at the bottom and a Notes button in the corner.</p>
+    </div>
     {
       saved.length > 0 && (
-        <section>
+        <section data-lessons>
           <h2>Lessons</h2>
           <ul>
             {saved.map((l) => (
@@ -70,18 +66,27 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
 </Base>
 
 <script>
+  import { ask } from '../../lib/sync';
+
   const failed = document.querySelector('[data-failed]');
   document.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((button) => {
     button.addEventListener('click', async () => {
       button.disabled = true;
       failed!.textContent = '';
-      const res = await fetch(`/api/bookmarks/${encodeURIComponent(button.dataset.remove!)}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
+      const { status } = await ask(document.documentElement.dataset.account!, 'DELETE', `/api/bookmarks/${encodeURIComponent(button.dataset.remove!)}`);
       // Already gone is as good as removed.
-      if (res?.ok || res?.status === 404) button.closest('li')!.remove();
-      else {
+      if (status !== 200 && status !== 404) {
         button.disabled = false;
         failed!.textContent = "That didn't work. Try again in a moment.";
+        return;
       }
+      const row = button.closest('li')!;
+      const neighbour = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      if (!neighbour) document.querySelector('[data-lessons]')!.remove();
+      document.querySelector<HTMLElement>('[data-empty]')!.hidden = !!document.querySelector('.saved section');
+      // The button that had the keyboard is gone.
+      (neighbour?.querySelector<HTMLElement>('[data-remove]') ?? document.querySelector<HTMLElement>('h1')!).focus();
     });
   });
 </script>

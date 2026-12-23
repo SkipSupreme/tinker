@@ -8,7 +8,7 @@
    */
   import { Tex } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
-  import { plain } from './algebra';
+  import { frac, plain } from './algebra';
 
   type Mode = 'run' | 'swap' | 'undo' | 'undoSquare';
   const { mode = 'swap' }: { mode?: Mode } = $props();
@@ -60,8 +60,11 @@
   interface Attempt {
     tex: string;
     run: (y: number) => number;
+    /** The answer, written exactly. Only needed when its decimals go on. */
+    exact?: (y: number) => string;
     note: string;
   }
+  const reciprocal = { tex: '\\tfrac{1}{x}', run: (y: number) => 1 / y, exact: (y: number) => frac(1, y) };
   const UNDO: { first: string; run: (x: number) => number; attempts: Attempt[] } = $derived(
     mode === 'undo'
       ? {
@@ -69,7 +72,7 @@
           run: (n) => 2 * n + 1,
           attempts: [
             { tex: '\\tfrac{x}{2} - 1', run: (n) => n / 2 - 1, note: 'Right moves, wrong order. Adding 1 happened last, so it has to come off first.' },
-            { tex: '\\tfrac{1}{x}', run: (n) => 1 / n, note: 'That divides 1 by the output, which undoes nothing. Only −1 came back, and that was luck.' },
+            { ...reciprocal, note: 'That divides 1 by the output, which undoes nothing. Only −1 came back, and that was luck.' },
             { tex: '\\tfrac{x - 1}{2}', run: (n) => (n - 1) / 2, note: 'Every number came back. This one is the inverse.' },
           ],
         }
@@ -78,7 +81,7 @@
           run: (n) => n * n,
           attempts: [
             { tex: '\\tfrac{x}{2}', run: (n) => n / 2, note: 'Squaring multiplies a number by itself, and halving does not undo that. 0 and 2 came back by luck.' },
-            { tex: '\\tfrac{1}{x}', run: (n) => 1 / n, note: 'Only 1 came back, by luck, and 1 divided by 0 is no number at all.' },
+            { ...reciprocal, note: 'Only 1 came back, by luck, and 1 divided by 0 is no number at all.' },
             { tex: '\\sqrt{x}', run: Math.sqrt, note: '3 and −3 both turned into 9. The 9 does not say which one it came from, and √ picks 3 every time.' },
           ],
         },
@@ -203,7 +206,11 @@
         </tr>
         <tr class="g">
           <th scope="row">{#if attempt}<Tex math="g" /> of that{:else}<Tex math="g" />{/if}</th>
-          {#each trips as { back, kept }}<td class={{ out: !kept }}>{!kept || !attempt ? '' : Number.isFinite(back) ? plain(back) : 'none'}</td>{/each}
+          {#each trips as { out, back, kept }}
+            <td class={{ out: !kept }}>
+              {#if !kept || !attempt}{''}{:else if !Number.isFinite(back)}none{:else if attempt.exact}<Tex math={attempt.exact(out)} />{:else}{plain(back)}{/if}
+            </td>
+          {/each}
         </tr>
         <tr class="home">
           <th scope="row">back?</th>

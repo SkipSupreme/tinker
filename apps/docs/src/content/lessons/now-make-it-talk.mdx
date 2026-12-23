@@ -102,7 +102,7 @@ Five characters have chances of 0.5, 0.2, 0.15, 0.1 and 0.05. How many does top-
   answer={1}
   hint="How many characters are left to pick from?"
   why="It's the only one left, so it gets all of the chance. This is called **greedy decoding**, and the temperature can't change it."
-  mistakes={{ 0.0154: "That's a fair pick among all 65. With top-k at 1, how many are left in the draw?" }}
+  mistakes={{ '1/65': "That's a fair pick among all 65. With top-k at 1, how many are left in the draw?" }}
 >
 Turn top-p off, set top-k to 1, and roll new dice a few times. The text doesn't change. What chance does the likeliest character have of being picked now?
 </StepCheck>

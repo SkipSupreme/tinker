@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { sample } from "./sampling.js";
+import { sample as sampleCurve, type Sample } from "./sampling.js";
+
+interface Plot {
+  domain: readonly [number, number];
+  /** How far a straight piece may be from the curve. The chart is 500 of these tall. */
+  tolerance: number;
+  maxDepth: number;
+  minDepth?: number;
+}
+const viewOf = ({ domain, tolerance }: Plot) => ({
+  xMin: Math.min(...domain) - 1,
+  xMax: Math.max(...domain) + 1,
+  yMin: -250 * tolerance,
+  yMax: 250 * tolerance,
+});
+/** The graph of y = f(x) on a chart around zero. */
+const sample = (f: (x: number) => number, plot: Plot): Sample[] => sampleCurve((x) => [x, f(x)], { ...plot, view: viewOf(plot) });
 
 const lin = (x: number) => 2 * x + 1;
 
@@ -164,6 +180,72 @@ describe("sample", () => {
       });
       expect(Date.now() - start).toBeLessThan(2000);
       expect(pts.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("charts of any size, anywhere", () => {
+    const chart = (y: [number, number]) => ({ domain: [0, 1] as const, view: { xMin: 0, xMax: 1, yMin: y[0], yMax: y[1] } });
+    const draws = (points: Sample[]) => points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+
+    it.each<[string, number, [number, number]]>([
+      ["billions", 2e10, [1e10, 3e10]],
+      ["a sliver a long way up", 1e16 + 2, [1e16, 1e16 + 4]],
+      ["tiny numbers", 2e-12, [1e-12, 3e-12]],
+    ])("draws a curve in %s", (_, value, y) => {
+      expect(draws(sampleCurve((x) => [x, value], chart(y)))).toBe(true);
+      expect(draws(sampleCurve((t) => [t, value], chart(y)))).toBe(true);
+    });
+
+    it("measures a curve against the chart it is on, across as well as up", () => {
+      const wide = { domain: [0, Math.PI] as const, view: { xMin: -1000, xMax: 1000, yMin: -1, yMax: 1 } };
+      const flat = sampleCurve((t) => [Math.cos(t), 0], wide).length;
+      const tall = sampleCurve((t) => [0, Math.cos(t)], wide).length;
+      expect(tall).toBeGreaterThan(flat);
+    });
+
+    it("breaks at the edge too, when the curve starts on its asymptote", () => {
+      const [first] = sample(Math.tan, { domain: [Math.PI / 2, 3], tolerance: 8 / 500, maxDepth: 14 });
+      expect(first![1]).toBeNaN();
+    });
+  });
+
+  describe("curves that are not graphs", () => {
+    const view = { xMin: -4, xMax: 4, yMin: -4, yMax: 4 };
+    /** Whether a line is drawn from one side of zero to far off on the other. */
+    const leaps = (points: Sample[], axis: 0 | 1) =>
+      points.some((to, i) => {
+        const from = points[i - 1];
+        return from && [...from, ...to].every(Number.isFinite) && Math.abs(to[axis] - from[axis]) > 100 && to[axis] * from[axis] < 0;
+      });
+
+    it("goes all the way round a circle", () => {
+      const points = sampleCurve((t) => [Math.cos(t), Math.sin(t)], { domain: [0, 2 * Math.PI], view });
+      expect(points.length).toBeGreaterThan(32);
+      for (const [x, y] of points) expect(Math.hypot(x, y)).toBeCloseTo(1, 10);
+    });
+
+    it("is content with three points for a straight line", () => {
+      expect(sampleCurve((t) => [t, 2 * t], { domain: [0, 1], view, minDepth: 0 })).toEqual([[0, 0], [0.5, 1], [1, 2]]);
+    });
+
+    it("breaks at a pole that no sample lands on, up or across", () => {
+      const up = sampleCurve((t) => [t, 1 / (t - 0.1)], { domain: [-2, 2], view });
+      const across = sampleCurve((t) => [1 / (t - 0.1), t], { domain: [-2, 2], view });
+      expect(leaps(up, 1)).toBe(false);
+      expect(leaps(across, 0)).toBe(false);
+    });
+  });
+
+  describe("needles", () => {
+    it.each([0, 3])("finds a pole too thin for the first few samples, %i up", (up) => {
+      const points = sample((x) => up + 0.0005 / (x - 0.2), { domain: [-2, 2], tolerance: 8 / 500, maxDepth: 14 });
+      expect(Math.max(...points.map(([, y]) => y - up))).toBeGreaterThan(1);
+      expect(Math.min(...points.map(([, y]) => y - up))).toBeLessThan(-1);
+    });
+
+    it("does not chase rounding errors", () => {
+      const points = sample((x) => 1e-12 * Math.sin(1e5 * x), { domain: [-2, 2], tolerance: 8 / 500, maxDepth: 14 });
+      expect(points.length).toBeLessThan(40);
     });
   });
 

@@ -1,6 +1,6 @@
 ---
 export const prerender = false;
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import Base from '../layouts/Base.astro';
 import Tinker from '../components/brand/Tinker.svelte';
 import { loadCourse } from '../lib/course';
@@ -19,7 +19,8 @@ if (Astro.request.method === 'POST') {
   const refused = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
   if (refused) return refused;
   const form = await Astro.request.formData();
-  await db.update(userProfile).set({ marketingOptIn: form.has('news'), onboardedAt: new Date() }).where(mine);
+  // Once. Somebody who comes back to this page with the back button has settings of their own by then.
+  await db.update(userProfile).set({ marketingOptIn: form.has('news'), onboardedAt: new Date() }).where(and(mine, isNull(userProfile.onboardedAt)));
   return Astro.redirect(form.get('to') === 'quiz' ? '/diagnostic' : (await loadCourse()).lessons[0].href, 303);
 }
 
@@ -27,13 +28,13 @@ const profile = await db.select().from(userProfile).where(mine).get();
 if (profile?.onboardedAt) return Astro.redirect('/lessons');
 ---
 
-<Base title="Welcome">
+<Base title="Welcome" account={user.id}>
   <section class="welcome">
     <Tinker client:load height="min(44vh, 320px)" />
     <form method="POST">
       <h1>You're in.</h1>
       <p>
-        If you already know some of this, a quiz of four to nine questions finds the right place to
+        If you already know some of this, a quiz of six to nine questions finds the right place to
         start. If it has been years, start at the beginning. Nobody is keeping score.
       </p>
       <div class="go-on">

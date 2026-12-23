@@ -59,7 +59,6 @@ You can check any of them with a nudge. Raise $w_1$ from 1 to 1.01 and the loss 
   title="Back to the weight"
   prompt="$\frac{\partial L}{\partial w} =$"
   answer={-8}
-  tolerance={0.05}
   hint="Go forward first and find the guess and the miss. Then come back from the loss, one slope at a time."
   why="The guess is 3 and the miss is $-2$, so $2 \cdot (-2) = -4$ arrives from the loss. The weight was used on 2, and $-4 \cdot 2 = -8$."
   mistakes={{
@@ -78,7 +77,6 @@ A network guesses $wx + b$, and its loss is $L = (wx + b - y)^2$. The data is $x
   title="Back to the bias"
   prompt="$\frac{\partial L}{\partial b} =$"
   answer={-4}
-  tolerance={0.04}
   hint="Find the guess and the miss first, and come back from the loss. How far does the guess move when $b$ moves by 1?"
   why="The guess moves 1 for 1 with $b$, so what arrives goes through unchanged, and that's $2 \cdot (-2)$."
   mistakes={{
@@ -137,7 +135,6 @@ A row times a Jacobian is called a **vector-Jacobian product**, or VJP. That's o
   title="Carry it across"
   prompt="slope for $x_1$ ="
   answer={11}
-  tolerance={0.05}
   hint="Which outputs does $x_1$ feed, and with which weights? Multiply each weight by what arrived at that output."
   why="$x_1$ feeds $y_1$ with weight 2 and $y_2$ with weight 3. So it collects $4 \cdot 2 + 1 \cdot 3 = 11$. In code that's the first number of `dy @ W.T`."
   mistakes={{
@@ -157,7 +154,6 @@ A layer does $y_1 = 2x_1 + 5x_2$ and $y_2 = 3x_1 - x_2$. From the loss, `dy = [4
   title="When forward wins"
   prompt="trips ="
   answer={3}
-  tolerance={0}
   hint="Picture the table, with a row for each output and a column for each input. What does one trip in each direction fill?"
   why="A trip forward fills a column, and there are only 3 of those. Going back would take 500. This table is tall and narrow, and training's is the other way round."
   mistakes={{

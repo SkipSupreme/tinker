@@ -57,6 +57,13 @@
       "when": 1798009321680,
       "tag": "0007_save_a_lesson_once",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798015089572,
+      "tag": "0008_remember_steps",
+      "breakpoints": true
     }
   ]
 }

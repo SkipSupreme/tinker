@@ -55,7 +55,6 @@ Dots that one straight line can split are called **linearly separable**. The one
   title="What XOR demands"
   prompt="at least"
   answer={0}
-  tolerance={0.01}
   hint="When does a neuron say 1?"
   why="At $[0, 1]$ the neuron's sum is $w_2 + b$, and from 0 upwards it says 1. The same goes for $w_1 + b$ at $[1, 0]$, so the two of them can't add up to less than 0."
   mistakes={{
@@ -71,7 +70,6 @@ A neuron has weights $w_1$ and $w_2$ and a bias $b$. For XOR, it has to say 1 to
   title="Three inputs decide the fourth"
   prompt="$z =$"
   answer={0.6}
-  tolerance={0.01}
   hint="$[0, 0]$ and $[1, 1]$ add up to the same total as $[0, 1]$ and $[1, 0]$, whatever the weights are."
   why="$[0, 1]$ and $[1, 0]$ add up to $0.3 + 0.1 = 0.4$. The other two have to come to the same, and $-0.2 + 0.6 = 0.4$. So the neuron says 1 at $[1, 1]$, where XOR wants a 0."
   mistakes={{
@@ -142,7 +140,6 @@ A network for XOR has two hidden neurons, $h_1 = \text{ReLU}(x_1 + x_2)$ and $h_
   title="Run it yourself"
   prompt="$z =$"
   answer={-1.5}
-  tolerance={0.01}
   hint="Work out $h_1$ and $h_2$ first. Is either of them off?"
   why="$h_1 = 3$ and $h_2 = 2$, so $z = 3 - 4 - 0.5 = -1.5$. That's less than 0, so the network says 0. It was built for XOR, which has nothing to say about a 2, but it has an answer for every point on the plane."
   mistakes={{

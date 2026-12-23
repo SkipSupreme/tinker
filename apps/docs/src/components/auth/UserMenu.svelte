@@ -2,27 +2,41 @@
   /** The signed-in learner's menu. "Sign in" is in Nav.astro, which shows until this knows better. */
   import { onMount } from 'svelte';
   import { authRequest } from '../../lib/auth-request';
-  import { forgetSignedIn, getSessionUser, type SessionUser } from '../../lib/auth-state';
-  import { clearProgress } from '../../lib/local-progress';
-  import { sync } from '../../lib/sync';
+  import { onSession, signedOut, type SessionUser } from '../../lib/auth-state';
+  import { flush } from '../../lib/sync';
+  import { hasUnsent } from '../../lib/work';
+
+  /** Long enough for a slow phone. */
+  const WAIT_MS = 4_000;
 
   let user = $state<SessionUser | null>(null);
   let open = $state(false);
   let failed = $state(false);
+  /** Some of their work hasn't arrived. They have been told, and can sign out anyway. */
+  let warned = $state(false);
+  let busy = $state(false);
   let root: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
 
-  onMount(() => void getSessionUser().then((u) => (user = u)));
+  onMount(() => onSession((now) => (user = now)));
 
   async function signOut() {
-    await sync();
-    const result = await authRequest('/sign-out');
-    failed = !result.ok;
-    if (!result.ok) return;
-    forgetSignedIn();
-    // It is all in the account. Left here, the next person would start with it.
-    clearProgress();
-    location.assign('/');
+    if (busy) return;
+    [busy, failed] = [true, false];
+    if (!warned) {
+      await Promise.race([flush(), new Promise((go) => setTimeout(go, WAIT_MS))]);
+      warned = hasUnsent();
+    } else warned = false;
+    if (!warned) {
+      const result = await authRequest('/sign-out');
+      failed = !result.ok;
+      if (result.ok) {
+        signedOut();
+        location.assign('/');
+        return;
+      }
+    }
+    busy = false;
   }
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !open) return;
@@ -46,8 +60,11 @@
         <a href="/me/bookmarks">Saved lessons and notes</a>
         <a href="/me">Account</a>
         {#if user.role === 'admin'}<a href="/admin">Admin</a>{/if}
-        <button type="button" onclick={signOut}>Sign out</button>
-        {#if failed}<p role="alert">That didn't work. Try again.</p>{/if}
+        <button type="button" aria-disabled={busy} onclick={signOut}>{busy ? 'Signing out' : warned ? 'Sign out anyway' : 'Sign out'}</button>
+        <div role="alert">
+          {#if failed}<p>That didn't work. Check your connection and try again.</p>{/if}
+          {#if warned}<p>Some of your latest work isn't in your account yet. It stays in this browser until you sign in here again.</p>{/if}
+        </div>
       </div>
     {/if}
   {/if}

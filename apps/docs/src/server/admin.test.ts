@@ -1,46 +1,39 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { browser, SITE } from '../../tests/support/auth';
+import { env } from '../../tests/support/cloudflare-workers';
 import { makeTestDb, type TestDb } from '../../tests/support/d1';
-import { user as userTbl } from './schema';
+import { requireAdmin } from './admin';
+import type { AuthEnv } from './auth';
+import { user } from './schema';
 
-// Test the role-check logic directly (bypass Better Auth session creation)
-async function isAdmin(db: TestDb['client'], userId: string): Promise<boolean> {
-  const u = db.select().from(userTbl).where(eq(userTbl.id, userId)).get();
-  return u?.role === 'admin';
-}
+vi.mock('./email', () => ({ sendPasswordReset: async () => {} }));
 
 let db: TestDb;
-beforeEach(() => { db = makeTestDb(); });
+beforeEach(() => void (db = makeTestDb()));
 afterEach(() => db.close());
 
-describe('admin role check', () => {
-  it('returns false for users without admin role', async () => {
-    const now = new Date();
-    await db.client.insert(userTbl).values({
-      id: 'u1',
-      email: 'a@b.co',
-      emailVerified: true,
-      role: 'user',
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect(await isAdmin(db.client, 'u1')).toBe(false);
-  });
+/** What an admin page would say to this browser. */
+async function ask(who: ReturnType<typeof browser>): Promise<number | string> {
+  const guard = await requireAdmin(new Request(`${SITE}/admin`, { headers: { cookie: who.cookie() } }), env as unknown as AuthEnv);
+  return guard.ok ? guard.email : guard.response.status;
+}
 
-  it('returns true when role is admin', async () => {
-    const now = new Date();
-    await db.client.insert(userTbl).values({
-      id: 'u2',
-      email: 'admin@b.co',
-      emailVerified: true,
-      role: 'admin',
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect(await isAdmin(db.client, 'u2')).toBe(true);
-  });
+it('lets admins in, and tells everybody else that there is nothing here', async () => {
+  const [ada, visitor] = [browser(db), browser(db)];
+  await ada.signUp('ada@example.com', 'correcthorse1');
+  expect(await ask(visitor)).toBe(404);
+  expect(await ask(ada)).toBe(404);
+  await db.client.update(user).set({ role: 'admin' }).where(eq(user.email, 'ada@example.com'));
+  expect(await ask(ada)).toBe('ada@example.com');
+  await ada.post('/sign-out');
+  expect(await ask(ada)).toBe(404);
+});
 
-  it('returns false for unknown user', async () => {
-    expect(await isAdmin(db.client, 'nope')).toBe(false);
-  });
+it('does not let anybody sign up as an admin', async () => {
+  const eve = browser(db);
+  await eve.post('/sign-up/email', { email: 'eve@example.com', password: 'correcthorse1', name: 'Eve', role: 'admin' });
+  await eve.signUp('eve@example.com', 'correcthorse1');
+  expect((await db.client.select().from(user)).map((u) => u.role)).toEqual(['user']);
+  expect(await ask(eve)).toBe(404);
 });

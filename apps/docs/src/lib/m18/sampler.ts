@@ -1,4 +1,5 @@
 // From the model's 65 scores to one character.
+import { M18_CONFIG } from './engine/config';
 
 export interface Knobs {
   temperature: number;
@@ -64,12 +65,14 @@ const NEW_LINE = 0;
  * line break.
  */
 export async function* write(next: Next, prompt: number[], length: number, knobs: Knobs, dice: () => number): AsyncGenerator<Letter> {
-  const ids = prompt.length > 0 ? [...prompt] : [NEW_LINE];
+  const ids = prompt.length > 0 ? prompt.slice(-M18_CONFIG.contextLen) : [NEW_LINE];
   for (let n = 0; n < length; n++) {
     const scores = await next(ids);
     const ranked = rank(scores, knobs);
     const id = ranked.ids[pick(ranked, dice())];
     ids.push(id);
+    // It can't look back any further, and the credits never stop.
+    if (ids.length > M18_CONFIG.contextLen) ids.shift();
     yield { id, scores };
   }
 }

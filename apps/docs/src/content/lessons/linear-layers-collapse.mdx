@@ -61,7 +61,6 @@ What's left is one matrix and one row of biases. That's a single layer again.
   title="Either way around"
   prompt="$\mathbf{x} A B =$"
   answer={5}
-  tolerance={0.01}
   hint="Do $\mathbf{x} A$ first, then feed that to $B$. Or multiply $A B$ first. Pick one, or do both and compare."
   why="$\mathbf{x} A = [2, 3]$, and $B$ adds those up to 5. The other way, $A B$ is a column with 2 on top of 3, and $[1, 1]$ times that is 5 again."
   mistakes={{
@@ -81,7 +80,6 @@ What is $\mathbf{x} A B$ for $\mathbf{x} = [1, 1]$?
   title="How much was wasted?"
   prompt="numbers in the one matrix"
   answer={4096}
-  tolerance={0}
   hint="What goes in at the start, and what comes out at the end?"
   why="It takes 64 numbers to 64, so it has $64 \times 64 = 4{,}096$. The two layers had 32,768, eight times as many. These are the sizes in your model's MLP, so it's a good thing there's a GELU in the middle."
   mistakes={{

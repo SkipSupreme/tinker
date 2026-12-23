@@ -10,9 +10,11 @@ const junk = readdirSync(client, { recursive: true }).filter((f) => f.endsWith('
 for (const file of junk) rmSync(new URL(file, client));
 
 // With two copies of Svelte on a page, every chart is dead and nothing says why
-// until someone opens one. This error's name is in each copy.
+// until someone opens one. Each copy has one link to the page about this error.
 const scripts = new URL('_astro/', client);
-const copies = readdirSync(scripts).filter((f) => f.endsWith('.js') && readFileSync(new URL(f, scripts), 'utf8').includes('effect_orphan'));
+const copies = readdirSync(scripts, { recursive: true })
+  .filter((f) => f.endsWith('.js'))
+  .flatMap((f) => readFileSync(new URL(f, scripts), 'utf8').match(/svelte\.dev\/e\/effect_orphan/g)?.map(() => f) ?? []);
 if (copies.length !== 1) throw new Error(`The build has ${copies.length} copies of Svelte, not 1: ${copies.join(', ')}. Build it again.`);
 
 // Built files have a hash in their names, so a browser never has to ask twice.

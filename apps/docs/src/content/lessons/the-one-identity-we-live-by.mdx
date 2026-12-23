@@ -77,7 +77,7 @@ Nobody got to choose these. They're the only values that don't break the rule.
   mistakes={{
     4: "That's the inside, $2^2$. It still has to be squared.",
     256: "That makes the inside $2^4$. The second exponent is $-1$, so adding it takes one away.",
-    0.0156: "That multiplies 3 by $-1$. When you multiply powers, the exponents add.",
+    '1/64': "That multiplies 3 by $-1$. When you multiply powers, the exponents add.",
   }}
 >
 What does $\left(2^3 \times 2^{-1}\right)^2$ come to?
@@ -93,7 +93,7 @@ What does $\left(2^3 \times 2^{-1}\right)^2$ come to?
   mistakes={{
     18: "That's two thirds of 27. An exponent doesn't multiply the number.",
     3: "That's $27^{1/3}$. There's still a 2 on top of that fraction.",
-    140.3: "That's $27^{3/2}$, with the exponent upside down.",
+    140.29612: "That's $27^{3/2}$, with the exponent upside down.",
   }}
 >
 What is $27^{2/3}$?
@@ -132,7 +132,7 @@ You met the word for this two lessons ago. A log is the **inverse** of an expone
   why="$2 \times 2 \times 2 \times 2 \times 2$ is 32, so it takes five of them."
   mistakes={{
     16: "That's half of 32. You want to know how many 2s you multiply to get there.",
-    1.505: "That's the log in base 10, the one on a calculator's log button. The small 2 asks for powers of 2.",
+    1.50515: "That's the log in base 10, the one on a calculator's log button. The small 2 asks for powers of 2.",
   }}
 >
 What is $\log_2 32$?
@@ -166,7 +166,7 @@ Say it out loud once. **The log of a product is the sum of the logs.** An equati
   id="the-one-identity-we-live-by#log10-of-300-from-log-3"
   title="Off the end of the ruler"
   prompt="$\log 300 =$"
-  answer={2.477}
+  answer={2.477} tolerance={0.005}
   hint="Which two numbers multiply to 300, when you already know the log of both?"
   why="300 is $3 \times 100$, so its log is $\log 3 + \log 100$, and that's $0.477 + 2$."
   mistakes={{
@@ -265,7 +265,7 @@ That's 0 when the model was certain and right. The more surprised the model was 
   why="$10^{-3}$ is 0.001, so the log is $-3$, and the minus sign in front turns it into 3."
   mistakes={{
     '-3': "That's the log. There's a minus sign in front of it.",
-    6.91: "That's $-\\ln 0.001$. This one uses base 10.",
+    6.90776: "That's $-\\ln 0.001$. This one uses base 10.",
   }}
 >
 A model gave the right character a probability of $0.001$. What is $-\log 0.001$, in base 10?
@@ -280,7 +280,7 @@ A model gave the right character a probability of $0.001$. What is $-\log 0.001$
   why="The logs are $-1$, $-2$, $-1$ and $-3$, and they add up to $-7$. So the product is $2^{-7}$."
   mistakes={{
     1.375: "That adds the probabilities. Take the log of each one, and add those.",
-    0.0078: "That's the product, and it's right. Now, 2 to the power of what is that?",
+    '1/128': "That's the product, and it's right. Now, 2 to the power of what is that?",
     6: "That multiplies the four logs. The log of a product is the *sum* of the logs.",
   }}
 >

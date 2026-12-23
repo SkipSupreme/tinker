@@ -1,170 +1,92 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { makeTestDb, type TestDb } from '../../tests/support/d1';
-import { user as userTbl, lessonView } from './schema';
-import {
-  recordView,
-  recordCompletion,
-  mergeAnonProgress,
-  type AnonProgressEntry,
-} from './progress';
+import { mergeLessons, newRecord, type LessonRecord } from '../lib/lesson-record';
+import { getProgress, mergeProgress } from './progress';
+import { lessonView, user as userTbl } from './schema';
+
+const USER = 'u-test';
+const NOW = new Date('2026-06-01T00:00:00Z');
+const place = { courseSlug: 'ml-math', moduleSlug: 'm5' };
 
 let db: TestDb;
-const USER = 'u-test';
-
-async function seedUser() {
-  const now = new Date();
-  await db.client.insert(userTbl).values({
-    id: USER,
-    email: 'a@b.co',
-    emailVerified: true,
-    role: 'user',
-    createdAt: now,
-    updatedAt: now,
-  });
-}
-
 beforeEach(async () => {
   db = makeTestDb();
-  await seedUser();
+  await db.client.insert(userTbl).values({ id: USER, email: 'a@b.co', createdAt: NOW, updatedAt: NOW });
 });
 afterEach(() => db.close());
 
-describe('recordView', () => {
-  it('inserts a new lesson_view on first call', async () => {
-    await recordView(db.client, USER, {
-      courseSlug: 'ml-math',
-      moduleSlug: 'm5',
-      lessonSlug: 'derivative',
-    });
-    const rows = db.client.select().from(lessonView).all();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].viewCount).toBe(1);
-  });
+const merge = (records: Record<string, LessonRecord>) =>
+  mergeProgress(db.client, USER, Object.entries(records).map(([lessonSlug, record]) => ({ ...place, lessonSlug, record })), NOW);
 
-  it('increments view_count and updates last_seen_at on subsequent calls', async () => {
-    await recordView(db.client, USER, {
-      courseSlug: 'ml-math',
-      moduleSlug: 'm5',
-      lessonSlug: 'derivative',
-    });
-    const first = db.client
-      .select()
-      .from(lessonView)
-      .where(and(eq(lessonView.userId, USER), eq(lessonView.lessonSlug, 'derivative')))
-      .get();
-
-    await new Promise((r) => setTimeout(r, 10));
-
-    await recordView(db.client, USER, {
-      courseSlug: 'ml-math',
-      moduleSlug: 'm5',
-      lessonSlug: 'derivative',
-    });
-    const second = db.client
-      .select()
-      .from(lessonView)
-      .where(and(eq(lessonView.userId, USER), eq(lessonView.lessonSlug, 'derivative')))
-      .get();
-
-    expect(second!.viewCount).toBe(2);
-    expect(second!.lastSeenAt.getTime()).toBeGreaterThanOrEqual(first!.lastSeenAt.getTime());
-    expect(second!.firstSeenAt.getTime()).toBe(first!.firstSeenAt.getTime());
-  });
-
-  it('isolates by user', async () => {
-    const now = new Date();
-    await db.client.insert(userTbl).values({
-      id: 'other',
-      email: 'c@d.co',
-      emailVerified: true,
-      role: 'user',
-      createdAt: now,
-      updatedAt: now,
-    });
-    await recordView(db.client, USER, {
-      courseSlug: 'ml-math',
-      moduleSlug: 'm5',
-      lessonSlug: 'derivative',
-    });
-    await recordView(db.client, 'other', {
-      courseSlug: 'ml-math',
-      moduleSlug: 'm5',
-      lessonSlug: 'derivative',
-    });
-    const rows = db.client.select().from(lessonView).all();
-    expect(rows).toHaveLength(2);
-  });
+it('keeps what it is given', async () => {
+  const a = { firstSeen: 1, lastSeen: 5, finished: 4, restarts: 0, steps: ['One weight, one dial', 'gd-one-step'] };
+  await merge({ a });
+  expect(await getProgress(db.client, USER)).toEqual({ a });
 });
 
-const derivative = { courseSlug: 'ml-math', moduleSlug: 'm5', lessonSlug: 'derivative' };
-const rowFor = (lessonSlug: string) =>
-  db.client
-    .select()
-    .from(lessonView)
-    .where(and(eq(lessonView.userId, USER), eq(lessonView.lessonSlug, lessonSlug)))
-    .get()!;
-const pause = () => new Promise((r) => setTimeout(r, 10));
+/** Numbers that look random and are the same every time. */
+function dice(seed: number): (sides: number) => number {
+  return (sides) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * sides);
+  };
+}
+function randomRecord(roll: (sides: number) => number): LessonRecord {
+  return {
+    firstSeen: roll(9),
+    lastSeen: roll(9),
+    finished: roll(2) ? roll(9) : null,
+    restarts: roll(3),
+    steps: ["Don't stop", 'b "quoted"', 'c', 'π'].filter(() => roll(2)).sort(),
+  };
+}
 
-describe('recordCompletion', () => {
-  it('sets completedAt, and finishing again keeps the first date', async () => {
-    await recordView(db.client, USER, derivative);
-    await recordCompletion(db.client, USER, derivative);
-    const first = rowFor('derivative').completedAt;
-    expect(first).toBeInstanceOf(Date);
-    await pause();
-    await recordCompletion(db.client, USER, derivative);
-    expect(rowFor('derivative').completedAt).toEqual(first);
-  });
-
-  it('records the course even when the visit was never counted', async () => {
-    await recordCompletion(db.client, USER, derivative);
-    expect(rowFor('derivative')).toMatchObject({ courseSlug: 'ml-math', moduleSlug: 'm5', viewCount: 0 });
-  });
-
-  it('repairs a row that was saved with a blank course', async () => {
-    await recordCompletion(db.client, USER, { ...derivative, courseSlug: '', moduleSlug: '' });
-    await recordView(db.client, USER, derivative);
-    expect(rowFor('derivative')).toMatchObject({ courseSlug: 'ml-math', moduleSlug: 'm5', viewCount: 1 });
-  });
+// The browser has this rule in TypeScript and the server has it in SQL. They have to agree.
+it('merges the way the browser does, in any order and any number of times', async () => {
+  const roll = dice(7);
+  const pairs = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`l${i}`, [randomRecord(roll), randomRecord(roll)] as const]));
+  const pick = (which: 0 | 1) => Object.fromEntries(Object.entries(pairs).map(([slug, pair]) => [slug, pair[which]]));
+  await merge(pick(0));
+  await merge(pick(1));
+  await merge(pick(0));
+  const saved = await getProgress(db.client, USER);
+  for (const [slug, [a, b]] of Object.entries(pairs)) {
+    expect({ ...saved[slug], steps: [...saved[slug].steps].sort() }, JSON.stringify([a, b])).toEqual(mergeLessons(a, b));
+    expect(mergeLessons(b, a)).toEqual(mergeLessons(a, b));
+  }
 });
 
-describe('mergeAnonProgress', () => {
-  const entry = (over: Partial<AnonProgressEntry> = {}): AnonProgressEntry => ({
-    ...derivative,
-    firstSeenAt: new Date('2026-01-01T00:00:00Z'),
-    lastSeenAt: new Date('2026-01-01T00:01:00Z'),
-    viewCount: 1,
-    completedAt: null,
-    ...over,
-  });
+it('keeps the first finish, whichever device tells first', async () => {
+  const [monday, tuesday] = [NOW.getTime() - 2 * 86_400_000, NOW.getTime() - 86_400_000];
+  await merge({ a: { ...newRecord(tuesday), finished: tuesday } });
+  await merge({ a: { ...newRecord(monday), finished: monday } });
+  expect((await getProgress(db.client, USER)).a.finished).toBe(monday);
+});
 
-  it('brings finished lessons along', async () => {
-    const completedAt = new Date('2026-01-01T00:01:00Z');
-    await mergeAnonProgress(db.client, USER, [entry({ completedAt })]);
-    expect(rowFor('derivative').completedAt).toEqual(completedAt);
-  });
+it('starts a lesson over on every device, and still knows it was finished once', async () => {
+  await merge({ a: { ...newRecord(1), finished: 2, steps: ['x', 'y'] } });
+  await merge({ a: { ...newRecord(3), restarts: 1, steps: ['x'] } });
+  // The other device hadn't heard.
+  await merge({ a: { ...newRecord(4), finished: 2, steps: ['x', 'y'] } });
+  expect((await getProgress(db.client, USER)).a).toMatchObject({ finished: 2, restarts: 1, steps: ['x'] });
+});
 
-  it('never undoes a finish', async () => {
-    await recordCompletion(db.client, USER, derivative);
-    const first = rowFor('derivative').completedAt;
-    await mergeAnonProgress(db.client, USER, [entry()]);
-    expect(rowFor('derivative').completedAt).toEqual(first);
-  });
+it('takes a whole course at once', async () => {
+  const lessons = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`l${i}`, newRecord(i)]));
+  await merge(lessons);
+  expect(Object.keys(await getProgress(db.client, USER))).toHaveLength(200);
+});
 
-  // The browser sends it again whenever it doesn't hear back.
-  it('keeps the earliest first visit and the latest visit, however often it is sent', async () => {
-    await recordView(db.client, USER, derivative);
-    const sent = [entry({ firstSeenAt: new Date('2020-01-01T00:00:00Z'), lastSeenAt: new Date('2099-01-01T00:00:00Z'), viewCount: 5 })];
-    for (let i = 0; i < 2; i++) await mergeAnonProgress(db.client, USER, sent);
-    const row = rowFor('derivative');
-    expect(row.firstSeenAt.getUTCFullYear()).toBe(2020);
-    expect(row.lastSeenAt.getUTCFullYear()).toBe(2099);
-    expect(row.viewCount).toBe(5);
-  });
+it('does not believe a clock that is ahead', async () => {
+  const later = NOW.getTime() + 86_400_000;
+  await merge({ a: { firstSeen: later, lastSeen: later, finished: later, restarts: 0, steps: [] } });
+  const now = NOW.getTime();
+  expect((await getProgress(db.client, USER)).a).toEqual({ firstSeen: now, lastSeen: now, finished: now, restarts: 0, steps: [] });
+});
 
-  it('merges a whole course', async () => {
-    await mergeAnonProgress(db.client, USER, Array.from({ length: 92 }, (_, i) => entry({ lessonSlug: `lesson-${i}` })));
-    expect(db.client.select().from(lessonView).all()).toHaveLength(92);
-  });
+it('reads lessons from before December 2026, and fills in their course', async () => {
+  await db.client.insert(lessonView).values({ userId: USER, courseSlug: '', moduleSlug: '', lessonSlug: 'old', firstSeenAt: new Date(1), lastSeenAt: new Date(2), completedAt: new Date(2) });
+  expect(await getProgress(db.client, USER)).toEqual({ old: { firstSeen: 1, lastSeen: 2, finished: 2, restarts: 0, steps: [] } });
+  await merge({ old: newRecord(3) });
+  expect(await db.client.select().from(lessonView)).toMatchObject([place]);
 });

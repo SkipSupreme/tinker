@@ -6,6 +6,7 @@
  * slugs that do not exist.
  */
 import { getCollection } from 'astro:content';
+import { reason } from './db';
 
 export interface LessonPlace {
   courseSlug: string;
@@ -19,7 +20,11 @@ export function loadLessonPlaces(): Promise<Map<string, LessonPlace>> {
     const [lessons, modules] = await Promise.all([getCollection('lessons', (l) => !l.data.draft), getCollection('modules')]);
     const courseOf = new Map(modules.map((m) => [m.id, m.data.course]));
     return new Map(lessons.map((l) => [l.id, { moduleSlug: l.data.module, courseSlug: courseOf.get(l.data.module) ?? '' }]));
-  })());
+  })().catch((e) => {
+    // Or this would go on failing for as long as the Worker lives.
+    places = null;
+    throw e;
+  }));
 }
 
 export async function lessonPlace(slug: string): Promise<LessonPlace | null> {
@@ -30,12 +35,7 @@ export async function isKnownLesson(slug: string): Promise<boolean> {
   return (await lessonPlace(slug)) !== null;
 }
 
-/**
- * Wrap a body of API-handler work that may throw on DB / network errors.
- * Logs with route context and returns a JSON 500 the client can surface.
- * Use INSTEAD of a bare `await` when the call could fail and you want a
- * structured response rather than a generic 500.
- */
+/** Runs the part of an API route that can fail. Logs what went wrong, and answers with JSON either way. */
 export async function withApiErrors<T>(
   route: string,
   userId: string | undefined,
@@ -45,7 +45,7 @@ export async function withApiErrors<T>(
     return await fn();
   } catch (e) {
     const errId = `${route}.${Date.now().toString(36)}`;
-    console.error(`[api ${route}] (${errId}) user=${userId ?? 'anon'} failed:`, e);
+    console.error(`[api ${route}] (${errId}) user=${userId ?? 'anon'} failed:`, reason(e));
     return new Response(
       JSON.stringify({
         error: {

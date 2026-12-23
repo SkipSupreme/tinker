@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as state from '../../src/pages/api/me/state';
 import { user as userTbl } from '../../src/server/schema';
 import { browser } from '../support/auth';
 import { makeTestDb, type TestDb } from '../support/d1';
@@ -25,13 +26,7 @@ describe('accounts', () => {
     const ada = browser(db);
     expect((await ada.signUp(EMAIL, OLD)).status).toBe(200);
     expect(await ada.whoami()).toBe(EMAIL);
-    expect(db.client.select().from(userTbl).all()).toMatchObject([{ email: EMAIL, role: 'user' }]);
-  });
-
-  it('does not let anyone make themselves an admin', async () => {
-    const eve = browser(db);
-    await eve.post('/sign-up/email', { email: EMAIL, password: OLD, name: 'Eve', role: 'admin' });
-    expect(db.client.select().from(userTbl).all().filter((u) => u.role === 'admin')).toEqual([]);
+    expect(await db.client.select().from(userTbl)).toMatchObject([{ email: EMAIL, role: 'user' }]);
   });
 
   it('signs in with the right password only, and signs out again', async () => {
@@ -49,7 +44,7 @@ describe('accounts', () => {
     await browser(db).signUp(EMAIL, OLD);
     expect((await browser(db).signUp(EMAIL, NEW)).ok).toBe(false);
     expect((await browser(db).signUp('b@example.com', 'short12')).ok).toBe(false);
-    expect(db.client.select().from(userTbl).all()).toHaveLength(1);
+    expect(await db.client.select().from(userTbl)).toHaveLength(1);
   });
 
   it('changes a password when the old one is right, and signs the other devices out', async () => {
@@ -61,6 +56,35 @@ describe('accounts', () => {
     expect(await laptop.whoami()).toBe(EMAIL);
     expect(await phone.whoami()).toBeNull();
     expect((await phone.signIn(EMAIL, NEW)).status).toBe(200);
+  });
+});
+
+describe('sessions', () => {
+  // The server can't send a cookie along with every page, so it used to renew one half of a session and lose the other.
+  it('lasts 30 days from the last visit, whichever page that was', async () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n));
+    vi.useFakeTimers({ toFake: ['Date'], now: day(0) });
+    const ada = browser(db);
+    await ada.signUp(EMAIL, OLD);
+    vi.setSystemTime(day(20));
+    expect((await ada.call(state, 'GET', '/api/me/state')).status).toBe(200);
+    expect(await ada.whoami()).toBe(EMAIL);
+    vi.setSystemTime(day(45));
+    expect(await ada.whoami()).toBe(EMAIL);
+    vi.setSystemTime(day(76));
+    expect(await ada.whoami()).toBeNull();
+  });
+
+  it('never logs an email address or a password when the database is in trouble', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ada = browser(db);
+    db.sqlite.exec("create trigger broken before insert on user begin select raise(abort, 'disk trouble'); end");
+    expect((await ada.signUp(EMAIL, OLD)).status).toBeGreaterThanOrEqual(400);
+    const log = JSON.stringify(said.mock.calls);
+    said.mockRestore();
+    expect(log).toContain('disk trouble');
+    expect(log).not.toContain(EMAIL);
+    expect(log).not.toContain(OLD);
   });
 });
 

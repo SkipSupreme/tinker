@@ -39,7 +39,6 @@ That's the chain rule. The rest of this lesson is about what to do when the slop
   title="Two stretches"
   prompt="times as far ="
   answer={20}
-  tolerance={0.05}
   hint="Move $x$ by 1 and follow it down. How far does $u$ go? Then how far does that push $y$?"
   why="$u$ moves 4 times as far as $x$, and $y$ moves 5 times as far as that. Written out in one go, $y = 5 \cdot 4x = 20x$."
   mistakes={{
@@ -93,7 +92,6 @@ This is the **chain rule**, and it will haunt you. Get comfortable.
   title="Your turn"
   prompt="slope ="
   answer={24}
-  tolerance={0.2}
   hint="Call the inside $u$. When $x$ is 1, what is $u$, and how steep is $u^2$ there? Then see how fast $u$ itself is moving."
   why="At $x = 1$ the inside is $u = 4$. The slope of $u^2$ there is 8, the slope of $3x + 1$ is 3, and $8 \times 3 = 24$."
   mistakes={{
@@ -150,7 +148,6 @@ Someone differentiates $y = (x^2 + 1)^3$ and gets $3(x^2 + 1)^2$. **What went wr
   title="A quick one"
   prompt="slope ="
   answer={2}
-  tolerance={0.02}
   hint="The outside is $e^u$, which is its own slope. What does the inside contribute?"
   why="The outer slope is $e^{2x}$, which is 1 at $x = 0$. The inside has slope 2, and $1 \times 2 = 2$."
   mistakes={{
@@ -185,7 +182,6 @@ That's four easy questions where there used to be one hard one, and every slope 
   title="Put the links together"
   prompt="slope ="
   answer={0.25}
-  tolerance={0.004}
   hint="Work out what arrives at each machine and how steep the machine is there. Multiply all four slopes, and count the minus signs."
   why="$(-1) \times 1 \times 1 \times (-\frac{1}{4}) = \frac{1}{4}$. This is as steep as the sigmoid ever gets."
   mistakes={{
@@ -221,7 +217,6 @@ That was one step of training. Find the slope, move the weight a little the othe
   title="Now it guesses too high"
   prompt="$\frac{dL}{dw} =$"
   answer={2.4}
-  tolerance={0.04}
   hint="Go forward first and find the guess and the miss. Then come back from the loss, multiplying slopes."
   why="The guess is 1.6, so the miss is 0.6. Coming back, the slopes are 1.2, 1 and 2. The answer is positive, so this time the weight should come down."
   mistakes={{

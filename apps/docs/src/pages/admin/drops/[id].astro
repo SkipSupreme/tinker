@@ -19,7 +19,7 @@ if (!drop) return Astro.redirect('/admin');
   <p><a href="/admin">Admin</a></p>
   <h1>{drop.subject}</h1>
   <p>
-    Sent on {drop.sentAt.toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })}. Delivered to {drop.sentCount} of {drop.targetCount}.
+    Sent on {drop.sentAt.toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })}. Resend accepted {drop.sentCount} of {drop.targetCount}.
   </p>
   <pre>{drop.bodyMd}</pre>
 </Base>

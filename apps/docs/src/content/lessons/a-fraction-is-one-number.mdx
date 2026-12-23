@@ -107,7 +107,7 @@ The tempting shortcut is to add straight across, tops with tops and bottoms with
   mistakes={{
     8: "That counts quarters and sixths together as if they were the same size. Turn each one into twelfths first.",
     38: "That's the top when the bottom is 24. Twelfths are twice as big, so you need half as many.",
-    1.5833: "That's the whole answer, and it's right. This box only wants the top number.",
+    '19/12': "That's the whole answer. This box only wants the top number.",
   }}
 >
 Quarters and sixths can both be cut into twelfths.
@@ -163,7 +163,7 @@ Only the second fraction turns over, the one you're dividing by.
   mistakes={{
     12: "That's the bottom of $\\frac{10}{12}$, so you're nearly there. The top has to be 5, so reduce it.",
     15: "That comes from multiplying by $\\frac{4}{5}$ as it stands. Turn it over first.",
-    0.8333: "That's the whole answer, and it's right. This box only wants the bottom number.",
+    '5/6': "That's the whole answer. This box only wants the bottom number.",
   }}
 >
 $$
@@ -186,6 +186,7 @@ Use whichever one makes the next step easy. Decimals are good for comparing. It'
 <StepCheck
   id="a-fraction-is-one-number#three-eighths-as-percent"
   title="Spell it as a percent"
+  percent
   prompt="percent ="
   answer={37.5}
   hint="Do the division first. Then ask how many hundredths that is."

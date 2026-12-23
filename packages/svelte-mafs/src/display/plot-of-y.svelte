@@ -1,10 +1,9 @@
 <script lang="ts">
   import { getCoordContext } from "../context/coordinate-context.js";
-  import { sample, type Sample } from "../sampling.js";
+  import { sample } from "../sampling.js";
   import {
     buildPath,
     dashArrayFor,
-    defaultTolerance,
     withinReach,
     type StrokeStyle,
   } from "./_plot-utils.js";
@@ -18,7 +17,6 @@
     weight?: number;
     style?: StrokeStyle;
     minSamplingDepth?: number;
-    maxSamplingDepth?: number;
   }
 
   let {
@@ -29,7 +27,6 @@
     weight = 2,
     style = "solid",
     minSamplingDepth = 4,
-    maxSamplingDepth = 14,
   }: Props = $props();
 
   const ctx = getCoordContext();
@@ -39,23 +36,15 @@
     domain ?? ([vb.yMin, vb.yMax] as readonly [number, number]),
   );
 
-  // Sampler returns [input, f(input)] pairs. For OfY, input is y and output is x,
-  // so we swap to [x, y] before emitting SVG path commands.
   const samples = $derived(
-    sample(x, {
+    sample((y) => [x(y), y], {
       domain: effectiveDomain,
-      // Tolerance is in output units; here that's x. Use the x-span.
-      tolerance: defaultTolerance(vb.xMax - vb.xMin),
+      view: vb,
       minDepth: minSamplingDepth,
-      maxDepth: maxSamplingDepth,
     }),
   );
 
-  const swapped = $derived<readonly Sample[]>(
-    samples.map(([inY, outX]) => [outX, inY] as const),
-  );
-
-  const d = $derived(buildPath(swapped.map(withinReach(vb))));
+  const d = $derived(buildPath(samples.map(withinReach(vb))));
   const dash = $derived(dashArrayFor(style));
 </script>
 

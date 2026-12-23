@@ -71,12 +71,11 @@ They do care what you're choosing. A model that guesses whole words has far more
   title="No idea"
   prompt="perplexity ="
   answer={27}
-  tolerance={0.1}
   hint="How many equally likely choices does it have?"
   why="Its loss is $\ln 27$ nats, and $e^{\ln 27}$ is 27. You didn't need to work that out, because that's what the number means."
   mistakes={{
-    3.296: "That's the loss in nats, $\\ln 27$. Perplexity takes it back out of the log.",
-    4.755: "That's the loss in bits, $\\log_2 27$. Perplexity takes it back out of the log.",
+    3.29584: "That's the loss in nats, $\\ln 27$. Perplexity takes it back out of the log.",
+    4.75489: "That's the loss in bits, $\\log_2 27$. Perplexity takes it back out of the log.",
   }}
 >
 A model knows nothing about English and gives all 27 symbols the same chance. What's its perplexity?
@@ -87,11 +86,10 @@ A model knows nothing about English and gives all 27 symbols the same chance. Wh
   title="From bits"
   prompt="perplexity ="
   answer={16}
-  tolerance={0.1}
   hint="Look at the unit. Which number do you raise to the power of 4?"
   why="It's in bits, so it's $2^4 = 16$. In nats the same loss is 2.77, and $e^{2.77}$ is 16 again."
   mistakes={{
-    54.6: "That's $e^4$, which would be right for 4 nats. This loss is in bits.",
+    54.59815: "That's $e^4$, which would be right for 4 nats. This loss is in bits.",
     8: "That's $2 \\times 4$. You want 2 to the power of 4.",
   }}
 >

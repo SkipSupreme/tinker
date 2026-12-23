@@ -1,9 +1,8 @@
 <script lang="ts">
-  /** The otter at the end of a lesson. He hops when it is finished, and wears a cap for a whole module. */
+  /** The otter at the end of a lesson. It hops when the lesson is finished, and wears a cap when the whole module is. */
   import OtterFigure from '../brand/OtterFigure.svelte';
   import { TINKER_EVENT } from '../../lib/events';
 
-  const { cap = false }: { cap?: boolean } = $props();
   let hops = $state(0);
 
   $effect(() => {
@@ -15,7 +14,7 @@
 
 {#key hops}
   <div class="hop" class:hopping={hops > 0}>
-    <OtterFigure height="150px" {cap} />
+    <OtterFigure height="150px" cap />
   </div>
 {/key}
 
@@ -24,6 +23,8 @@
     flex: none;
     transform-origin: 50% 100%;
   }
+  /* lib/lesson/player.ts sets the level. */
+  :global([data-finish]:not([data-level='module'])) .hop :global(.cap) { display: none; }
   .hopping { animation: hop 900ms var(--ease-out); }
   @keyframes hop {
     0%, 45%, 100% { transform: none; }

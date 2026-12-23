@@ -4,13 +4,14 @@
  */
 import rehypeKatex from 'rehype-katex';
 import rehypeStringify from 'rehype-stringify';
+import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkMdx from 'remark-mdx';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 
-import { DEFAULT_TOLERANCE, findMistake, gradeNumber } from '../src/lib/answer.ts';
+import { findMistake, gradeNumber, readNumber } from '../src/lib/answer.ts';
 import { renderInline } from '../src/lib/inline-markup.ts';
 import { keepTogether } from '../src/lib/keep-together.ts';
 
@@ -18,7 +19,7 @@ const ID = /^([a-z][a-z0-9-]*)#([A-Za-z0-9-]+)$/;
 const JSX = new Set(['mdxJsxFlowElement', 'mdxJsxTextElement']);
 const isComponent = (node) => JSX.has(node.type) && /^[A-Z]/.test(node.name ?? '');
 
-const parser = unified().use(remarkParse).use(remarkMdx).use(remarkMath);
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).use(remarkMath);
 
 const asHtmlElement = (state, node) =>
   node.name
@@ -49,6 +50,8 @@ function literal(node) {
     case 'TemplateLiteral':
       if (node.expressions.length === 0) return node.quasis[0].value.cooked;
       break;
+    case 'ArrayExpression':
+      return node.elements.map(literal);
     case 'ObjectExpression':
       return Object.fromEntries(node.properties.map((p) => [p.key.name ?? String(p.key.value), literal(p.value)]));
   }
@@ -92,12 +95,27 @@ function render(node) {
   return renderer.stringify(renderer.runSync(root)).trim();
 }
 
+// Frontmatter is blanked rather than cut, so line numbers stay true.
+const parse = (content) => parser.parse(content.replace(/^---\n[\s\S]*?\n---\n/, (block) => block.replace(/[^\n]/g, '')));
+
+/** The widgets a lesson puts on the page, in order, with what it passes to each. */
+export const widgetsIn = (content) =>
+  [...walk(parse(content))]
+    .filter((node) => isComponent(node) && node.attributes.some((a) => a.name.startsWith('client:')))
+    .map((node) => ({ name: node.name, props: Object.fromEntries(Object.entries(readProps(node)).filter(([key]) => !key.startsWith('client:'))) }));
+
 const inline = (text) => (text === undefined ? null : renderInline(text));
+
+const targetOf = ({ answer, tolerance = 0, percent = false }) => ({ answer, tolerance, percent });
 
 /** What is wrong with a question, or nothing. Yields one message per problem. */
 function* problems(tag, props, choices) {
   for (const name of ['hint', 'why', 'title', 'prompt']) {
     if (props[name] !== undefined && (typeof props[name] !== 'string' || !props[name].trim())) yield `${name} is empty`;
+  }
+  for (const [name, value] of [props, ...choices.map((c) => c.props)].flatMap(Object.entries)) {
+    // single="false" is a string, and the page would take it for yes.
+    if (['single', 'correct', 'percent'].includes(name) && typeof value !== 'boolean') yield `${name} is either there or not, so write it without a value`;
   }
   if (tag === 'StepChoice') {
     const right = choices.filter((c) => c.props.correct).length;
@@ -107,18 +125,21 @@ function* problems(tag, props, choices) {
     for (const c of choices) if (c.props.correct && c.props.why) yield "a correct <Choice> has a why. Put it on the <StepChoice>, where it is shown after answering";
     return;
   }
-  const { answer, tolerance = DEFAULT_TOLERANCE, mistakes = {} } = props;
+  const { answer, mistakes = {} } = props;
+  const target = targetOf(props);
   if (!Number.isFinite(answer)) {
     yield 'needs a numeric answer';
     return;
   }
-  if (!Number.isFinite(tolerance) || tolerance < 0) yield 'tolerance has to be zero or more';
-  const known = Object.keys(mistakes).map(Number);
+  if (!Number.isFinite(target.tolerance) || target.tolerance < 0) yield 'tolerance has to be zero or more';
+  if (props.tolerance === undefined && /\.\d{3}/.test(String(answer))) yield 'needs a tolerance, because someone will type more or fewer decimals, or a fraction';
+  const known = Object.keys(mistakes).map((key) => readNumber(key)?.value);
   for (const key of Object.keys(mistakes)) {
-    const found = findMistake(key, answer, tolerance, known);
-    if (!Number.isFinite(Number(key))) yield `mistake "${key}" is not a number`;
-    else if (gradeNumber(key, answer, tolerance) === 'right') yield `mistake "${key}" would be graded as right`;
-    else if (found !== Number(key)) yield `mistake "${key}" gets the reply for ${found ?? 'no mistake at all'}`;
+    const value = readNumber(key)?.value;
+    if (value === undefined) yield `mistake "${key}" is not a number`;
+    else if (gradeNumber(key, target) === 'right') yield `mistake "${key}" would be graded as right`;
+    else if (known.includes(undefined)) continue;
+    else if (findMistake(key, target, known) !== value) yield `mistake "${key}" gets the reply for ${findMistake(key, target, known) ?? 'no mistake at all'}`;
   }
 }
 
@@ -134,22 +155,28 @@ export function readQuestions(files) {
 
   for (const { filename, content } of files) {
     const slug = filename.replace(/\.mdx$/, '');
-    // Frontmatter is blanked rather than cut, so line numbers stay true.
-    const source = content.replace(/^---\n[\s\S]*?\n---\n/, (block) => block.replace(/[^\n]/g, ''));
     let tree;
     try {
-      tree = parser.parse(source);
+      tree = parse(content);
     } catch (e) {
       errors.push(`${filename}:${e.line ?? 1} - ${e.reason ?? e.message}`);
       continue;
     }
 
+    const titles = new Set();
     for (const node of walk(tree)) {
-      if (!isComponent(node) || !['StepCheck', 'StepChoice'].includes(node.name)) continue;
+      if (!isComponent(node) || !['Step', 'StepCheck', 'StepChoice'].includes(node.name)) continue;
       const where = `${filename}:${node.position.start.line}`;
       const fail = (message) => errors.push(`${where} - ${message}`);
       try {
         const props = readProps(node);
+        // What a learner has done is kept under the title of the step.
+        if (titles.has(props.title)) fail(`there is already a step called "${props.title}"`);
+        else if (props.title) titles.add(props.title);
+        if (node.name === 'Step') {
+          if (!props.title) fail('<Step> has no title');
+          continue;
+        }
         const { id } = props;
         if (typeof id !== 'string') {
           fail(`<${node.name}> has no id`);
@@ -181,10 +208,9 @@ export function readQuestions(files) {
             ? {
                 ...shared,
                 answerType: 'check',
-                answer: props.answer,
-                tolerance: props.tolerance ?? DEFAULT_TOLERANCE,
+                ...targetOf(props),
                 answerLabel: inline(props.prompt ?? 'Answer'),
-                mistakes: Object.entries(props.mistakes ?? {}).map(([value, says]) => ({ value: Number(value), says: inline(says) })),
+                mistakes: Object.entries(props.mistakes ?? {}).map(([value, says]) => ({ value: readNumber(value)?.value, says: inline(says) })),
               }
             : {
                 ...shared,

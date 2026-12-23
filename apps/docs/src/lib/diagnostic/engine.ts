@@ -1,9 +1,9 @@
 /**
- * Finds where a learner should start, with a binary search over the six levels
+ * Finds where a learner should start, with a binary search over the seven levels
  * in items.ts.
  *
  * Knowing a level counts as knowing the ones below it, and missing one counts
- * against the ones above, so most people are asked about three levels. When it
+ * against the ones above, so everybody is asked about three levels. When it
  * is not sure, it starts them lower: skimming something you know costs a few
  * minutes, and starting too high costs the course.
  *
@@ -13,7 +13,7 @@ import { ITEMS, LEVELS, CLEARED_ALL, type DiagnosticItem, type Level } from './i
 
 const ALL_LEVELS = Object.keys(LEVELS).map(Number) as Level[];
 const TOP = Math.max(...ALL_LEVELS);
-export const START_LEVEL: Level = 3;
+const START_LEVEL: Level = 4;
 
 export interface DiagnosticSession {
   /** Highest level they know. 0 when we have not found one. */
@@ -34,9 +34,11 @@ export function createSession(items: DiagnosticItem[] = ITEMS): DiagnosticSessio
 /** The next question, or null when there is nothing left to ask. */
 export function nextItem(s: DiagnosticSession): DiagnosticItem | null {
   if (s.done) return null;
-  const rank = { core: 0, easy: 1, hard: 2 } as const;
   const left = s.pool.filter((it) => it.level === s.target && !s.answered.some((a) => a.itemId === it.id));
-  return left.sort((a, b) => rank[a.difficulty] - rank[b.difficulty])[0] ?? null;
+  // One right and one wrong so far. A hard question tells knowing from guessing.
+  const tied = s.answered.filter((a) => a.level === s.target).length >= 2;
+  const order = tied ? ['hard', 'core', 'easy'] : ['core', 'easy', 'hard'];
+  return left.sort((a, b) => order.indexOf(a.difficulty) - order.indexOf(b.difficulty))[0] ?? null;
 }
 
 /** Two right is a yes and two wrong is a no. One of each needs a third question. */

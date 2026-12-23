@@ -1,23 +1,14 @@
 /**
- * Client-side auth state, fetched once per page load and cached.
+ * Who is signed in. Lessons are built ahead of time, so the page has to ask. The
+ * server checks again on every request, so nothing here protects anything.
  *
- * Lesson and listing pages are prerendered/static, so the server can't tell
- * the client whether it's signed in. Components used to each fire their own
- * authenticated fetch and let it 401 for anonymous visitors — which works, but
- * logs a red "Failed to load resource: 401" in the console on every page for
- * logged-out users.
- *
- * Better Auth's get-session endpoint returns 200 with `{ user: null }` for
- * anonymous visitors (NOT 401), so it's a noise-free way to learn auth state.
- * We call it at most once per page (the promise is memoized) and let every
- * authenticated-only, fire-on-load fetch await it first. If signed out, those
- * fetches are skipped entirely — no request, no 401, no console error.
- *
- * This is a hint for suppressing pointless requests, not a security boundary:
- * every endpoint still enforces its own session check server-side.
+ * Not getting an answer is not the same as being signed out. It asks again until
+ * somebody can say, and until then the page shows what this browser remembers.
  */
-import { store } from './storage';
+import { anotherChance } from './another-chance';
+import { readStored, store } from './storage';
 import { LS_KEY } from './storage-keys';
+import { adopt, forget, forgetSent } from './work';
 
 export interface SessionUser {
   id: string;
@@ -27,38 +18,76 @@ export interface SessionUser {
   role?: string;
 }
 
-let cached: Promise<SessionUser | null> | null = null;
+/** Undefined until the server has said. */
+let known: SessionUser | null | undefined;
+const listeners = new Set<(user: SessionUser | null) => void>();
+/** Counts the questions, so that a slow answer to an old one can't undo a newer one. */
+let asked = 0;
+let settled = 0;
 
-/**
- * Remembers in this browser that someone is signed in. Base.astro reads it
- * before the first paint, so "Sign in" does not flash up on every page.
- */
-function remember(signedIn: boolean): void {
-  store(LS_KEY.signedIn, signedIn ? '1' : null);
-  document.documentElement.classList.toggle('signed-in', signedIn);
+function settle(user: SessionUser | null): void {
+  const before = readStored(LS_KEY.signedIn);
+  if (before !== null && before !== user?.id) forgetSent(before);
+  store(LS_KEY.signedIn, user?.id ?? null);
+  if (user) adopt(user.id);
+  // Base.astro sets this before the first paint, so "Sign in" doesn't flash up on every page.
+  document.documentElement.classList.toggle('signed-in', user !== null);
+  const isNews = known === undefined || known?.id !== user?.id;
+  known = user;
+  if (isNews) for (const fn of [...listeners]) fn(user);
 }
-export const forgetSignedIn = (): void => remember(false);
 
-/** The signed-in user, or null. Memoized for the lifetime of the page. */
-export function getSessionUser(): Promise<SessionUser | null> {
-  if (cached) return cached;
-  cached = (async () => {
-    try {
-      const res = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(String(res.status));
-      const data = (await res.json()) as { user?: SessionUser } | null;
-      remember(!!data?.user);
-      return data?.user ?? null;
-    } catch {
-      // Nobody can say, so show "Sign in" for now and remember nothing.
-      document.documentElement.classList.remove('signed-in');
-      return null;
+/** Asks once. Undefined means that nobody could say. */
+export async function checkSession(): Promise<SessionUser | null | undefined> {
+  const mine = (asked += 1);
+  try {
+    const res = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
+    if (!res.ok) return undefined;
+    // Better Auth says `null` when nobody is signed in.
+    const user = ((await res.json()) as { user?: SessionUser } | null)?.user ?? null;
+    if (mine < settled) return known;
+    settled = mine;
+    settle(user);
+    return user;
+  } catch {
+    return undefined;
+  }
+}
+
+let first: Promise<SessionUser | null> | null = null;
+/** Whoever is signed in, or null. Waits until the server has said, however long the connection is gone. */
+export async function getSessionUser(): Promise<SessionUser | null> {
+  if (known !== undefined) return known;
+  return (first ??= (async () => {
+    for (let wait = 4_000; ; wait = Math.min(wait * 2, 240_000)) {
+      await checkSession();
+      if (known !== undefined) return known;
+      await anotherChance(wait);
     }
-  })();
-  return cached;
+  })());
+}
+export const isAuthed = async (): Promise<boolean> => (await getSessionUser()) !== null;
+
+/** Calls `fn` with whoever is signed in once the server has said, and again when it is somebody else. */
+export function onSession(fn: (user: SessionUser | null) => void): () => void {
+  listeners.add(fn);
+  if (known !== undefined) fn(known);
+  else void getSessionUser();
+  return () => void listeners.delete(fn);
 }
 
-/** True if a session is active. Awaits the memoized get-session check. */
-export async function isAuthed(): Promise<boolean> {
-  return (await getSessionUser()) !== null;
+/** For right after signing out, or after deleting the account. */
+export function signedOut({ deleted = false } = {}): void {
+  const before = readStored(LS_KEY.signedIn);
+  if (deleted && before !== null) forget(before);
+  settled = asked += 1;
+  settle(null);
+}
+
+// Somebody signed in or out in another tab, or came back to a page from before they did.
+if (typeof document !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === LS_KEY.signedIn || e.key === null) void checkSession();
+  });
+  window.addEventListener('pageshow', (e) => e.persisted && void checkSession());
 }

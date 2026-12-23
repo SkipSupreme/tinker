@@ -62,13 +62,20 @@ export const lessonView = sqliteTable('lesson_view', {
   lessonSlug: text('lesson_slug').notNull(),
   firstSeenAt: integer('first_seen_at', { mode: 'timestamp_ms' }).notNull(),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
+  // Counted visits until December 2026. Nothing reads or changes it now.
   viewCount: integer('view_count').notNull().default(1),
+  /** The first time they finished it. */
   completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
+  /** How often they have started it over. */
+  restarts: integer('restarts').notNull().default(0),
+  /** The names of the steps they have done since the last time. */
+  steps: text('steps', { mode: 'json' }).$type<string[]>().notNull().default([]),
 }, (t) => [
   primaryKey({ columns: [t.userId, t.lessonSlug] }),
   index('lesson_view_by_course_recency').on(t.userId, t.courseSlug, t.lastSeenAt),
 ]);
 
+// Nothing writes here any more. stepCheck holds the answers.
 export const exerciseAnswer = sqliteTable('exercise_answer', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
@@ -80,9 +87,6 @@ export const exerciseAnswer = sqliteTable('exercise_answer', {
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 }, (t) => [
   index('exercise_answer_by_user_lesson').on(t.userId, t.lessonSlug),
-  // attemptNo is computed as MAX(attempt_no)+1 then inserted; under concurrent
-  // submissions two inserts can pick the same number. This makes the collision
-  // a loud UNIQUE failure the service retries, instead of a silent duplicate.
   uniqueIndex('exercise_answer_user_lesson_ex_attempt').on(
     t.userId, t.lessonSlug, t.exerciseId, t.attemptNo,
   ),
@@ -131,7 +135,9 @@ export const rateLimit = sqliteTable('rate_limit', {
   lastRequest: integer('last_request').notNull(),
 });
 
+/** Every answer somebody gave to a question. */
 export const stepCheck = sqliteTable('step_check', {
+  /** The user's id, a colon, and the id their browser gave the answer. */
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   lessonSlug: text('lesson_slug').notNull(),
@@ -144,15 +150,15 @@ export const stepCheck = sqliteTable('step_check', {
 }, (t) => [
   index('step_check_by_user_step').on(t.userId, t.stepId),
   index('step_check_by_user_lesson').on(t.userId, t.lessonSlug),
-  // See exercise_answer: makes a concurrent attempt_no collision a retryable
-  // UNIQUE failure rather than a silent duplicate audit row.
+  // This is also what keeps fsrs_card right. steps.ts writes both in one
+  // transaction, so when two answers race, the second one fails as a whole.
   uniqueIndex('step_check_user_step_attempt').on(t.userId, t.stepId, t.attemptNo),
 ]);
 
-// FSRS-5 scheduler state. One row per (user, step). The `state` integer
-// follows ts-fsrs's enum: 0=new, 1=learning, 2=review, 3=relearning.
-// lesson_slug/module_slug are denormalized from step_id for query speed;
-// step_id_alias handles renames.
+// When each question comes back, as ts-fsrs works it out. One row per (user,
+// step). The `state` integer follows its enum: 0=new, 1=learning, 2=review,
+// 3=relearning. lesson_slug/module_slug are denormalized from step_id for query
+// speed; step_id_alias handles renames.
 export const fsrsCard = sqliteTable('fsrs_card', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   stepId: text('step_id').notNull(),

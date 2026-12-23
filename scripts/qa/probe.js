@@ -116,17 +116,28 @@ window.__qa = (() => {
     const out = [];
     for (const { owner, label, r } of boxes) {
       let scrollable = false;
-      for (let el = owner.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      for (let el = owner; el && el !== document.documentElement; el = el.parentElement) {
         const s = getComputedStyle(el);
         if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
         if (/auto|scroll/.test(s.overflowX + s.overflowY)) { scrollable = true; break; }
         const c = el.getBoundingClientRect();
-        const past = Math.max(c.left - r.left, r.right - c.right, c.top - r.top - r.height * 0.2, r.bottom - c.bottom - r.height * 0.2);
+        // In a box filled from the bottom, like a log, the oldest lines leave at the top.
+        const isLog = s.display === 'flex' && s.flexDirection === 'column' && s.justifyContent.endsWith('end');
+        const past = Math.max(c.left - r.left, r.right - c.right, isLog ? 0 : c.top - r.top - r.height * 0.2, r.bottom - c.bottom - r.height * 0.2);
         if (past > 2) { out.push({ type: 'text-clipped', detail: `"${label}" is cut off by ${Math.round(past)}px inside <${el.tagName.toLowerCase()} ${el.getAttribute('class') ?? ''}>` }); break; }
       }
       if (!scrollable && (r.right > innerWidth + 1 || r.left < -1)) out.push({ type: 'off-screen', detail: `"${label}" runs off the side of the screen` });
     }
     return out;
+  }
+
+  /** Text that sticks out of the panel it is in. */
+  function escaped(boxes) {
+    return boxes.flatMap(({ owner, label, view }) => {
+      const panel = view && owner.closest('.widget, .option, [data-check], [data-choice]')?.getBoundingClientRect();
+      const past = panel ? Math.max(view.right - panel.right, panel.left - view.left) : 0;
+      return past > 1 ? [{ type: 'sticks-out', detail: `"${label}" sticks out of its panel by ${Math.round(past)}px` }] : [];
+    });
   }
 
   // A line has a computed fill of black that is never painted, and hit testing
@@ -148,6 +159,15 @@ window.__qa = (() => {
   function backdrop(owner, r) {
     const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
     const layers = [];
+    // A label that lets clicks through is missing from the list below, and its own background with it.
+    for (let el = owner.parentElement; el && !(owner instanceof SVGElement); el = el.parentElement) {
+      const s = getComputedStyle(el);
+      if (s.pointerEvents !== 'none') break;
+      const c = rgba(s.backgroundColor);
+      const alpha = (c[3] / 255) * opacityOf(el);
+      if (alpha > 0.99) return layers.reduceRight((under, [top, a]) => over(top, a, under), c);
+      if (alpha > 0) layers.push([c, alpha]);
+    }
     let base = rgba(getComputedStyle(document.body).backgroundColor);
     for (const el of document.elementsFromPoint(x, y)) {
       // A button's own fill is its text's backdrop. An svg label has no fill behind it.
@@ -203,8 +223,8 @@ window.__qa = (() => {
   function brokenValues(root) {
     const out = [];
     const text = root.innerText ?? root.textContent;
-    // A lesson can say "undefined" and mean it. A widget or an answer can't.
-    const prose = [...document.querySelectorAll('[data-step] :is(p, li)')].filter((p) => !p.closest('astro-island, form')).map((p) => p.innerText);
+    // A lesson can say "undefined" and mean it, and so can one of the answers to pick from. A widget can't.
+    const prose = [...document.querySelectorAll('[data-step] :is(p, li), .option')].filter((p) => p.matches('.option') || !p.closest('astro-island, form')).map((p) => p.innerText);
     const m = text.split('\n').find((line) => BROKEN_TEXT.test(line) && !prose.some((p) => p.includes(line.trim())));
     if (m) out.push({ type: 'broken-value', detail: `shows "${m.trim().slice(0, 80)}"` });
     for (const el of root.querySelectorAll('svg *')) {
@@ -217,8 +237,9 @@ window.__qa = (() => {
     return out;
   }
 
-  // Text sizes a learner can read. Axis numbers get a little less on a phone.
-  const MIN_PX = { svg: 9.5, html: 11.5 };
+  // The least DESIGN.md allows. The rest is room for rounding.
+  const MIN_PX = { svg: 11.4, html: 11.9 };
+  const MIN_TAP = 43.5;
   const tooSmall = ({ owner, label, fontPx }) => {
     const drawn = owner instanceof SVGElement || owner.classList.contains('katex') || !!owner.closest('.katex');
     return fontPx < (drawn ? MIN_PX.svg : MIN_PX.html) ? [{ type: 'tiny-text', detail: `"${label}" renders at ${fontPx.toFixed(1)}px` }] : [];
@@ -243,6 +264,31 @@ window.__qa = (() => {
       });
   }
 
+  /** How far up and down a finger can miss the middle and still hit it. A ::before can make that more than its box. */
+  function tapHeight(el) {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const b = el.getBoundingClientRect();
+    const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
+    const hits = (at) => el.contains(document.elementFromPoint(x, at));
+    const STEP = 0.25; // whole pixels would lose one of them at the bottom edge
+    let [up, down] = [0, 0];
+    while (up < 30 && hits(y - up - STEP)) up += STEP;
+    while (down < 30 && hits(y + down + STEP)) down += STEP;
+    return up + down;
+  }
+
+  // Astro drops a line break next to a tag, and then two sentences run together.
+  // Svelte doesn't, and widgets show text that models wrote, which can be anything.
+  function runTogether(root) {
+    return [...root.querySelectorAll('p, li, label, figcaption, h1, h2, h3')].flatMap((el) => {
+      if (!shown(el) || el.closest('astro-island, [data-qa-root]') || [...el.children].some((child) => getComputedStyle(child).display !== 'inline')) return [];
+      const copy = el.cloneNode(true);
+      for (const other of copy.querySelectorAll('code, .katex, br, svg')) other.replaceWith(' ');
+      const hit = /.{0,20}\p{Ll}{2}(?:[.!?]\p{Lu}|[,;:]\p{L}).{0,20}/u.exec(copy.textContent);
+      return hit ? [{ type: 'run-together', detail: `"${hit[0].trim()}"` }] : [];
+    });
+  }
+
   // Phone only: things a thumb has to do.
   function touch(root) {
     const out = [];
@@ -251,10 +297,12 @@ window.__qa = (() => {
       const r = el.getBoundingClientRect();
       if (r.width > 220 && r.height > 140) out.push({ type: 'scroll-trap', detail: `<${el.tagName.toLowerCase()} ${el.getAttribute('class') ?? ''}> blocks scrolling over ${Math.round(r.width)}x${Math.round(r.height)}px` });
     }
-    for (const el of root.querySelectorAll('button, select, [role=button], input[type=checkbox], input[type=radio]')) {
+    for (const el of root.querySelectorAll('button, select, summary, [role=button], [role=slider]:not(input), input[type=checkbox], input[type=radio]')) {
       if (!shown(el) || el.disabled) continue;
-      const box = (el.closest('label') ?? el).getBoundingClientRect();
-      if (Math.min(box.width, box.height) < 30) out.push({ type: 'small-target', detail: `"${nameOf(el).trim().slice(0, 30)}" is ${Math.round(box.width)}x${Math.round(box.height)}px to tap` });
+      const target = el.closest('label') ?? el;
+      const box = target.getBoundingClientRect();
+      const tall = box.height >= MIN_TAP ? box.height : tapHeight(target);
+      if (tall < MIN_TAP || box.width < 30) out.push({ type: 'small-target', detail: `"${nameOf(el).trim().slice(0, 30)}" is ${Math.round(box.width)}x${Math.round(tall)}px to tap` });
     }
     // A long formula scrolls sideways, but nothing on a phone says so, and the
     // part you can't see is usually the answer.
@@ -274,18 +322,23 @@ window.__qa = (() => {
       const wide = document.documentElement.scrollWidth - innerWidth;
       return unique([
         ...(wide > 1 ? [{ type: 'page-overflow', detail: `page is ${wide}px wider than the screen` }] : []),
-        ...collisions(boxes), ...clipped(boxes), ...boxes.flatMap(tooSmall), ...rawMath(boxes), ...brokenValues(root), ...blankInSafari(root), ...leaked(root),
+        ...collisions(boxes), ...clipped(boxes), ...escaped(boxes), ...boxes.flatMap(tooSmall), ...rawMath(boxes), ...brokenValues(root), ...blankInSafari(root), ...leaked(root), ...runTogether(root),
       ]);
     },
     names: (root) => unique(unlabeled(root)),
     touch: (root) => unique(touch(root)),
     contrast: (root) => unique(lowContrast(textBoxes(root))),
-    /** Changes when anything in `root` does. With a slider, leaves out the slider and the number in its own label. */
-    fingerprint: (root, slider) => {
-      let s = root.innerHTML;
-      for (const own of slider ? [slider, ...slider.labels] : []) s = s.replace(own.outerHTML, '');
+    /** How many things there are to look at or to work. */
+    drawn: (root) => [...root.querySelectorAll('svg, canvas, button, input, select, table, pre, .katex')].filter((el) => shown(el) && Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height) > 8).length,
+    /** Changes when anything in `root` does. With a slider or a select, leaves that out, and the number in its own label. */
+    fingerprint: (root, control) => {
+      const all = [...root.querySelectorAll('*')];
+      const copy = root.cloneNode(true);
+      const twins = [...copy.querySelectorAll('*')];
+      for (const own of control ? [control, ...control.labels] : []) twins[all.indexOf(own)]?.remove();
+      let s = copy.innerHTML;
       for (const c of root.querySelectorAll('canvas')) s += c.toDataURL();
-      for (const i of root.querySelectorAll('input,select,textarea')) if (i !== slider) s += `|${i.value}${i.checked ?? ''}`;
+      for (const i of root.querySelectorAll('input,select,textarea')) if (i !== control) s += `|${i.value}${i.checked ?? ''}`;
       let h = 5381;
       for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
       return h;

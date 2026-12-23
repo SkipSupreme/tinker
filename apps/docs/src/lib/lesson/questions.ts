@@ -1,9 +1,9 @@
 /** The two kinds of question. Lessons and the review page both use these. */
-import { findMistake, gradeNumber, type Grade } from '../answer';
+import { findMistake, gradeNumber, type Grade, type Target } from '../answer';
 import { isAuthed } from '../auth-state';
 import { celebrateCorrect, prefersStillness, shake } from '../celebrate';
 import { play } from '../sound';
-import type { Rating } from './answers';
+import type { Rating } from '../work';
 
 const TRIES_BEFORE_HINT = 2;
 
@@ -39,6 +39,8 @@ export interface QuestionOptions {
   onActivity?: () => void;
   /** Wrong tries before "Show me the answer" appears. */
   triesBeforeAnswer?: number;
+  /** What a right answer counts as when the first one was wrong. */
+  afterAMiss?: Rating;
 }
 
 interface Verdict {
@@ -61,8 +63,8 @@ interface Kind {
 }
 
 /** Everything the two kinds share: feedback, the hint, giving up, moving on. */
-function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, triesBeforeAnswer = 3 }: QuestionOptions) {
-  const find = <T extends HTMLElement>(name: string) => step.querySelector<T>(`[data-${name}]`);
+function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, triesBeforeAnswer = 3, afterAMiss = 'hard' }: QuestionOptions) {
+  const find = <T extends HTMLElement>(name: string) => area.querySelector<T>(`[data-${name}]`);
   const check = find<HTMLButtonElement>('check-button')!;
   const feedback = find('feedback')!;
   const giveUp = find('give-up')!;
@@ -85,6 +87,13 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     if (hintButton) hintButton.hidden = true;
     onActivity();
   };
+  /** They asked for it, so the page goes there, and reading it out twice would be once too many. */
+  const goToHint = () => {
+    find('hint-place')?.setAttribute('aria-live', 'off');
+    showHint();
+    hint?.focus({ preventScroll: true });
+    hint?.scrollIntoView({ block: 'nearest', behavior: prefersStillness() ? 'auto' : 'smooth' });
+  };
   const show = (state: 'asking' | 'settled') => {
     settled = state === 'settled';
     kind.lock(settled);
@@ -100,7 +109,9 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     ratings.hidden = true;
     // Only an account has reviews to schedule.
     if (result.rating !== 'again') void isAuthed().then((yes) => (ratings.hidden = !yes));
+    // A long explanation can push it off the screen.
     onward.focus({ preventScroll: true });
+    onward.scrollIntoView({ block: 'nearest', behavior: prefersStillness() ? 'auto' : 'smooth' });
     onActivity();
   };
 
@@ -109,7 +120,7 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     const rating = (e.target as HTMLElement).closest<HTMLElement>('[data-rating]')?.dataset.rating;
     if (rating) onDone({ ...result, rating: rating as Rating });
   });
-  hintButton?.addEventListener('click', showHint);
+  hintButton?.addEventListener('click', goToHint);
   giveUp.addEventListener('click', () => {
     result = { answer: '', rating: 'again' };
     say('', kind.reveal());
@@ -120,7 +131,7 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     if (settled) return;
     const { right, says, counts = true } = kind.check();
     if (right) {
-      result = { answer: kind.read(), rating: tries > 0 ? 'hard' : 'good' };
+      result = { answer: kind.read(), rating: tries > 0 ? afterAMiss : 'good' };
       say('good', says);
       celebrateCorrect(check);
       finish();
@@ -150,39 +161,38 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
         show('asking');
       },
       settle() {
+        if (settled) return;
         say('', '');
         kind.reveal();
         show('settled');
       },
       hint() {
         if (!hint || !hint.hidden || settled) return null;
-        return () => {
-          showHint();
-          hint.scrollIntoView({ block: 'center', behavior: prefersStillness() ? 'auto' : 'smooth' });
-        };
+        return goToHint;
       },
     } satisfies Question,
   };
 }
 
 export function numberQuestion(step: HTMLElement, options: QuestionOptions): Question {
-  const form = step.querySelector('form')!;
+  // The question can have a widget in it, with a form of its own.
+  const form = step.querySelector<HTMLFormElement>('form.ask')!;
   const input = form.querySelector<HTMLInputElement>('[data-input]')!;
   const sign = form.querySelector<HTMLButtonElement>('[data-sign]')!;
-  const answer = Number(step.dataset.answer);
-  const tolerance = Number(step.dataset.tolerance);
+  const target: Target = { answer: Number(step.dataset.answer), tolerance: Number(step.dataset.tolerance), percent: step.hasAttribute('data-percent') };
+  const { answer } = target;
   const mistakes = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
   /** 124000000 is hard to read. The box takes the commas back. */
   const written = Math.abs(answer) >= 10_000 ? answer.toLocaleString('en-US') : String(answer);
 
   const { submit, changed, isSettled, question } = ask(
-    step,
+    form,
     {
       check() {
-        const grade = gradeNumber(input.value, answer, tolerance);
+        const grade = gradeNumber(input.value, target);
         if (grade === 'right') return { right: true, says: 'Right.' };
         if (grade === 'unreadable') return { right: false, says: DIAGNOSIS.unreadable, counts: false };
-        const known = findMistake(input.value, answer, tolerance, [...mistakes.keys()]);
+        const known = findMistake(input.value, target, [...mistakes.keys()]);
         return { right: false, says: mistakes.get(known ?? NaN) ?? DIAGNOSIS[grade], counts: grade !== 'rounded' };
       },
       read: () => input.value,
@@ -227,7 +237,7 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
   const check = step.querySelector<HTMLButtonElement>('[data-check-button]')!;
 
   const { submit, changed, question } = ask(
-    step,
+    step.querySelector<HTMLElement>('.ask')!,
     {
       check() {
         const picked = choices.filter(isPicked);
@@ -252,7 +262,13 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
       reveal() {
         choices.forEach((c) => pick(c, isRight(c)));
         mark((c) => (isRight(c) ? 'right' : ''));
-        return choices.filter(isRight).length > 1 ? 'These are the ones.' : "It's this one.";
+        const right = choices.filter(isRight).map((c) => {
+          const text = c.querySelector('.option-text')!.cloneNode(true) as HTMLElement;
+          text.querySelector('[data-verdict]')!.remove();
+          return text.innerHTML;
+        });
+        // The marks show which ones, and people who can't see those need to be told.
+        return `${right.length > 1 ? 'These are the ones.' : "It's this one."}<span class="sr-only"> ${right.join(', ')}</span>`;
       },
       shakes: check,
     },

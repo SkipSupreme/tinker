@@ -1,6 +1,8 @@
 /** Runs a learner's Python in their own browser. */
 
 const SECONDS = 10;
+/** The download is 13 MB. What did arrive stays in the browser's cache for the next try. */
+const SECONDS_TO_LOAD = 120;
 
 export interface Job {
   source: string;
@@ -20,17 +22,23 @@ let python: Promise<Worker> | null = null;
 
 /** Rejects when it can't be downloaded. The next call tries again. */
 export function loadPython(): Promise<Worker> {
-  python ??= new Promise<Worker>((resolve, reject) => {
+  if (python) return python;
+  const loading = new Promise<Worker>((resolve, reject) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     const fail = () => {
-      python = null;
       worker.terminate();
       reject(new Error("Python didn't download."));
     };
-    worker.onmessage = ({ data }: MessageEvent<'ready' | 'failed'>) => (data === 'ready' ? resolve(worker) : fail());
+    const tooLong = setTimeout(fail, SECONDS_TO_LOAD * 1000);
+    worker.onmessage = ({ data }: MessageEvent<'ready' | 'failed'>) => {
+      clearTimeout(tooLong);
+      if (data === 'ready') resolve(worker);
+      else fail();
+    };
     worker.onerror = fail;
   });
-  return python;
+  loading.catch(() => (python = null));
+  return (python = loading);
 }
 
 async function attempt(job: Job): Promise<Ran> {
@@ -55,7 +63,10 @@ async function attempt(job: Job): Promise<Ran> {
 
 let last: Promise<unknown> = Promise.resolve();
 
-/** One program at a time. Each gets a clean start, so nothing is left over from the one before. */
+/**
+ * One program at a time. None of them sees a name that an earlier one made. What
+ * one changes inside a library, like the precision of `decimal`, does stay.
+ */
 export function runPython(source: string, ask: string[] = []): Promise<Ran> {
   const ran = last.then(() => attempt({ source, ask }));
   last = ran.catch(() => {});

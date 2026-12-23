@@ -59,19 +59,24 @@
   }
 
   async function use(choice: 'mine' | 'ours'): Promise<void> {
-    turn++;
+    const mine = ++turn;
     model?.close();
     model = null;
+    which = choice;
     phase = 'opening';
     try {
-      if (choice === 'ours' && !files.ours) files = { ...files, ours: await referenceModel() };
-      which = choice;
-      model = await openModel(files[choice]!.weights);
+      const file = files[choice] ?? (await referenceModel());
+      files = { ...files, [choice]: file };
+      if (mine !== turn) return;
+      const opened = await openModel(file.weights);
+      // They picked the other one meanwhile, or left.
+      if (mine !== turn) return opened.close();
+      model = opened;
       phase = 'ready';
       void rewrite();
     } catch (e) {
       console.error(e);
-      phase = 'failed';
+      if (mine === turn) phase = 'failed';
     }
   }
 
@@ -214,7 +219,7 @@
   }
   .page b { font-weight: 700; }
   .page i { font-family: var(--font-body); font-style: normal; font-size: 1rem; color: var(--site-fg-muted); }
-  .break { color: color-mix(in srgb, var(--site-fg) 30%, transparent); }
+  .break { color: var(--site-fg-muted); }
   .here { border-radius: 3px; background: var(--ink-orange-text); color: var(--on-ink); box-shadow: 0 0 0 1px var(--ink-orange-text); }
   .choice { display: grid; gap: 0.25rem; }
   .bars { display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); height: 11rem; }

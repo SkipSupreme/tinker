@@ -218,6 +218,10 @@ jobs:
       - name: Run e2e and visual tests
         run: pnpm test:e2e
 
+      - name: Check that the sweeps below catch planted faults
+        if: always()
+        run: node --test scripts/qa/qa.test.mjs
+
       # Every widget in every lesson, every question, and an account from
       # sign-up to deletion, on the build that would be deployed.
       - name: Build the site

@@ -1,69 +1,73 @@
-import { sql } from 'drizzle-orm';
-import { lessonView } from './schema';
+import { eq, sql } from 'drizzle-orm';
+import type { LessonRecord } from '../lib/lesson-record';
 import type { DB } from './db';
+import type { LessonPlace } from './lesson-slugs';
+import { lessonView } from './schema';
 
-export interface ViewInput {
-  courseSlug: string;
-  moduleSlug: string;
+export interface LessonProgress extends LessonPlace {
   lessonSlug: string;
+  record: LessonRecord;
 }
 
-/** Counts a visit. */
-export async function recordView(db: DB, userId: string, { courseSlug, moduleSlug, lessonSlug }: ViewInput): Promise<void> {
-  const now = new Date();
-  await db
-    .insert(lessonView)
-    .values({ userId, courseSlug, moduleSlug, lessonSlug, firstSeenAt: now, lastSeenAt: now, viewCount: 1 })
-    .onConflictDoUpdate({
-      target: [lessonView.userId, lessonView.lessonSlug],
-      // Rows written before December 2026 can have a blank course.
-      set: { courseSlug, moduleSlug, lastSeenAt: now, viewCount: sql`${lessonView.viewCount} + 1` },
-    });
-}
-
-/** Marks a lesson finished. Finishing it again keeps the first date. */
-export async function recordCompletion(db: DB, userId: string, { courseSlug, moduleSlug, lessonSlug }: ViewInput): Promise<void> {
-  const now = new Date();
-  await db
-    .insert(lessonView)
-    .values({ userId, courseSlug, moduleSlug, lessonSlug, firstSeenAt: now, lastSeenAt: now, viewCount: 0, completedAt: now })
-    .onConflictDoUpdate({
-      target: [lessonView.userId, lessonView.lessonSlug],
-      set: { courseSlug, moduleSlug, lastSeenAt: now, completedAt: sql`coalesce(${lessonView.completedAt}, excluded.completed_at)` },
-    });
-}
-
-export interface AnonProgressEntry extends ViewInput {
-  firstSeenAt: Date;
-  lastSeenAt: Date;
-  viewCount: number;
-  completedAt: Date | null;
-}
-
-// D1 allows 100 bound values in a statement, and each row uses 8.
+// D1 allows 100 bound values in a statement, and each row uses 10.
 // https://developers.cloudflare.com/d1/platform/limits/
-const ROWS_PER_STATEMENT = 12;
+const ROWS_PER_STATEMENT = 10;
 
 /**
- * Moves progress made before signing in into the account. Keeps the earliest
- * first visit, the latest visit, and the first finish. Doing it twice changes
- * nothing, because the browser sends it again if it doesn't hear back.
+ * Adds what a browser knows about some lessons to what the account knows. It is
+ * mergeLessons from lib/lesson-record.ts in SQL, so that two devices can do it at
+ * the same moment. Doing it twice changes nothing.
  */
-export async function mergeAnonProgress(db: DB, userId: string, entries: AnonProgressEntry[]): Promise<void> {
-  for (let i = 0; i < entries.length; i += ROWS_PER_STATEMENT) {
+export async function mergeProgress(db: DB, userId: string, lessons: readonly LessonProgress[], now: Date = new Date()): Promise<void> {
+  /** A clock can be ahead, and nobody has finished anything tomorrow. */
+  const past = (ms: number) => Math.min(ms, now.getTime());
+  const rows = lessons.map(({ record: r, ...place }) => ({
+    userId,
+    ...place,
+    firstSeenAt: new Date(past(r.firstSeen)),
+    lastSeenAt: new Date(past(r.lastSeen)),
+    completedAt: r.finished === null ? null : new Date(past(r.finished)),
+    restarts: r.restarts,
+    steps: r.steps,
+  }));
+  const was = lessonView;
+  for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
     await db
       .insert(lessonView)
-      .values(entries.slice(i, i + ROWS_PER_STATEMENT).map((e) => ({ userId, ...e })))
+      .values(rows.slice(i, i + ROWS_PER_STATEMENT))
       .onConflictDoUpdate({
         target: [lessonView.userId, lessonView.lessonSlug],
         set: {
+          // Rows from before December 2026 can have a blank course.
           courseSlug: sql`excluded.course_slug`,
           moduleSlug: sql`excluded.module_slug`,
-          firstSeenAt: sql`min(${lessonView.firstSeenAt}, excluded.first_seen_at)`,
-          lastSeenAt: sql`max(${lessonView.lastSeenAt}, excluded.last_seen_at)`,
-          viewCount: sql`max(${lessonView.viewCount}, excluded.view_count)`,
-          completedAt: sql`coalesce(${lessonView.completedAt}, excluded.completed_at)`,
+          firstSeenAt: sql`min(${was.firstSeenAt}, excluded.first_seen_at)`,
+          lastSeenAt: sql`max(${was.lastSeenAt}, excluded.last_seen_at)`,
+          completedAt: sql`min(coalesce(${was.completedAt}, excluded.completed_at), coalesce(excluded.completed_at, ${was.completedAt}))`,
+          restarts: sql`max(${was.restarts}, excluded.restarts)`,
+          steps: sql`case
+            when excluded.restarts > ${was.restarts} then excluded.steps
+            when excluded.restarts < ${was.restarts} then ${was.steps}
+            else (select json_group_array(value) from (select value from json_each(${was.steps}) union select value from json_each(excluded.steps)))
+          end`,
         },
       });
   }
+}
+
+/** Everything the account knows, by lesson. */
+export async function getProgress(db: DB, userId: string): Promise<Record<string, LessonRecord>> {
+  const rows = await db.select().from(lessonView).where(eq(lessonView.userId, userId));
+  return Object.fromEntries(
+    rows.map((r) => [
+      r.lessonSlug,
+      {
+        firstSeen: r.firstSeenAt.getTime(),
+        lastSeen: r.lastSeenAt.getTime(),
+        finished: r.completedAt?.getTime() ?? null,
+        restarts: r.restarts,
+        steps: r.steps,
+      },
+    ]),
+  );
 }

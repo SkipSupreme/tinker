@@ -12,7 +12,7 @@ conceptsCovered:
   - loss-and-perplexity
   - forward-pass-on-the-gpu
   - webgpu
-transformer: "This is the one. Its 206,016 numbers started out as random noise from a seed you typed, and by the end of the run every one of them had been moved 2,000 times."
+transformer: "This is the one. It has 206,016 numbers. Nearly all of them started out as random noise from a seed you typed, and by the end of the run every one had been moved 2,000 times."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -102,14 +102,15 @@ That's the block you put together in module 16. In front of the first one, one p
   prompt="programs ="
   answer={43}
   hint="How many run inside the four blocks, and how many outside them?"
-  why="Four blocks of 10, and 3 outside. A whole training step, with the backward pass and Adam, runs 240, or 276 when the gradient is too long and has to be scaled down."
+  why="Four blocks of 10, and 3 outside. A whole training step runs 240, or 276 when the gradient is too long and has to be scaled down. That's the backward pass, Adam, and a little copying to keep numbers the backward pass will want again."
   mistakes={{
     40: "That's the four blocks. There are a few more, in front of them and after them.",
     13: "That's one block and the three outside it. The model has four blocks.",
     52: "That runs the three outside programs once for every block. They only run once.",
+    48: "That's how many run while it trains. Five of those only copy numbers for the backward pass, and they aren't on the list.",
   }}
 >
-Your model has 4 blocks. How many programs run on the way from the text to the guesses?
+Your model has 4 blocks. Going by that list, how many programs run on the way from the text to the guesses?
 </StepCheck>
 
 <Step title="How a web page gets your GPU">

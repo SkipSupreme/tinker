@@ -14,7 +14,14 @@ const render = (text: string) => (html ? text : renderInline(text));
 
 <p class="ask-feedback" data-feedback role="status"></p>
 {why && <p class="ask-why" data-why hidden set:html={render(why)} />}
-{hint && <p class="ask-hint" data-hint hidden set:html={render(hint)} />}
+{
+  hint && (
+    // It opens by itself after two wrong answers, and then a screen reader has to hear about it.
+    <div aria-live="polite" data-hint-place>
+      <p class="ask-hint" tabindex="-1" data-hint hidden set:html={render(hint)} />
+    </div>
+  )
+}
 <div class="ask-help">
   {hint && <button type="button" class="button quiet" data-hint-button>Give me a hint</button>}
   <button type="button" class="button quiet" data-give-up hidden>Show me the answer</button>

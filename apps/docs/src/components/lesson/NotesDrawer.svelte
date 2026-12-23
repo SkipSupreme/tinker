@@ -1,73 +1,90 @@
 <script lang="ts">
-  /** The learner's own notes on this lesson. They save as you type. */
+  /** The learner's own notes on this lesson. Every letter is safe in this browser, and goes to their account a moment later. */
   import { onMount, tick } from 'svelte';
-  import { isAuthed } from '../../lib/auth-state';
-  import { Autosave, type SaveStatus } from '../../lib/autosave';
+  import { onSession } from '../../lib/auth-state';
+  import { ask, flush } from '../../lib/sync';
+  import { noteArrived, read, typeNote, watch } from '../../lib/work';
 
   const { lessonSlug }: { lessonSlug: string } = $props();
-  const url = $derived(`/api/notes/${encodeURIComponent(lessonSlug)}`);
+  const SEND_AFTER_MS = 800;
 
-  let signedIn = $state(false);
+  let user = $state<string | null>(null);
   let open = $state(false);
   let text = $state('');
-  let status = $state<'closed' | 'loading' | 'ready' | 'load-failed' | SaveStatus>('closed');
+  /** The account has these words. */
+  let sent = $state(true);
+  /** The last try to send them didn't work. */
+  let stuck = $state(false);
+  let load = $state<'loading' | 'failed' | 'done'>('loading');
+  /** Nothing is here yet, so there may be notes that we can't show. */
+  let empty = $state(true);
   let button: HTMLButtonElement | undefined = $state();
+  let panel: HTMLDivElement | undefined = $state();
   let box: HTMLTextAreaElement | undefined = $state();
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const notes = new Autosave(
-    (body, { signal, leaving }) =>
-      fetch(url, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body }),
-        signal: leaving ? undefined : signal,
-        keepalive: leaving,
-      }).then((res) => res.ok, () => false),
-    (now) => (status = now),
-  );
+  function look() {
+    const note = read('note', lessonSlug);
+    [text, sent, empty] = [note?.data.text ?? '', note?.sent ?? true, note === null];
+    if (sent) stuck = false;
+  }
 
   onMount(() => {
-    void isAuthed().then((yes) => (signedIn = yes));
-    // Send the last few words on the way out.
-    const leave = () => document.visibilityState === 'hidden' && void notes.save({ leaving: true });
-    document.addEventListener('visibilitychange', leave);
-    return () => document.removeEventListener('visibilitychange', leave);
+    onSession((now) => {
+      user = now?.id ?? null;
+      if (!user) open = false;
+      look();
+    });
+    return watch('note', look);
   });
 
-  async function load() {
-    status = 'loading';
-    try {
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(String(res.status));
-      text = ((await res.json()) as { body: string }).body;
-      notes.reset(text);
-      status = 'ready';
-      await tick();
-      box?.focus();
-    } catch {
-      status = 'load-failed';
-    }
+  function type() {
+    typeNote(lessonSlug, text);
+    clearTimeout(timer);
+    timer = setTimeout(send, SEND_AFTER_MS);
+  }
+  async function send() {
+    clearTimeout(timer);
+    const arrived = await flush();
+    stuck = !arrived && !(read('note', lessonSlug)?.sent ?? true);
   }
 
-  function show() {
-    open = true;
-    if (status === 'closed' || status === 'load-failed') void load();
-    else void tick().then(() => box?.focus());
+  /** Another device can have changed them since last time, so this asks every time they open. */
+  async function get(whose: string) {
+    load = 'loading';
+    const { status, said } = await ask(whose, 'GET', `/api/notes/${encodeURIComponent(lessonSlug)}`);
+    if (whose !== user) return;
+    load = status === 200 ? 'done' : 'failed';
+    if (status !== 200) return;
+    const { body, updatedAt } = said as { body: string; updatedAt: string | null };
+    noteArrived(whose, lessonSlug, body, updatedAt);
+    look();
+    await tick();
+    // Only if they haven't gone somewhere else meanwhile.
+    if (document.activeElement === panel) box?.focus();
   }
-  function hide() {
+
+  async function show() {
+    open = true;
+    look();
+    if (user) void get(user);
+    await tick();
+    (box?.disabled ? panel : box)?.focus();
+  }
+  async function hide() {
     open = false;
-    void notes.save();
-    void tick().then(() => button?.focus());
+    if (!sent) void send();
+    await tick();
+    button?.focus();
   }
 </script>
 
-{#if signedIn && !open}
-  <button type="button" class="pill" bind:this={button} onclick={show}>Notes</button>
+{#if user && !open}
+  <button type="button" class="pill" bind:this={button} onclick={show}>Notes{#if stuck}<span>, not in your account yet</span>{/if}</button>
 {/if}
 
 {#if open}
-  <div class="panel" role="dialog" tabindex="-1" aria-labelledby="notes-title" onkeydown={(e) => e.key === 'Escape' && hide()}>
+  <div class="panel" role="dialog" tabindex="-1" aria-labelledby="notes-title" bind:this={panel} onkeydown={(e) => e.key === 'Escape' && hide()}>
     <header>
       <h2 id="notes-title">Your notes</h2>
       <button type="button" class="button quiet" onclick={hide}>Close</button>
@@ -75,17 +92,18 @@
     <textarea
       bind:this={box}
       bind:value={text}
-      oninput={() => notes.type(text)}
-      disabled={status === 'loading' || status === 'load-failed'}
+      oninput={type}
+      disabled={load === 'loading' && empty}
       maxlength="20000"
       aria-label="Notes"
       placeholder="Only you can see these."
     ></textarea>
     <p role="status">
-      {#if status === 'loading'}Getting your notes
-      {:else if status === 'saved'}Saved
-      {:else if status === 'load-failed'}Couldn't get your notes. <button type="button" class="button quiet" onclick={load}>Try again</button>
-      {:else if status === 'failed'}That didn't save. <button type="button" class="button quiet" onclick={() => notes.save()}>Try again</button>
+      {#if stuck}These are safe in this browser. They go to your account when there's a connection.
+      {:else if load === 'loading' && empty}Getting your notes
+      {:else if load === 'failed'}We couldn't get the newest version. What you write is added to it.
+        <button type="button" class="button quiet" onclick={() => user && get(user)}>Try again</button>
+      {:else if sent && text}Saved
       {:else}They save as you type.{/if}
     </p>
   </div>
@@ -111,6 +129,7 @@
     cursor: pointer;
   }
   .pill:hover { border-color: var(--river); }
+  .pill span { font-weight: 400; color: var(--site-fg-muted); }
   /* A phone is too narrow for this and the otter's offer side by side. */
   @media (max-width: 460px) {
     :global(body:has([data-hint-offer])) .pill { bottom: 5.5rem; }
@@ -121,6 +140,7 @@
     width: min(24rem, calc(100vw - 2rem));
     height: min(26rem, 60dvh);
     border-radius: var(--radius-card);
+    outline: none;
     overflow: hidden;
   }
   header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1.25rem 0; }

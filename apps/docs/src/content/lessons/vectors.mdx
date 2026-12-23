@@ -46,7 +46,6 @@ One choice to get out of the way. Tinker writes a vector as a row, $[3, 2]$, bec
   title="Read it off"
   prompt="second number ="
   answer={4}
-  tolerance={0}
   hint="The second number is about height. How much higher is the tip than the tail?"
   why="The arrow climbs from 1 to 5. Its list is $[-1, 4]$, one left and four up."
   mistakes={{
@@ -74,13 +73,12 @@ A longer list works the same way. Square everything, add it all up, take the roo
   title="Find the length"
   prompt="$|\mathbf{v}|$ ="
   answer={10}
-  tolerance={0.01}
   hint="Square each number first. What happens to the minus sign when you do?"
   why="$36 + 64 = 100$, and the root of that is 10. It's the $[3, 4]$ arrow at twice the size, leaning the other way."
   mistakes={{
     14: "That's the walk along both legs, 6 and then 8. The arrow cuts the corner.",
     100: "That's the length squared. Take the root.",
-    5.29: "That comes from $64 - 36$. A negative number squared is positive, so the squares add."
+    '√28': "That comes from $64 - 36$. A negative number squared is positive, so the squares add."
   }}
 >
 How long is the vector $\mathbf{v} = [-6, 8]$?
@@ -103,7 +101,6 @@ Getting $[0, 0]$ takes a red arrow as long as the blue one and pointing straight
   title="Add two lists"
   prompt="first number ="
   answer={1}
-  tolerance={0}
   hint="Write one list under the other. You only need the left column."
   why="$2 + (-1) = 1$. Two steps right, then one step back. The whole sum is $[1, 4]$."
   mistakes={{
@@ -135,7 +132,6 @@ You could call this the only move in linear algebra. Multiplying matrices sounds
   title="Find the mix"
   prompt="$a$ ="
   answer={2}
-  tolerance={0.01}
   hint="Each place in the list gives you an equation. The first one is $2a - b = 1$. Write the second and solve the pair."
   why="The second equation is $a + b = 5$. Add it to the first and the $b$s cancel, which leaves $3a = 6$. Then $b$ is 3."
   mistakes={{

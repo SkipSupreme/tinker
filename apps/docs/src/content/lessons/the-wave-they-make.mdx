@@ -33,12 +33,11 @@ The point can walk as far as you like, so you can take the sine of any number at
   title="A long walk"
   prompt="$\sin(100\pi) =$"
   answer={0}
-  tolerance={0.001}
   hint="How long is one lap? How many laps does that make, and where does the point stop?"
   why="A lap is $2\pi$, so that's 50 laps and nothing left over. The point is back where it started, and its height is 0."
   mistakes={{
     1: "That's how far *across* the point is. The sine is how far up.",
-    '-0.7174': "Your calculator is set to degrees. $100\\pi$ is in radians.",
+    '-0.71741': "Your calculator is set to degrees. $100\\pi$ is in radians.",
   }}
 >
 What is $\sin(100\pi)$?
@@ -59,7 +58,7 @@ It's the same wave as the red one. It got there first, that's all.
   title="How big is the head start?"
   prompt="$c =$"
   answer={1.5708}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="The cosine is always a quarter turn ahead of the sine. How far is it once around?"
   why="A quarter of $2\pi$ is $\frac{\pi}{2}$. Whatever the cosine does now, the sine does a quarter turn later."
   mistakes={{
@@ -96,7 +95,7 @@ Once the start has moved away from 0, the end handle changes $\phi$ too. The wav
   title="How long is one wave?"
   prompt="period ="
   answer={1.5708}
-  tolerance={0.02}
+  tolerance={0.005}
   hint="One wave is done when $4\theta$ has covered a whole lap. How far has $\theta$ got by then?"
   why="It goes 4 times as fast, so it's done in a quarter of the distance. $2\pi \div 4$ is $\frac{\pi}{2}$."
   mistakes={{

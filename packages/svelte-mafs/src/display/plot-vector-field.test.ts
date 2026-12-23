@@ -99,6 +99,19 @@ describe("<Plot.VectorField>", () => {
     );
   });
 
+  it("puts the same grid on a chart of any size", () => {
+    const domain = [0, 1e-12] as const;
+    const group = mount({ xy: () => [1, 0], step: 1e-13, xDomain: domain, yDomain: domain });
+    expect(group.querySelectorAll('[data-mafs-arrow="shaft"]').length).toBe(11 * 11);
+  });
+
+  it("thins out when there are too many arrows to see", () => {
+    const oneRow = mount({ xy: () => [1, 0], step: 1e-4, yDomain: [0, 0] });
+    const count = oneRow.querySelectorAll('[data-mafs-arrow="shaft"]').length;
+    expect(count).toBeGreaterThan(25);
+    expect(count).toBeLessThanOrEqual(51);
+  });
+
   it("step=0 renders nothing (guard against infinite loops)", () => {
     const group = mount({ xy: () => [1, 0], step: 0 });
     expect(group.querySelectorAll('[data-mafs-arrow="shaft"]').length).toBe(0);

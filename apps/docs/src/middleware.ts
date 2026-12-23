@@ -14,6 +14,8 @@ const answer: MiddlewareHandler = ({ url }, next) => {
 
 export const onRequest: MiddlewareHandler = async (context, next) => {
   const response = (await answer(context, next)) as Response;
+  // What the server makes on the spot is about whoever asked, so nobody else gets a copy.
+  if (!context.isPrerendered && !response.headers.has('cache-control')) response.headers.set('cache-control', 'private, no-store');
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!response.headers.has(name)) response.headers.set(name, value);
   }

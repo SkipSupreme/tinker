@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getCoordContext } from "../context/coordinate-context.js";
+  import { multiples } from "../math.js";
 
   export interface Props {
     /** Vector field f(x, y) = [dx, dy] in user-space units. */
@@ -51,17 +52,18 @@
     head: string;
   }
 
-  const EPS = 1e-9;
+  /** Arrows across. More than this is a blur, and slow to draw. */
+  const MOST = 50;
 
   const arrows = $derived.by((): Arrow[] => {
     if (step <= 0) return [];
-    const [x0, x1] = xRange;
-    const [y0, y1] = yRange;
+    // From far enough out every other arrow goes, and then every other one of those.
+    let spacing = step;
+    while (Math.max(xRange[1] - xRange[0], yRange[1] - yRange[0]) / spacing > MOST) spacing *= 2;
 
-    // Snap grid to integer multiples of step so the pattern stays stable
-    // across pan/zoom instead of sliding with the viewport edges.
-    const xStart = Math.ceil(x0 / step) * step;
-    const yStart = Math.ceil(y0 / step) * step;
+    // Multiples of the spacing, so the arrows stay put while the chart pans.
+    const xs = multiples(spacing, ...xRange);
+    const ys = multiples(spacing, ...yRange);
 
     interface Raw {
       x: number;
@@ -72,8 +74,8 @@
     }
     const raws: Raw[] = [];
     let maxMag = 0;
-    for (let x = xStart; x <= x1 + EPS; x += step) {
-      for (let y = yStart; y <= y1 + EPS; y += step) {
+    for (const x of xs) {
+      for (const y of ys) {
         const v = xy(x, y);
         const dx = v[0];
         const dy = v[1];
@@ -86,7 +88,7 @@
     }
     if (maxMag === 0) return [];
 
-    const maxDrawn = step * normalizedLength;
+    const maxDrawn = spacing * normalizedLength;
     const scale = maxDrawn / maxMag;
     // Arrowhead size relative to the drawn arrow length.
     const headScale = 0.3;

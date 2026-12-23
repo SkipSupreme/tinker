@@ -1,44 +1,41 @@
 #!/usr/bin/env node
-// Loads every widget on the bench, works every control on it, and reports what broke.
+// Loads every widget on the bench, works every control on it, and reports what
+// broke. A widget that lessons use in several ways is checked in each of them.
 // Start the bench first with `pnpm bench`.
-//   node scripts/qa/widgets.mjs [--only A,B] [--workers 5] [--out file.json] [--browser webkit]
-import { chromium, webkit } from '@playwright/test';
-import { readdirSync, writeFileSync } from 'node:fs';
+//   node scripts/qa/widgets.mjs [--only A,B] [--lessons slug,slug] [--workers 4] [--out file.json] [--browser webkit]
+//   node scripts/qa/widgets.mjs --only 'WaveLab&props={"show":"match"}'
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { exercise, tick } from './exercise.mjs';
+import { exercise, slide, tick } from './exercise.mjs';
+import { ROOT, targets, urlFor } from './on-bench.mjs';
+import { collector, launch, runAll } from './run.mjs';
 
 const str = { type: 'string' };
-const { values: args } = parseArgs({ options: { only: str, out: str, browser: str, workers: str } });
-const BASE = 'http://127.0.0.1:4400';
-const pathFor = (name) => `/?w=${name}`;
-const demos = fileURLToPath(new URL('../../apps/docs/src/components/demos/', import.meta.url));
-const names = args.only ? args.only.split(',') : readdirSync(demos).filter((f) => f.endsWith('.svelte')).map((f) => f.slice(0, -7));
-const ROOT = '[data-qa-root]';
+const { values: args } = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, out: str, browser: str, workers: str } });
 
 async function sweep(browser, name) {
-  const issues = [];
-  const add = (where, list) => { for (const i of list) if (!issues.some((k) => k.type === i.type && k.detail === i.detail)) issues.push({ where, ...i }); };
+  const { issues, add } = collector();
   // hasTouch makes (pointer: coarse) styles apply, which is what a phone gets.
   const page = await browser.newPage({ viewport: { width: 1280, height: 1100 }, reducedMotion: 'reduce', hasTouch: true });
   let where = 'load';
   page.on('pageerror', (e) => add(where, [{ type: 'exception', detail: e.message.split('\n')[0].slice(0, 160) }]));
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) add(where, [{ type: 'console-error', detail: m.text().split('\n')[0].slice(0, 160) }]); });
+  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && add(where, [{ type: 'console-error', detail: m.text().split('\n')[0].slice(0, 160) }]));
+  page.on('response', (r) => r.status() >= 400 && !r.url().endsWith('/favicon.ico') && add(where, [{ type: 'failed-request', detail: `${r.status()} ${new URL(r.url()).pathname}` }]));
+  page.on('requestfailed', (r) => !/ABORTED|cancel/i.test(r.failure()?.errorText ?? '') && add(where, [{ type: 'failed-request', detail: `${r.failure()?.errorText} ${new URL(r.url()).pathname}` }]));
   await page.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: 'null' }));
   await page.addInitScript({ path: fileURLToPath(new URL('./probe.js', import.meta.url)) });
 
   try {
-    const res = await page.goto(BASE + pathFor(name), { waitUntil: 'load', timeout: 25_000 });
+    const res = await page.goto(urlFor(name), { waitUntil: 'load', timeout: 25_000 });
     if (!res?.ok()) return { name, issues: [{ where, type: 'missing-page', detail: `HTTP ${res?.status()}` }] };
-    await page.waitForFunction((s) => { const w = document.querySelector(s); return w && !w.querySelector('astro-island[ssr]') && w.innerText.trim().length > 0; }, ROOT, { timeout: 12_000 }).catch(() => add('load', [{ type: 'never-hydrated', detail: 'still server HTML after 12s' }]));
+    await page.waitForSelector(`${ROOT}[data-ready]`, { timeout: 15_000 }).catch(() => add('load', [{ type: 'never-hydrated', detail: 'it did not start within 15 seconds' }]));
     await page.evaluate(() => document.fonts.ready);
     if (!await page.evaluate(() => [...document.fonts].some((f) => f.status === 'loaded'))) add('load', [{ type: 'no-fonts', detail: 'the fonts did not load, so sizes and overlaps are off' }]);
     await tick(page, 250);
-    const parts = await page.locator(ROOT).first().evaluate((el) => el.querySelectorAll('svg, canvas, button, input, table, pre').length).catch(() => 0);
-    if (parts === 0) return { name, issues: [{ where, type: 'empty-widget', detail: 'nothing rendered, so nothing was checked' }, ...issues] };
-
     const root = page.locator(ROOT).first();
     const ask = (fn) => root.evaluate((el, f) => window.__qa[f](el), fn);
+    if (!(await ask('drawn'))) return { name, issues: [{ where, type: 'empty-widget', detail: 'nothing to see, so nothing was checked' }, ...issues] };
     add('desktop', await ask('layout'));
     add('desktop', await ask('names'));
 
@@ -49,6 +46,7 @@ async function sweep(browser, name) {
     await tick(page, 160);
     add('phone', await ask('layout'));
     add('phone', await ask('touch'));
+    await slide(page, root, (at, list) => add(`phone, ${at}`, list));
     if (args.browser !== 'webkit') await dragByFinger(page, root, add);
   } catch (e) {
     add(where, [{ type: 'sweep-crashed', detail: String(e.message).split('\n')[0].slice(0, 160) }]);
@@ -96,20 +94,18 @@ async function dragByFinger(page, root, add) {
 }
 
 const started = Date.now();
-const browser = await (args.browser === 'webkit' ? webkit : chromium).launch();
-const queue = [...names];
-const results = [];
-await Promise.all(Array.from({ length: Number(args.workers ?? 4) }, async () => {
-  while (queue.length) results.push(await sweep(browser, queue.shift()));
-}));
+const browser = await launch(args.browser);
+const results = await runAll(targets(args), args.workers ?? 4, (name) => sweep(browser, name));
 await browser.close();
 results.sort((a, b) => a.name.localeCompare(b.name));
 if (args.out) writeFileSync(args.out, JSON.stringify(results, null, 1));
 
-const HARD = ['missing-page', 'empty-widget', 'never-hydrated', 'exception', 'console-error', 'broken-value', 'broken-geometry', 'dead-control', 'blocked-button', 'drag-drift', 'keyboard-dead', 'finger-loses-grip', 'page-overflow', 'off-screen', 'text-overlap', 'text-clipped', 'tiny-text', 'low-contrast', 'raw-latex', 'unlabeled', 'scroll-trap', 'small-target', 'formula-cut-off', 'blank-in-safari', 'visible-hidden-text', 'sweep-crashed'];
-const count = Object.fromEntries(HARD.map((t) => [t, results.filter((r) => r.issues.some((i) => i.type === t)).length]));
-console.log(`${results.length} widgets in ${Math.round((Date.now() - started) / 1000)}s from ${BASE}`);
-console.log('widgets affected:', Object.entries(count).filter(([, n]) => n).map(([t, n]) => `${t} ${n}`).join(', ') || 'none');
-console.log('clean:', results.filter((r) => !r.issues.length).length);
-if (args.only) for (const r of results) { console.log(`\n${r.name}: ${r.issues.length ? `${r.issues.length} issues` : 'clean'}`); for (const i of r.issues) console.log(`  [${i.where}] ${i.type}: ${i.detail}`); }
-if (results.some((r) => r.issues.length)) process.exitCode = 1;
+const bad = results.filter((r) => r.issues.length);
+for (const { name, issues } of bad) {
+  console.log(`\n${name}: ${issues.length}`);
+  for (const i of issues) console.log(`  [${i.where}] ${i.type}: ${i.detail}`);
+}
+const kinds = Map.groupBy(bad.flatMap(({ name, issues }) => [...new Set(issues.map((i) => i.type))].map((type) => ({ type, name }))), (found) => found.type);
+if (bad.length) console.log(`\nwidgets affected: ${[...kinds].map(([type, names]) => `${type} ${names.length}`).join(', ')}`);
+console.log(`\n${results.length - bad.length} of ${results.length} clean, ${Math.round((Date.now() - started) / 1000)}s`);
+process.exitCode = bad.length ? 1 : 0;

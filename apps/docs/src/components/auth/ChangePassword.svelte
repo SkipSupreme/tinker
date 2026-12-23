@@ -27,10 +27,10 @@
 </script>
 
 <form method="post" onsubmit={submit}>
-  <PasswordField id="current-password" label="Current password" autocomplete="current-password" bind:value={current} />
-  <PasswordField id="new-password" label="New password" autocomplete="new-password" bind:value={fresh} />
+  <PasswordField id="current-password" label="Current password" autocomplete="current-password" readonly={busy} bind:value={current} />
+  <PasswordField id="new-password" label="New password" autocomplete="new-password" readonly={busy} bind:value={fresh} />
   <div class="end">
-    <button class="button plain" disabled={!ready} aria-disabled={busy}>Change password</button>
+    <button class="button plain" disabled={!ready} aria-disabled={busy}>{busy ? 'Saving' : 'Change password'}</button>
     <p role="status" class:failed>{says}</p>
   </div>
 </form>

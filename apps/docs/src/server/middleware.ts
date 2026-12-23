@@ -1,3 +1,4 @@
+import { ACCOUNT_HEADER } from '../lib/course-id';
 import { createAuth, getSession, type AuthEnv, type SessionContext } from './auth';
 import { getDb, type DB } from './db';
 
@@ -12,6 +13,11 @@ export type RequireSessionResult =
   | SessionedContext
   | { error: Response };
 
+/**
+ * Who is signed in, or the answer to send if nobody is. A page can be open while
+ * somebody else signs in in another tab. What it sends says whose it is, so one
+ * learner's answers never end up in another's account.
+ */
 export async function requireSession(
   request: Request,
   env: AuthEnv,
@@ -21,6 +27,8 @@ export async function requireSession(
   if (!session) {
     return { error: jsonError(401, 'unauthorized', 'Sign in required') };
   }
+  const meant = request.headers.get(ACCOUNT_HEADER);
+  if (meant !== null && meant !== session.user.id) return { error: jsonError(412, 'other_account', 'Somebody else is signed in') };
   return { session, db: getDb(env.DB), env, auth };
 }
 

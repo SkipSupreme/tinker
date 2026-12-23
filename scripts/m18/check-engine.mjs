@@ -49,6 +49,20 @@ try {
       at += g.length;
     }
 
+    // An engine that has trained and gets new weights has to go on like a fresh one.
+    const step = async (e) => {
+      await e.trainStep(x, y, 1e-3, 1, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm: 1 });
+      return e.readWeights();
+    };
+    engine.loadParameters(trained);
+    const reused = await step(engine).catch((e) => e.message);
+    const unused = await E.Engine.create(cfg);
+    unused.loadParameters(trained);
+    unused.initTraining(4);
+    const fresh = await step(unused);
+    unused.destroy();
+    const reload = typeof reused === 'string' ? reused : `${fresh.reduce((n, v, i) => n + !Object.is(v, reused[i]), 0)} weights differ`;
+
     // tanh of a big number is NaN on some GPUs. The engine has to survive one.
     const loud = E.unflattenParams(flat, cfg);
     loud.blocks[0].wFFN1.forEach((v, i, all) => (all[i] = v * 1000));
@@ -97,10 +111,11 @@ try {
       const expected = i === 0 ? RUNS : { ...RUNS, scaleInPlace: undefined };
       return Object.keys({ ...expected, ...seen }).filter((k) => expected[k] !== seen[k]).map((k) => `${k} ${seen[k]}, not ${expected[k]}`);
     });
-    return { forward, gradient, finite, twins: twins[0].every((v, i) => Object.is(v, twins[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
+    return { forward, gradient, reload, finite, twins: twins[0].every((v, i) => Object.is(v, twins[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
   });
   check('GPU and CPU agree on the scores', r.forward < 1e-3, `biggest difference ${r.forward.toExponential(1)}`);
   check('gradients match the slope of the loss', r.gradient < 0.01, `worst table is off by ${(100 * r.gradient).toFixed(2)}%`);
+  check('new weights start clean on an engine that has trained', r.reload === '0 weights differ', r.reload);
   check('huge numbers survive GELU', r.finite, r.finite ? 'no NaN' : 'NaN');
   check('same seed, same bytes', r.twins, r.twins ? 'all weights match after 30 steps' : 'weights differ');
   check('the credits count right', r.wrong.length === 0, r.wrong.join(', ') || `${r.totals[1]} runs in a step, ${r.totals[0]} with a gradient that is too long`);
