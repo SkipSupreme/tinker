@@ -1,314 +1,275 @@
 <script lang="ts">
-  // NucleusCutoff: top-p (nucleus) sampling, where the math actually lives.
-  //
-  // Shows a sorted-descending categorical distribution as bars with their
-  // cumulative-mass curve drawn behind. A draggable horizontal "p" line cuts
-  // the curve. Bars whose cumulative mass is at or below the line stay; the
-  // rest get masked. The kept bars renormalize to a new distribution.
-  //
-  // Two preset distributions echo Worked Example E6 (the brief's worked
-  // example, p=0.9, nucleus size = 4) and Worked Example E9 (the long-tailed
-  // step where top-k=10 and top-p=0.9 give very different cutoffs).
-
-  type Preset = 'sharp' | 'flat' | 'custom';
+  /**
+   * From the model's 65 scores to one letter. The scores are what our recorded run gave
+   * at every place in a line of The Taming of the Shrew, which it never trained on.
+   */
+  import { untrack } from 'svelte';
+  import { seededRng } from '../../lib/m18/engine/rng';
+  import { pick, rank } from '../../lib/m18/sampler';
+  import { nameOf, VOCAB } from '../../lib/m18/text';
+  import Letter from '../m14/Letter.svelte';
+  import LetterBars from '../m14/LetterBars.svelte';
+  import { percent } from '../m14/letters';
+  import { runningTotals } from './chance';
+  import data from './next-letter.json';
+  import { fmt } from './row-vectors';
 
   interface Props {
-    initialPreset?: Preset;
-    initialP?: number;
+    /**
+     * line   top-p alone: the letters end to end, and a line that cuts them off
+     * knobs  temperature, top-k and top-p, one after the other
+     */
+    show?: 'line' | 'knobs';
   }
+  let { show = 'line' }: Props = $props();
 
-  let { initialPreset = 'sharp', initialP = 0.9 }: Props = $props();
+  const ALL = 65;
+  /** The table has this many letters, and the rest share a row. */
+  const ROWS = 12;
+  /** After "My tongue will tell the ange". */
+  const OPENS_AT = 28;
 
-  // Preset distributions, each pre-sorted descending and summing to 1.
-  const PRESETS: Record<Exclude<Preset, 'custom'>, { name: string; probs: number[] }> = {
-    sharp: {
-      name: 'confident step (E6)',
-      probs: [0.50, 0.20, 0.15, 0.08, 0.05, 0.02],
-    },
-    flat: {
-      name: 'long-tailed step (E9)',
-      // 50 nearly-equal tokens summing to ~0.9, plus a tiny tail.
-      probs: (() => {
-        const top = Array(50).fill(0.018);
-        const tail = Array(15).fill(0.0067);
-        const all = [...top, ...tail];
-        const s = all.reduce((a, b) => a + b, 0);
-        return all.map((x) => x / s);
-      })(),
-    },
+  /** How many letters of the line it has read. */
+  let at = $state(OPENS_AT);
+  let temperature = $state(1);
+  let topK = $state(ROWS + 1);
+  let topP = $state(untrack(() => (show === 'line' ? 0.5 : 1)));
+  const inK = $derived(topK > ROWS ? ALL : topK);
+
+  const scores = $derived(data.scores[at]);
+  const ranked = $derived(rank(scores, { temperature, topK: inK, topP }));
+  const sum = (ps: readonly number[]): number => ps.reduce((a, b) => a + b, 0);
+
+  // line
+  const totals = $derived(runningTotals(ranked.p));
+  /** In the order of the alphabet, which is how the bars want them. */
+  const byId = (share: (p: number, i: number) => number): number[] => {
+    const chances = new Array<number>(ALL).fill(0);
+    ranked.ids.forEach((id, i) => (chances[id] = share(ranked.p[i], i)));
+    return chances;
   };
 
-  let preset: Preset = $state(initialPreset);
-  let probs: number[] = $state([...PRESETS[initialPreset === 'custom' ? 'sharp' : initialPreset].probs]);
-  let p: number = $state(initialP);
-  let topK: number = $state(0); // 0 = off
-
-  // Switch preset.
-  function setPreset(name: Exclude<Preset, 'custom'>) {
-    preset = name;
-    probs = [...PRESETS[name].probs];
+  // knobs
+  const heldByK = $derived(sum(ranked.p.slice(0, inK)));
+  const columns = $derived([
+    ranked.p,
+    ranked.p.map((p, i) => (i < inK ? p / heldByK : 0)),
+    ranked.p.map((p, i) => (i < ranked.kept ? p / ranked.mass : 0)),
+  ]);
+  let dice = seededRng('tinker');
+  let thrown = $state<number[]>([]);
+  /** Which row the last throw landed on. */
+  let landed = $state(-1);
+  /** Everything under ten percent gets one decimal, so a column lines up, and only what was cut looks like nothing. */
+  function share(p: number): string {
+    if (p === 0) return 'cut';
+    if (p < 0.0005) return '<0.1%';
+    const isWhole = p >= 0.9995 || (p >= 0.095 && p < 0.995);
+    return `${(100 * p).toFixed(isWhole ? 0 : 1)}%`;
   }
+  const isUntouched = $derived(temperature === 1 && topK > ROWS && topP === 1 && thrown.length === 0);
 
-  const N = $derived(probs.length);
-  const cum: number[] = $derived.by(() => {
-    const c: number[] = [];
-    let s = 0;
-    for (const x of probs) {
-      s += x;
-      c.push(s);
+  function roll(times: number): void {
+    const next = [...thrown];
+    for (let i = 0; i < times; i++) {
+      landed = pick(ranked, dice());
+      next.push(ranked.ids[landed]);
     }
-    return c;
-  });
-
-  // Nucleus: smallest prefix with cum >= p.
-  const nucleusSize: number = $derived.by(() => {
-    for (let i = 0; i < N; i++) if (cum[i] >= p) return i + 1;
-    return N;
-  });
-
-  const keptByK: boolean[] = $derived.by(() => {
-    if (!topK) return Array(N).fill(true);
-    return Array(N).fill(false).map((_, i) => i < topK);
-  });
-
-  // Combined keep mask (top-p AND optional top-k).
-  const kept: boolean[] = $derived.by(() => {
-    return Array(N).fill(false).map((_, i) => i < nucleusSize && keptByK[i]);
-  });
-
-  const keptMass: number = $derived(probs.reduce((a, b, i) => a + (kept[i] ? b : 0), 0));
-  const renorm: number[] = $derived(
-    keptMass > 0 ? probs.map((q, i) => (kept[i] ? q / keptMass : 0)) : probs.map(() => 0),
-  );
-
-  const keptCount: number = $derived(kept.filter(Boolean).length);
-
-  // Geometry.
-  const W = 460;
-  const H = 220;
-  const padL = 24;
-  const padR = 14;
-  const padT = 14;
-  const padB = 30;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const barGap = 1;
-  const barW = $derived((plotW - barGap * (N - 1)) / N);
-
-  function barX(i: number): number {
-    return padL + i * (barW + barGap);
+    thrown = next.slice(-60);
   }
-  // Bar height scales linearly to plotH so the y-axis means "probability".
-  const yMax = $derived(Math.max(0.55, ...probs) * 1.06);
-  function yFromProb(q: number): number {
-    return padT + plotH - (q / yMax) * plotH;
+  /** Letters thrown with other settings would only confuse. */
+  function clear(): void {
+    thrown = [];
+    landed = -1;
   }
-  function pToY(prob: number): number {
-    return padT + plotH - (prob / yMax) * plotH;
+  function reset(): void {
+    [temperature, topK, topP] = [1, ROWS + 1, 1];
+    dice = seededRng('tinker');
+    clear();
   }
-  // Cumulative path coordinates, drawn against the same y-axis (treating
-  // cumulative mass like a probability that goes from 0 to 1).
-  function cumPathD(): string {
-    let d = '';
-    for (let i = 0; i < N; i++) {
-      const x = barX(i) + barW / 2;
-      const y = padT + plotH - cum[i] * plotH;
-      d += i === 0 ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`;
-    }
-    return d;
-  }
-  // The "p" line across the plot, in units of cumulative mass.
-  const pLineY = $derived(padT + plotH - p * plotH);
-
-  // Drag the p line.
-  let draggingP: boolean = $state(false);
-  function startDragP(e: PointerEvent) {
-    draggingP = true;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    moveP(e);
-  }
-  function moveP(e: PointerEvent) {
-    if (!draggingP) return;
-    const svg = (e.currentTarget as Element).ownerSVGElement;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const yClient = e.clientY - rect.top;
-    const yLocal = (yClient / rect.height) * H;
-    const yInPlot = Math.max(0, Math.min(plotH, yLocal - padT));
-    p = Math.max(0.01, Math.min(1, 1 - yInPlot / plotH));
-  }
-  function endDragP(e: PointerEvent) {
-    if (draggingP) {
-      try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch {}
-    }
-    draggingP = false;
-  }
-
-  const fmt3 = (x: number) => x.toFixed(3);
 </script>
 
+{#snippet bar(p: number)}
+  <td class={['bar', { cut: p === 0 }]}><i style:width="{100 * p}%"></i><span>{share(p)}</span></td>
+{/snippet}
+
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">p</span>
-      <span class="meta-val">{p.toFixed(2)}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">nucleus size</span>
-      <span class="meta-val">{nucleusSize}</span>
-    </div>
-    {#if topK > 0}
-      <div class="meta">
-        <span class="meta-key">top-k</span>
-        <span class="meta-val">{topK}</span>
-      </div>
+  <p class="try">
+    {#if show === 'line'}
+      Drag the orange line to 0.90. Then move along the text and watch how many letters stay in.
+    {:else}
+      Turn one knob at a time. What does each of them do to the bars? Then throw for a letter.
     {/if}
-    <div class="meta">
-      <span class="meta-key">tokens kept</span>
-      <span class="meta-val">{keptCount} / {N}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">kept mass</span>
-      <span class="meta-val">{fmt3(keptMass)}</span>
-    </div>
-  </header>
-
-  <div class="preset-row">
-    <button type="button" class="mode" class:active={preset === 'sharp'} onclick={() => setPreset('sharp')}>
-      confident
-    </button>
-    <button type="button" class="mode" class:active={preset === 'flat'} onclick={() => setPreset('flat')}>
-      long-tailed
-    </button>
-  </div>
-
-  <div class="plot-wrap">
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="Sorted distribution with draggable top-p cutoff line.">
-      <rect x="0" y="0" width={W} height={H} fill="var(--demo-stage)" rx="8" />
-
-      <!-- horizontal gridlines for cum mass at 0.25, 0.5, 0.75 -->
-      {#each [0.25, 0.5, 0.75, 1.0] as g}
-        <line x1={padL} x2={W - padR}
-          y1={padT + plotH - g * plotH} y2={padT + plotH - g * plotH}
-          stroke="color-mix(in srgb, var(--site-fg) 8%, transparent)" stroke-width="0.5" />
-        <text x={padL - 4} y={padT + plotH - g * plotH + 3} text-anchor="end"
-          font-size="8" font-family="var(--font-mono)" fill="var(--site-fg-muted)">{g.toFixed(2)}</text>
-      {/each}
-
-      <!-- bars -->
-      {#each probs as q, i}
-        <g>
-          <rect x={barX(i)} y={yFromProb(q)} width={barW} height={padT + plotH - yFromProb(q)}
-            fill={kept[i] ? 'var(--ink-red)' : 'color-mix(in srgb, var(--site-fg) 14%, transparent)'}
-            rx="1.5" />
-          {#if kept[i]}
-            <rect x={barX(i)} y={yFromProb(renorm[i])} width={barW} height="2"
-              fill="var(--ink-coral)" opacity="0.9" />
-          {/if}
-        </g>
-      {/each}
-
-      <!-- cumulative mass curve (uses cumulative scale 0..1 across plotH) -->
-      <path d={cumPathD()} stroke="var(--ink-sea)" stroke-width="1.5" fill="none"
-        stroke-dasharray="3 2" />
-
-      <!-- p line (draggable) -->
-      <line x1={padL} x2={W - padR} y1={pLineY} y2={pLineY}
-        stroke="var(--ink-sun)" stroke-width="2" />
-      <text x={W - padR - 2} y={pLineY - 4} text-anchor="end"
-        font-size="9" font-family="var(--font-mono)" fill="var(--ink-sun)" font-weight="700">
-        p = {p.toFixed(2)}
-      </text>
-
-      <!-- drag handle: a wide invisible strip across the plot that captures pointer -->
-      <rect x={padL} y={padT} width={plotW} height={plotH}
-        fill="transparent"
-        style="cursor: ns-resize; touch-action: none;"
-        onpointerdown={startDragP}
-        onpointermove={moveP}
-        onpointerup={endDragP}
-        onpointercancel={endDragP}
-        role="presentation" />
-
-      <!-- legend -->
-      <g transform={`translate(${padL + 4}, ${padT + 8})`} font-family="var(--font-mono)" font-size="9">
-        <rect x="0" y="0" width="10" height="6" fill="var(--ink-red)" rx="1" />
-        <text x="14" y="6" fill="var(--site-fg)">kept</text>
-        <line x1="56" y1="3" x2="76" y2="3" stroke="var(--ink-sea)" stroke-width="1.5" stroke-dasharray="3 2" />
-        <text x="80" y="6" fill="var(--site-fg)">cum mass</text>
-        <rect x="142" y="2" width="10" height="2" fill="var(--ink-coral)" />
-        <text x="156" y="6" fill="var(--site-fg)">renormalized</text>
-      </g>
-    </svg>
-  </div>
-
-  <div class="controls">
-    <label class="slider">
-      <span class="slider-label">top-p threshold p = <strong>{p.toFixed(2)}</strong></span>
-      <input type="range" min="0.05" max="1" step="0.01" bind:value={p} aria-label="Top-p threshold" />
-    </label>
-    <label class="slider">
-      <span class="slider-label">top-k = <strong>{topK === 0 ? 'off' : topK}</strong></span>
-      <input type="range" min="0" max={N} step="1" bind:value={topK} aria-label="Top-k cutoff (0 = off)" />
-    </label>
-  </div>
-
-  <p class="caption">
-    Bars are the sorted descending probabilities. The dashed teal line is
-    cumulative mass: it climbs from the first bar's probability to 1 by the
-    last. Drag the gold p-line vertically: every bar whose <em>cumulative</em>
-    mass is at or below it stays; the rest are masked. Coral ticks show the
-    <em>renormalized</em> distribution over the kept (nucleus) tokens.
-    The nucleus shrinks when the model is confident and grows when it isn't;
-    that's what "top-p" means.
   </p>
+
+  <p class="source">{data.line.slice(0, at)}<span class="gap">?</span>{#if show === 'line'}<span class="rest">{data.line.slice(at + 1)}</span>{/if}</p>
+
+  {#if show === 'line'}
+    <label class="along">
+      <span>It has read <strong>{at}</strong> {at === 1 ? 'letter' : 'letters'}</span>
+      <input type="range" min="1" max={data.line.length - 1} bind:value={at} />
+    </label>
+
+    <LetterBars chances={byId((p, i) => (i < ranked.kept ? p / ranked.mass : 0))} outline={byId((p) => p)} order={ranked.ids} label="Its chances after the cut" />
+
+    <div>
+      <div class="strip" aria-hidden="true">
+        {#each ranked.ids as id, i (id)}
+          <span class={{ cut: i >= ranked.kept }} style:left="{100 * (totals[i] - ranked.p[i])}%" style:width="{100 * ranked.p[i]}%">{ranked.p[i] > 0.045 ? nameOf(id) : ''}</span>
+        {/each}
+        <i style:left="{100 * topP}%"></i>
+      </div>
+      <input class="under" type="range" min="0" max="1" step="0.01" aria-label="Top-p" bind:value={topP} />
+    </div>
+
+    <p class="says" role="status">
+      Top-p is <strong>{fmt(topP, 2)}</strong>.
+      {#if ranked.kept === 1}
+        <Letter is={VOCAB[ranked.ids[0]]} first /> gets there alone, so nothing else stays in.
+      {:else if ranked.kept === ALL}
+        All 65 letters stay in.
+      {:else}
+        It takes <strong>{ranked.kept}</strong> letters to get there, so <span class="number">{ranked.kept}</span> stay in. Together they had <span class="number">{percent(ranked.mass)}</span>.
+      {/if}
+    </p>
+  {:else}
+    <div class="knobs">
+      <label>
+        <span>Temperature <strong>{fmt(temperature, 1)}</strong></span>
+        <input type="range" min="0.1" max="2" step="0.1" bind:value={temperature} oninput={clear} />
+      </label>
+      <label>
+        <span>Top-k <strong>{topK > ROWS ? 'off' : topK}</strong></span>
+        <input type="range" min="1" max={ROWS + 1} bind:value={topK} oninput={clear} aria-valuetext={topK > ROWS ? 'off' : String(topK)} />
+      </label>
+      <label>
+        <span>Top-p <strong>{topP === 1 ? 'off' : fmt(topP, 2)}</strong></span>
+        <input type="range" min="0.05" max="1" step="0.05" bind:value={topP} oninput={clear} aria-valuetext={topP === 1 ? 'off' : fmt(topP, 2)} />
+      </label>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th scope="col"><span class="sr-only">letter</span></th><th scope="col">score ÷ {fmt(temperature, 1)}</th><th scope="col">chance</th><th scope="col">after top-k</th><th scope="col">after top-p</th></tr>
+      </thead>
+      <tbody>
+        {#each ranked.ids.slice(0, ROWS) as id, i (id)}
+          <tr class={{ picked: i === landed }}>
+            <th scope="row"><b>{nameOf(id)}</b></th>
+            <td>{fmt(scores[id] / temperature, 2)}</td>
+            {#each columns as column, c (c)}{@render bar(column[i])}{/each}
+          </tr>
+        {/each}
+        <tr class={{ picked: landed >= ROWS }}>
+          <th scope="row" colspan="2">{ALL - ROWS} others</th>
+          {#each columns as column, c (c)}{@render bar(sum(column.slice(ROWS)))}{/each}
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="buttons">
+      <button type="button" class="button plain" onclick={() => roll(1)}>Throw once</button>
+      <button type="button" class="button plain" onclick={() => roll(20)}>Throw 20</button>
+      <button type="button" class="button quiet" disabled={isUntouched} onclick={reset}>Start over</button>
+    </div>
+    <p class="says" role="status">
+      {#if thrown.length > 0}
+        Thrown: <code>{thrown.map(nameOf).join(' ')}</code>
+      {:else}
+        A throw picks from the last column.
+      {/if}
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sun) 40%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
+  .widget > :global(*) { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  strong, .number { font-variant-numeric: tabular-nums; }
+
+  .source {
+    padding: 0.6rem 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
   }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 700; }
+  .gap { padding: 0 0.3em; border-radius: 3px; background: var(--ink-orange-text); color: var(--on-ink); }
+  .rest { color: var(--site-fg-muted); }
+  .along { display: grid; }
 
-  .preset-row { display: flex; gap: 0.4rem; }
-  .mode {
-    cursor: pointer;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    border-radius: 999px; padding: 0.25rem 0.85rem;
-    font-size: 0.83rem; font-weight: 600;
-    background: transparent; color: var(--site-fg);
-    font-family: inherit;
-    transition: background 160ms ease, border-color 160ms ease;
+  /* A letter's width is its chance, so all 65 together are exactly as wide as the strip. */
+  .strip { position: relative; height: 3.25rem; border-radius: var(--radius-sm); background: var(--demo-stage); }
+  .strip span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-right: 1px solid var(--demo-card);
+    background: color-mix(in srgb, var(--ink-sea) 30%, transparent);
+    font-family: var(--font-mono);
+    font-weight: 600;
   }
-  .mode:hover { border-color: var(--site-fg); }
-  .mode.active { background: var(--ink-red); color: var(--on-color-fg); border-color: var(--ink-red); }
+  .strip .cut { background: color-mix(in srgb, var(--site-fg) 9%, transparent); color: var(--site-fg-muted); font-weight: 400; }
+  .strip i { position: absolute; top: -0.35rem; bottom: -0.9rem; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink-orange); }
+  /* A slider's thumb is 20px wide and stops at the ends, so this is where its middle is over the same number. */
+  .under { display: block; width: calc(100% + 20px); margin: 0 -10px; }
 
-  .plot-wrap {
-    width: 100%; overflow: hidden; border-radius: 12px;
-    user-select: none; -webkit-user-select: none;
+  .says { min-height: 3em; line-height: 1.5; }
+  .says code { overflow-wrap: anywhere; }
+  .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+
+  /* Each knob is over the column it changes, which starts after two columns and three gaps. */
+  .knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; padding: 0 0.4rem 0 calc(3rem + 6rem + 3 * 0.4rem); }
+  .knobs label { display: grid; padding-right: 1.1rem; font-weight: 600; }
+  .knobs label span { display: flex; justify-content: space-between; }
+  .knobs strong { font-weight: 400; }
+
+  table { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0.4rem 0.2rem; margin: 0; }
+  th, td { padding: 0.15rem 0.5rem; border: 0; font-weight: 400; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+  thead th { font-size: 0.875rem; color: var(--site-fg-muted); }
+  thead th:nth-child(1) { width: 3rem; }
+  thead th:nth-child(2) { width: 6rem; }
+  th b { font-family: var(--font-mono); font-size: 1.0625rem; }
+  .bar { position: relative; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--site-fg) 5%, transparent); }
+  .bar i { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--ink-sea) 34%, transparent); }
+  .bar span { position: relative; }
+  .cut { color: var(--site-fg-muted); }
+  .picked .bar:last-child i { background: color-mix(in srgb, var(--ink-orange) 55%, transparent); }
+  .picked th b { padding: 0 0.35em; border-radius: 3px; background: var(--ink-orange-text); color: var(--on-ink); }
+
+  @media (max-width: 640px) {
+    .knobs { grid-template-columns: minmax(0, 1fr); padding: 0; }
+    .knobs label { padding: 0; }
+    table { border-spacing: 0.25rem 0.2rem; font-size: 0.875rem; }
+    th, td { padding: 0.15rem 0.3rem; }
+    thead th { font-size: 0.8125rem; line-height: 1.25; vertical-align: bottom; }
+    thead th:nth-child(1) { width: 1.6rem; }
+    thead th:nth-child(2) { width: 3.4rem; }
+    .says { min-height: 4.5em; }
   }
-  .plot-wrap svg { width: 100%; height: auto; display: block; }
-
-  .controls { display: flex; flex-direction: column; gap: 0.55rem; }
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input { width: 100%; accent-color: var(--ink-sun); }
-
-  .caption { margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55; }
+  @media (max-width: 360px) {
+    table { border-spacing: 0.15rem 0.2rem; font-size: 0.8125rem; }
+    th, td { padding: 0.15rem 0 0.15rem 0.25rem; }
+    .picked th b { margin-left: -0.15em; padding: 0 0.15em; }
+    thead th { font-size: 0.75rem; }
+    thead th:nth-child(1) { width: 1.35rem; }
+    thead th:nth-child(2) { width: 2.7rem; }
+    .says { min-height: 6em; }
+  }
 </style>

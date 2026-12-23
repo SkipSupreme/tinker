@@ -1,222 +1,235 @@
 <script lang="ts">
-  // ShiftByOneBatch: visualize Karpathy's `get_batch`.
-  //
-  // A 1-D stream of token ids (rendered as character labels for clarity); a few
-  // random offsets sampled, each carving an `x = data[i:i+T]` row and a
-  // shifted-by-one `y = data[i+1:i+T+1]` row. The widget exposes:
-  //  • the batch size B
-  //  • the context length T
-  //  • a "resample" button (new random offsets)
-  //  • a "B·T predictions" readout (the answer to Step 17.3.7).
-
-  // Public-domain Shakespeare opening, character-level: the token stream we
-  // pretend is data[]. The actual ids do not matter for pedagogy.
-  const STREAM = `First Citizen: Before we proceed any further, hear me speak. Speak. You are all resolved rather to die than to famish? Resolved.`;
+  /**
+   * What a model trains on: pieces of text, and the same pieces again a little further
+   * along. The batch is the first one of the recorded run, with the loss on every guess
+   * by the weights it started from and by the ones it ended with.
+   */
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import Letter from '../m14/Letter.svelte';
+  import { percent } from '../m14/letters';
+  import batch from './first-batch.json';
+  import { fmt } from './row-vectors';
 
   interface Props {
-    initialB?: number;
-    initialT?: number;
+    /**
+     * piece  eight letters, and the learner lines up the answers
+     * batch  32 pieces of 64, and how much each guess cost
+     */
+    show?: 'piece' | 'batch';
   }
-  let { initialB = 4, initialT = 8 }: Props = $props();
+  let { show = 'piece' }: Props = $props();
 
-  let B: number = $state(initialB);
-  let T: number = $state(initialT);
-  let seed: number = $state(0);
+  const visible = (c: string): string => ({ ' ': '␣', '\n': '↵' })[c] ?? c;
+  /** Which of `count` equal parts a tap fell in. The first is 1. */
+  const part = (from: number, size: number, count: number): number => Math.min(count, Math.max(1, Math.ceil((count * from) / size)));
 
-  function rng(seed: number): () => number {
-    let s = seed | 0 || 1;
-    return () => {
-      s = (s * 1103515245 + 12345) & 0x7fffffff;
-      return s / 0x7fffffff;
-    };
+  // piece
+  const OPENING = 'First Citizen:\nBefore we proceed any further, hear me speak.\n\nAll:\nSpeak, speak.';
+  const SIZE = 8;
+  const FURTHEST = 3;
+  let start = $state(0);
+  let shift = $state(0);
+  /** How many letters of the piece it has read. */
+  let read = $state(5);
+  let letters = $state<HTMLElement>();
+  let hasSolved = false;
+  const reads = $derived(OPENING.slice(start, start + SIZE));
+  const answers = $derived(OPENING.slice(start + shift, start + shift + SIZE));
+  const isIn = (i: number, from: number): boolean => i >= from && i < from + SIZE;
+
+  function lineUp(): void {
+    if (shift !== 1 || hasSolved || !letters) return;
+    hasSolved = true;
+    celebrateCorrect(letters);
+  }
+  function chooseColumn(e: MouseEvent & { currentTarget: HTMLElement }): void {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    read = part(e.clientX - left, width, SIZE);
   }
 
-  const offsets: number[] = $derived.by(() => {
-    const r = rng(seed * 17 + B * 31 + T * 13 + 1);
-    const N = STREAM.length;
-    const arr: number[] = [];
-    for (let i = 0; i < B; i++) {
-      arr.push(Math.floor(r() * (N - T - 1)));
-    }
-    return arr;
+  // batch
+  const [PIECES, PLACES] = [batch.pieces.length, batch.pieces[0].length - 1];
+  const SHADES = 12;
+  /** Losses are in hundredths of a nat. From here on a square is as dark as it gets. */
+  const DARKEST = 600;
+  let isTrained = $state(false);
+  let piece = $state(1);
+  let place = $state(8);
+  const losses = $derived(isTrained ? batch.after : batch.before);
+  const average = $derived(losses.flat().reduce((a, b) => a + b, 0) / (PIECES * PLACES * 100));
+  const loss = $derived(losses[piece - 1][place - 1] / 100);
+  const text = $derived(batch.pieces[piece - 1]);
+  /** One path for each shade, so that 2,048 squares are 13 elements. */
+  const paths = $derived.by(() => {
+    const drawn = Array.from({ length: SHADES + 1 }, () => '');
+    losses.forEach((row, y) => row.forEach((l, x) => (drawn[Math.round(SHADES * Math.min(1, l / DARKEST))] += `M${x} ${y}h1v1h-1z`)));
+    return drawn;
   });
 
-  function display(c: string): string {
-    if (c === ' ') return '·';
-    if (c === '\n') return '↵';
-    return c;
+  function chooseSquare(e: MouseEvent & { currentTarget: SVGSVGElement }): void {
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+    place = part(e.clientX - left, width, PLACES);
+    piece = part(e.clientY - top, height, PIECES);
   }
-
-  function resample() {
-    seed = (seed + 1) | 0;
-  }
-
-  const preds = $derived(B * T);
 </script>
 
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">B</span>
-      <span class="meta-val">{B}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">T</span>
-      <span class="meta-val">{T}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">B · T = predictions / step</span>
-      <span class="meta-val">{preds}</span>
-    </div>
-  </header>
+  {#if show === 'piece'}
+    <p class="try">The answers are in the wrong place. Slide them until each one is the letter that comes next.</p>
 
-  <div class="stream-wrap">
-    <span class="stream-label">data[ ] :</span>
-    <div class="stream">
-      {#each [...STREAM] as ch, i (i)}
-        {@const inAny = offsets.some((o) => i >= o && i < o + T + 1)}
-        <span class="stream-cell" class:dim={!inAny}>{display(ch)}</span>
-      {/each}
-    </div>
-  </div>
+    <p class="source" aria-hidden="true">{#each OPENING as c, i (i)}<span class={{ reads: isIn(i, start), answers: isIn(i, start + shift) }}>{c === '\n' ? '↵' : c}</span>{#if c === '\n'}<wbr />{/if}{/each}</p>
 
-  <div class="batches">
-    {#each offsets as off, b}
-      <div class="batch-row">
-        <div class="batch-label">batch row {b}</div>
-        <div class="row x-row">
-          <span class="row-tag">x</span>
-          {#each Array(T) as _, t (t)}
-            <span class="cell x-cell">{display(STREAM[off + t])}</span>
-          {/each}
-        </div>
-        <div class="row y-row">
-          <span class="row-tag">y</span>
-          {#each Array(T) as _, t (t)}
-            <span class="cell y-cell">{display(STREAM[off + t + 1])}</span>
-          {/each}
-        </div>
+    <div class="rows">
+      <span class="name sea">it reads</span>
+      <span class="name teal">answer</span>
+      <!-- A slider does the same for a keyboard. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <div class="letters" bind:this={letters} role="img" aria-label="The letters it reads, and under each one its answer" onclick={chooseColumn}>
+        {#each reads as c, i (i)}
+          <span class={['column', { now: i === read - 1 }]}>
+            <b class={['sea', { later: i >= read }]}>{visible(c)}</b>
+            <b class={['teal', { later: i !== read - 1 }]}>{visible(answers[i])}</b>
+          </span>
+        {/each}
       </div>
-    {/each}
-  </div>
+    </div>
 
-  <div class="controls">
-    <label class="slider">
-      <span class="slider-label">batch size B = <strong>{B}</strong></span>
-      <input type="range" min="1" max="6" step="1" bind:value={B} aria-label="Batch size" />
-    </label>
-    <label class="slider">
-      <span class="slider-label">context T = <strong>{T}</strong></span>
-      <input type="range" min="3" max="16" step="1" bind:value={T} aria-label="Context length" />
-    </label>
-    <button type="button" class="btn-primary" onclick={resample}>↺ resample offsets</button>
-  </div>
+    <p class="says" role="status">
+      It has read <code>{reads.slice(0, read).replace(/[ \n]/g, visible)}</code> and the answer is <Letter is={answers[read - 1]} />.
+      {#if shift === 0}It has already read that, so it can copy.{:else if shift === 1}That's what comes next.{:else}That skips {shift === 2 ? 'one' : 'two'}.{/if}
+    </p>
 
-  <p class="caption">
-    Each row is one (<code>x</code>, <code>y</code>) training example pair. Position
-    <em>t</em> in <code>x</code> is supervised by position <em>t</em> in
-    <code>y</code>; and because the causal mask only lets the transformer see
-    <code>x[:t+1]</code> when predicting <code>y[t]</code>, each row gives <code>T</code>
-    honest next-token predictions in one forward pass. One step of training =
-    <code>B · T</code> = {preds} supervised examples.
-  </p>
+    <div class="sliders">
+      <label class="wide">
+        <span>Answers moved <strong>{shift}</strong> {shift === 1 ? 'letter' : 'letters'}</span>
+        <input type="range" min="0" max={FURTHEST} bind:value={shift} onchange={lineUp} />
+      </label>
+      <label>
+        <span>It has read <strong>{read}</strong> {read === 1 ? 'letter' : 'letters'}</span>
+        <input type="range" min="1" max={SIZE} bind:value={read} />
+      </label>
+      <label>
+        <span>Piece starts at letter <strong>{start}</strong></span>
+        <input type="range" min="0" max={OPENING.length - SIZE - FURTHEST} bind:value={start} />
+      </label>
+    </div>
+  {:else}
+    <p class="try">Every square is one guess. Tap a few, and then look at the same guesses after training.</p>
+
+    <div class="when" role="group" aria-label="Whose guesses">
+      <button type="button" class="chip" aria-pressed={!isTrained} onclick={() => (isTrained = false)}>Before training</button>
+      <button type="button" class="chip" aria-pressed={isTrained} onclick={() => (isTrained = true)}>After training</button>
+    </div>
+
+    <!-- The two sliders do the same for a keyboard. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <svg viewBox="0 0 {PLACES} {PIECES}" role="img" aria-label="{PIECES} rows of {PLACES} squares. The bluer a square, the bigger the loss." onclick={chooseSquare}>
+      {#each paths as d, i (i)}{#if d}<path {d} fill-opacity={i / SHADES} />{/if}{/each}
+      <rect x={place - 1} y={piece - 1} width="1" height="1" />
+    </svg>
+    <p class="scale">loss 0 <i></i> {DARKEST / 100} or more</p>
+
+    <p class="source passage">{#each text as c, i (i)}<span class={{ known: i < place, answers: i === place, later: i > place }}>{c === '\n' ? '↵' : c}</span>{#if c === '\n'}<wbr />{/if}{/each}</p>
+    <p class="says" role="status">
+      The answer was <Letter is={text[place]} />. The model gave it a chance of <span class="number">{percent(Math.exp(-loss))}</span>, so the loss is <strong>{fmt(loss, 2)}</strong>.
+    </p>
+
+    <div class="sliders">
+      <label><span>Piece <strong>{piece}</strong> of {PIECES}</span><input type="range" min="1" max={PIECES} bind:value={piece} /></label>
+      <label><span>Guess <strong>{place}</strong> of {PLACES}</span><input type="range" min="1" max={PLACES} bind:value={place} /></label>
+    </div>
+
+    <p class="average">The average of all {(PIECES * PLACES).toLocaleString('en-US')} squares is <strong>{fmt(average, 2)}</strong></p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sun) 45%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 700; }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  /* Every letter has to stay readable, so what comes later is grayer and lighter, never see-through. */
+  .later { color: var(--site-fg-muted); font-weight: 400; }
+  .known { font-weight: 700; }
 
-  .stream-wrap {
-    display: flex; align-items: flex-start; gap: 0.4rem;
-    background: var(--demo-stage); border-radius: 10px; padding: 0.5rem 0.6rem;
+  .source {
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+    font-family: var(--font-mono);
+    font-size: 0.9375rem;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
-  .stream-label {
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-    padding-top: 0.1rem;
-  }
-  .stream {
-    display: flex; flex-wrap: wrap; gap: 1px;
-    font-family: var(--font-mono); font-size: 0.82rem;
-    line-height: 1.45;
-    flex: 1;
-  }
-  .stream-cell {
-    min-width: 0.7rem; text-align: center;
-    color: var(--site-fg);
-  }
-  .stream-cell.dim {
-    color: color-mix(in srgb, var(--site-fg-muted) 45%, transparent);
-  }
+  /* Two stripes under the text, the answers below what it reads. */
+  .reads { box-shadow: 0 3px 0 var(--ink-sea); }
+  .answers { box-shadow: 0 3px 0 var(--demo-stage), 0 6px 0 var(--ink-teal); }
+  .reads.answers { box-shadow: 0 3px 0 var(--ink-sea), 0 6px 0 var(--ink-teal); }
 
-  .batches {
-    display: flex; flex-direction: column; gap: 0.5rem;
-  }
-  .batch-row {
-    display: flex; flex-direction: column; gap: 0.1rem;
-    padding: 0.4rem 0.55rem;
-    background: var(--demo-stage); border-radius: 10px;
-  }
-  .batch-label {
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--site-fg-muted);
-    text-transform: uppercase; letter-spacing: 0.08em;
-    margin-bottom: 0.15rem;
-  }
-  .row {
-    display: flex; align-items: center; gap: 2px;
-    font-family: var(--font-mono); font-size: 0.85rem;
-  }
-  .row-tag {
-    width: 1rem; color: var(--site-fg-muted);
-    font-size: 0.78rem;
-  }
-  .cell {
-    min-width: 1.3rem; padding: 0.12rem 0.3rem;
+  .rows { display: grid; grid-template: auto auto / max-content minmax(0, 1fr); gap: 0.35rem 0.5rem; }
+  .name { grid-column: 1; align-self: center; font-size: 0.875rem; font-weight: 600; }
+  /* The letters have a row of their own, so the grid would place them before a name that has none. */
+  .name.sea { grid-row: 1; color: var(--ink-sea-text); }
+  .name.teal { grid-row: 2; color: var(--ink-teal-text); }
+  .letters { display: grid; grid-row: 1 / span 2; grid-template: subgrid / repeat(8, minmax(0, 1fr)); cursor: pointer; }
+  .column { display: grid; grid-row: 1 / span 2; grid-template-rows: subgrid; padding: 0.25rem clamp(0.1rem, 0.6vw, 0.25rem); border: 2px solid transparent; border-radius: var(--radius-md); }
+  .column:hover { background: color-mix(in srgb, var(--site-fg) 6%, transparent); }
+  .column.now { border-color: var(--ink-orange); }
+  .rows b {
+    margin: 0 clamp(0px, 0.4vw, 0.2rem);
+    padding: 0.35rem 0;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
+    font-size: 1.125rem;
+    line-height: 1.4;
     text-align: center;
-    border-radius: 3px;
-    font-variant-numeric: tabular-nums;
   }
-  .x-cell {
-    background: color-mix(in srgb, var(--ink-sea) 22%, transparent);
-    border-bottom: 2px solid var(--ink-sea);
-  }
-  .y-cell {
-    background: color-mix(in srgb, var(--ink-coral) 22%, transparent);
-    border-bottom: 2px solid var(--ink-coral);
-  }
+  b.sea { background: color-mix(in srgb, var(--ink-sea) 22%, transparent); }
+  b.sea.later { background: color-mix(in srgb, var(--ink-sea) 9%, transparent); }
+  b.teal { background: color-mix(in srgb, var(--ink-teal) 26%, transparent); }
+  b.teal.later { background: color-mix(in srgb, var(--ink-teal) 10%, transparent); }
 
-  .controls { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: flex-end; }
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; flex: 1; min-width: 8rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input { width: 100%; accent-color: var(--ink-sun); }
+  .says { min-height: 3em; line-height: 1.5; }
+  .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.5rem 1.75rem; }
+  .sliders label { display: grid; }
+  .wide { grid-column: 1 / -1; }
+  strong, .number { font-variant-numeric: tabular-nums; }
 
-  .btn-primary {
-    border-radius: 999px; padding: 0.32rem 0.95rem;
-    font-size: 0.85rem; font-weight: 600; cursor: pointer;
-    background: var(--ink-sun); color: var(--cta-fg); border: 1px solid var(--ink-sun);
-    transition: transform 120ms ease;
+  .when { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .chip {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
   }
-  .btn-primary:hover { transform: translateY(-1px); }
+  .chip:hover { border-color: var(--river); }
+  .chip[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .caption { margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55; }
-  .caption code {
-    background: var(--demo-stage); padding: 0 0.3rem; border-radius: 3px;
-    font-family: var(--font-mono); font-size: 0.85rem;
+  svg { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); background: var(--demo-stage); cursor: pointer; }
+  svg path { fill: var(--ink-sea); stroke: var(--demo-stage); stroke-width: 0.1; }
+  svg rect { fill: none; stroke: var(--ink-orange); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  .scale { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; white-space: nowrap; color: var(--site-fg-muted); }
+  .scale i { width: 6rem; height: 0.7rem; border-radius: 3px; background: linear-gradient(to right, transparent, var(--ink-sea)); box-shadow: 0 0 0 1px var(--demo-card-border); }
+  .average strong { font-size: 1.5rem; }
+
+  /* Room for the longest sentence and for four lines of text, so that the sliders below them stay put. */
+  @media (max-width: 480px) {
+    .says { min-height: 6em; }
+    .passage { min-height: calc(4 * 1.9em + 1.5rem); }
+  }
+  @media (max-width: 360px) {
+    .source { padding-inline: 0.75rem; font-size: 0.875rem; }
   }
 </style>

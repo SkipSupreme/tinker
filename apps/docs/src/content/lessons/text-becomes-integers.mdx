@@ -1,8 +1,9 @@
 ---
 title: Text becomes integers
 module: m17-tokenization-sampling
-summary: The model never sees characters or bytes. It sees integer ids into a fixed vocabulary, picked once when the tokenizer was trained. Three flavors of tokenizer (character, word, subword) and the costs of each.
-estimatedMinutes: 14
+summary: A model never sees a letter. Something cuts the text up first and gives every piece a number, and where it cuts decides what the model can know.
+transformer: "Your model's tokenizer is a list of 65 characters, and a character's number is its place in that list. `First` goes in as 18, 47, 56, 57, 58, and each of those picks a row out of the embedding table. The same 65 rows are used once more at the other end, to score what comes next."
+estimatedMinutes: 10
 order: 1
 prereqs:
   - counting-the-cost
@@ -19,86 +20,125 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import TokenInspector from '../../components/demos/TokenInspector.svelte';
 
-<Step title="The interface, restated">
-For the entire transformer arc you have been thinking about token sequences. Time to look at the boundary where text turns into them.
-
-The model never sees a string. It never sees a UTF-8 byte. The forward pass starts with an embedding lookup, and the input to that lookup is an integer, an index into the model's vocabulary. The vocabulary is a fixed list of strings, picked once at *tokenizer-training time* and shipped alongside the weights.
-
-Two functions live at this boundary:
-
-$$
-\mathrm{encode}: \text{string} \to \text{list of ids},\qquad \mathrm{decode}: \text{list of ids} \to \text{string}
-$$
-
-That's the whole interface. Everything in M11–M16 sits on the right of `encode`. Everything in this lesson sits on the left.
-</Step>
-
-<Step title="The default failure mode">
-Type your name into the widget below. Then try `strawberry`. Then try a number. The default mode is BPE, a real subword tokenizer trained inline on a paragraph of Shakespeare.
+<Step title="What the model gets">
+In 2024 people noticed that the best language models in the world couldn't count the r's in *strawberry*. Two, they said.
 
 <TokenInspector client:visible />
 
-`strawberry` is not a token. It is three tokens, none of which are words. The colored chunks are the actual integers the model receives. If you ask GPT-4 "how many R's are in strawberry," the model is being handed three ids and asked to count letters in chunks it has no built-in operation to look inside.
+This is what GPT-2 gets when you ask. The question is cut into pieces, and the model is handed the numbers under them. It never sees what's written in the boxes. Where you wrote *strawberry* it gets 41236, and there are no r's in 41236. The models of 2024 had longer lists of pieces and the same problem.
 
-The model isn't bad at counting. It is doing something else entirely.
+You met **tokens** in [Module 14](/lessons/predicting-the-next-character/), where a table of pairs wrote one character after another and every character was a token. They don't have to be that small. A **tokenizer** decides where to cut and which number each piece gets, and it's done before the model starts.
 </Step>
 
-<Step title="Character-level: every codepoint is a token">
-The simplest possible tokenizer. The vocabulary is just the set of distinct characters that appear in the corpus. For Shakespeare, that's 65: 52 letters (cased), 10 digits, 13 symbols/whitespace. Switch the widget above to `character` and watch each glyph become its own colored chunk.
+<Step title="One character at a time">
+The plainest tokenizer is the one your model uses. Put every character that's in the text on a list, in order. A character's number is its place on the list.
 
-The capstone (M18) trains on the tiny-shakespeare corpus with exactly this tokenizer. 1,115,394 characters total, split 90/10 into a 1,003,854-character training stream and a 111,540-character validation stream.
+```python
+chars = sorted(set(text))
 
-Two strengths of character-level:
+def encode(s):
+    return [chars.index(c) for c in s]
 
-- **No out-of-vocabulary problem.** Every input is representable.
-- **Tiny vocabulary.** $\lvert V \rvert = 65$ means the embedding table and the unembedding matrix are minuscule. At $d_{\text{model}} = 128$, that's $65 \times 128 = 8{,}320$ parameters per matrix. Practically free.
+def decode(ids):
+    return "".join(chars[i]
+                   for i in ids)
+```
 
-One serious cost: every word becomes ~5 tokens, so the sequence the transformer has to process is ~5× longer than it would be with a word-level tokenizer. Attention is $O(T^2)$. Five times the tokens means twenty-five times the attention cost. Long sequences are how character-level pays for the rest.
+For the plays, `encode("First")` gives `[18, 47, 56, 57, 58]`, and `decode` looks the numbers up again to get the text back.
+
+Press Characters up there and type `é` or `8`. They turn red. The plays don't have either, so they aren't on the list, and your model can neither read them nor write them.
 </Step>
 
 <StepCheck
   id="text-becomes-integers#tiny-shakespeare-char-vocab-65"
-  title="Char-level tiny-shakespeare"
-  prompt="vocab_size = "
+  title="How long is the list?"
+  prompt="vocabulary ="
   answer={65}
-  tolerance={0.5}
-  hint="Tiny-shakespeare contains 65 distinct characters: cased letters + digits + a handful of punctuation and whitespace."
+  hint="However often a character comes up, it's on the list once. And a space is a character like any other."
+  why="That's 26 + 26 + 10 + 1, and then one for the space and one for the line break. How long the text is doesn't matter."
+  mistakes={{
+    1115394: "That's how many tokens the whole text makes. The vocabulary lists each different one once.",
+    64: "You're one short. The space and the line break both need a number.",
+    63: "You're two short. A space and a line break need numbers too.",
+  }}
 >
-**What is `vocab_size` for the character-level tokenizer on tiny-shakespeare?**
+A text is written with 26 capitals, 26 small letters, 10 punctuation marks, the digit 3, spaces and line breaks. It's 1,115,394 characters long. A tokenizer reads it one character at a time. How many tokens are in its vocabulary?
 </StepCheck>
 
-<Step title="Word-level: vocab explodes, OOV strikes">
-Switch the widget to `word`. Now every whitespace-separated unit is its own token. Punctuation gets its own token. This feels intuitive, because it's how humans segment language.
+<StepCheck
+  id="text-becomes-integers#number-of-small-e"
+  title="Look one up"
+  prompt="number of `e` ="
+  answer={43}
+  hint="Find the number of `a` first. How many characters are in front of it on the list?"
+  why="13 + 26 = 39 characters come before the small letters, so `a` is number 39. `e` is four further on."
+  mistakes={{
+    44: "You're counting from 1. The first character on the list is number 0.",
+    17: "That's the capital `E`. To a tokenizer `E` and `e` have nothing to do with each other.",
+    42: "Count on from `a`, which is number 39. Then `b` is 40.",
+  }}
+>
+A tokenizer has 65 characters on its list. First come 13 marks and spaces, then the capitals from `A` to `Z`, then the small letters from `a` to `z`. It counts from 0. What number does a small `e` get?
+</StepCheck>
 
-Two reasons it doesn't scale:
+<Step title="One word at a time">
+You could also give every word a number. The Words button does that with the 13,906 words and marks in the part of the plays your model trains on. Your name is probably red. So is `strawberry`, because Shakespeare only wrote `strawberries`, and on a list of words those are two different things that happen to look alike.
 
-- **Vocabulary explosion.** English has hundreds of thousands of distinct word forms (`run`, `runs`, `ran`, `running`, `runner`, `runners`, `rerun`, `outrun`...). Modern dictionary-style tokenizers built this way sit around $\lvert V \rvert = 500{,}000$ or more.
-- **Out-of-vocabulary at inference.** Any string the tokenizer didn't see during training has no id. Old NLP systems had a special `<UNK>` token for this. Models trained with `<UNK>` learn to *predict* `<UNK>` in places where the real next token was rare, which means they hallucinate "unknown" instead of producing the actual word.
+A longer list helps, but there's always another word. Half of the words on this one came up once. When it goes on to the last tenth of the plays, which it hasn't seen, one word in 15 is missing.
 
-The vocab cost is real. The embedding table at the top of the model is $\lvert V \rvert \times d_{\text{model}}$. The unembedding at the bottom (often weight-tied, same matrix transposed) is the same shape. Doubling the vocabulary doubles both.
+Every word on the list also needs a row in the embedding table, whether it comes up once or ten thousand times.
 </Step>
 
 <StepCheck
   id="text-becomes-integers#word-level-embed-mb"
-  title="What word-level costs you"
-  prompt="MB = "
+  title="What a long list costs"
+  prompt="megabytes ="
   answer={256}
-  tolerance={2}
-  hint="500,000 entries × 128 dims × 4 bytes (float32) = 256 MB. Just for the embedding table, and the unembedding doubles it."
+  hint="How many numbers are in the whole table? Then turn those into bytes."
+  why="500,000 rows of 128 make 64 million numbers, and each of them takes 4 bytes. That's before the model has done anything with them."
+  mistakes={{
+    64: "That's how many million numbers there are. Each one takes 4 bytes.",
+    2: "That's 4 bytes for each word. Every word has a whole row of 128 numbers.",
+    244.140625: "You counted 1,048,576 bytes to a megabyte. Here it's a round million.",
+  }}
 >
-A word-level English tokenizer with $\lvert V \rvert = 500{,}000$ entries paired with $d_{\text{model}} = 128$ in float32. **What's the embedding-table size in megabytes?**
+A tokenizer knows 500,000 English words. The model keeps a row of 128 numbers for each of them, and one number takes 4 bytes. How many megabytes is that table, with a million bytes to the megabyte?
 </StepCheck>
 
-<Step title="Subword: the compromise that won">
-Character-level is too long. Word-level is too big and has an OOV problem. Subword tokenization picks pieces somewhere in between: common words become a single token, rare words decompose into smaller chunks the tokenizer has seen before.
+<Step title="Something in between">
+Big models use pieces. A piece can be a whole word like `␣the`, a part of one like `berry`, or a single character. A common word has a number of its own, and a rare one gets put together from parts. Nothing is ever missing.
 
-The dominant subword algorithm is **byte-pair encoding** (BPE). Train it once on a corpus, ship the resulting merge list with the model, and you get:
+The 50,257 pieces in the picture are the real ones from GPT-2, and so are their numbers. Nobody picked them by hand. In the next lesson you'll make a few yourself.
 
-- Common words (`the`, `and`, `with`) become single tokens.
-- Inflections (`runs`, `running`) usually share a stem token plus a suffix token.
-- Brand-new words still tokenize without `<UNK>`; they just decompose into more pieces.
-
-GPT-2 and GPT-3 use BPE over raw UTF-8 bytes (vocab ≈ 50,257). GPT-4 uses a larger byte-level BPE (`cl100k_base`, vocab ≈ 100,000). LLaMA uses a different family (SentencePiece) with similar economics.
-
-The tokenizer in this widget's BPE mode is real. It was trained inline on a paragraph of Shakespeare, with 64 merges. It is small: the merge table fits on one screen, and you can see exactly which pieces it learned. Click "show merge table" to inspect what it's actually doing under the hood. Next lesson: how it got there.
+You do lose something. A model that reads characters gets ten numbers for *strawberry*, and three of them are the same, so it has a fair chance of learning to count. In pieces, that's gone before it starts.
 </Step>
+
+<Step title="What it costs you">
+Here are the plays, cut all three ways. (The words leave out the spaces.) The last column is the size of the embedding table with 64 numbers for each token, like yours.
+
+| | Tokens in the plays | Numbers in the table |
+|---|---|---|
+| Characters | 1,115,394 | 4,160 |
+| Pieces | 338,025 | 3,216,448 |
+| Words | 251,585 | 889,984 |
+
+With pieces the text is 3.3 times shorter. The 64 tokens your model can look back on would cover about 211 characters. That's a big gain, and it's why everybody with a big model takes it.
+
+But the table alone would be more than 15 times as big as your whole model, and the plays never touch three quarters of it. For a small model with a small text, characters are the better deal. The price is that yours has to learn to spell *Romeo* before it can do anything else with the name.
+</Step>
+
+<StepCheck
+  id="text-becomes-integers#four-characters-a-token"
+  title="What a short text saves"
+  prompt="times as many ="
+  answer={16}
+  tolerance={0.1}
+  hint="How many tokens does each of them make? Then think about how the number of pairs grows with the length."
+  why="It's 1,200 tokens against 300. There are 4 times as many tokens doing the looking, and each has 4 times as many to look at."
+  mistakes={{
+    4: "That's how many times as many tokens there are. Each of them also has more to look at.",
+    8: "That's 4 × 2. The number of pairs grows with the square of the length.",
+  }}
+>
+A text is 1,200 characters long. One tokenizer reads it a character at a time, and another cuts it into pieces of 4 characters on average. Attention gives a score to every pair of tokens. About how many times as many pairs are there with the first tokenizer?
+</StepCheck>

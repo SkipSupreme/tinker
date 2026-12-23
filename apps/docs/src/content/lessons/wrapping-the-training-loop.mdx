@@ -1,8 +1,9 @@
 ---
-title: Wrapping the training loop around the transformer
+title: The training loop, line by line
 module: m17-tokenization-sampling
-summary: From a 1-D stream of token ids to a working data loader, batched NLL across all positions, and AdamW with warmup, cosine decay, and gradient clipping. The training loop is the outside of the transformer; the forward pass from M16 sits inside it, untouched.
-estimatedMinutes: 18
+summary: A text is full of questions, and it brings its own answers. You'll cut the plays into 2,048 of them at a time and read the loop that learns from them.
+transformer: "This is the loop your model trains with. Every step cuts 32 pieces of 64 characters out of the plays, asks 2,048 questions, and moves all 206,016 weights once. After 2,000 steps it has answered about four million of them."
+estimatedMinutes: 16
 order: 3
 prereqs:
   - how-a-tokenizer-is-built
@@ -18,146 +19,221 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ShiftByOneBatch from '../../components/demos/ShiftByOneBatch.svelte';
 
-<Step title="What this lesson is, and isn't">
-M16 ended with the full transformer forward pass. Tokens at the bottom, attention + FFN blocks in the middle, an unembedding at the top, a softmax over the vocabulary at the very end. That entire stack is *one function*, $f_\theta(\text{ids}) \to \text{logits}$.
+<Step title="It brings its own answers">
+<ShiftByOneBatch client:visible />
 
-The training loop is what you wrap around that function to make $\theta$ get good. It does not change the forward pass. It does not change the architecture. It samples batches, computes a loss, runs backprop, and steps an optimizer, all of which you've seen separately in earlier modules. This lesson assembles them in the order they actually run.
-</Step>
+After `Firs` comes a `t`, and after `First` comes a space. Nobody had to sit down and mark that. In a text, the answer to every question is the next letter, so the answers are the same text one letter further along.
 
-<Step title="The corpus is one tensor">
-Step zero: tokenize the entire training corpus, once, and concatenate the result into a single 1-D tensor of integer ids. For tiny-shakespeare-character that's 1,115,394 ids. The tokenizer is the boundary you crossed in the last two lessons; everything after it is integer math.
+Leave them where they were, and the model gets asked for a letter it has already read. We trained one like that. Its loss went to 0.000, because it learned to copy. Then we asked it what comes next, and it scored 21. Guessing blindly scores 4.17.
 
-Then split off a validation suffix. nanoGPT's convention for tiny corpora is a contiguous 90/10 split; the last 10% of the stream is held out and never touched during training:
-
-```python
-data = encode(text)            # one long 1-D tensor, length 1,115,394
-n = int(0.9 * len(data))
-train_data = data[:n]          # 1,003,854 tokens
-val_data   = data[n:]          # 111,540 tokens
-```
-
-A contiguous split, not a shuffle. Why? Because the model is autoregressive: it reads sequences. Random per-token shuffling would leak validation tokens into training contexts and back. A clean tail is the honest version.
+Move them two letters along and it never gets asked for the very next one, which is the only one it needs when it writes.
 </Step>
 
 <StepCheck
-  id="wrapping-the-training-loop#train-tokens-90-10-split"
-  title="Train tokens after the split"
-  prompt="train_tokens = "
-  answer={1003854}
-  tolerance={2}
-  hint="0.9 × 1,115,394 = 1,003,854.6, rounded down by `int()` to 1,003,854."
+  id="wrapping-the-training-loop#last-answer-of-a-piece"
+  title="Cut a piece yourself"
+  prompt="last answer ="
+  answer={15}
+  hint="Write down the four numbers the model reads. Then write what comes right after each of them."
+  why="It reads 56, 57, 58, 1. The answers start one place later and are 57, 58, 1, 15."
+  mistakes={{
+    1: "That's the last one it reads, if you count places from 0. Its answer is the one after it.",
+    47: "That's two places further than the last one it reads. The answers are only one place along.",
+    58: "Check where the piece starts. The 18 is at place 0, so place 2 has the 56.",
+  }}
 >
-Tiny-shakespeare-character has 1,115,394 tokens. With a 90/10 contiguous split, **how many train tokens?**
+A tokenizer has turned a text into these numbers. The 18 is at place 0.
+
+`18, 47, 56, 57, 58, 1, 15, 47`
+
+You cut out a piece of 4 for a model to read, starting at place 2. Each of the four has an answer. What's the last of those answers?
 </StepCheck>
 
-<Step title="One batch, B random offsets">
-The training step samples $B$ random positions in the train stream. From each position, it carves a context window of length $T$ as `x`, and the same window shifted by one as `y`. Karpathy's `get_batch` is four lines:
+<Step title="Sixty-four questions in one go">
+Step along the piece again. Every column asks something different. With one letter to go on, what's the second? With two, what's the third?
 
-```python
-def get_batch(split):
-    data = train_data if split == 'train' else val_data
-    ix = torch.randint(len(data) - T - 1, (B,))
-    x = torch.stack([data[i : i+T]   for i in ix])
-    y = torch.stack([data[i+1 : i+T+1] for i in ix])
-    return x, y
-```
+The model answers all of them in the same pass. That works because of the mask, which you met in [Module 15](/lessons/three-projections/). It keeps every letter from looking at the ones after it, so none of them can see its own answer, even though the answers are all sitting there in the row.
 
-That's it. `x` has shape `(B, T)`. `y` has the same shape, shifted by one position. Watch what that looks like:
-
-<ShiftByOneBatch client:visible />
-
-Drag the sliders to feel the trade. Larger `T` means more next-token predictions per row, but a longer attention window. Larger `B` means more independent rows in parallel. The product `B · T` is the supervision count per gradient step.
+Yours reads pieces of 64 characters, so each one asks it 64 questions. The first of them has a single letter to go on, and the last has all 64.
 </Step>
 
-<Step title="The shifted-by-one trick">
-Why shift by one? Because the transformer's causal mask (M15) ensures that at position $t$ in the forward pass, the model has only seen `x[:t+1]`. So predicting `y[t]` from that prefix is honest next-token supervision, with no information leak.
+<Step title="Cutting them out">
+Before any of that, the tokenizer turns the plays into one long list of 1,115,394 numbers. The last tenth is put aside, and the model never trains on it.
 
-This means one row gives you $T$ training examples instead of one. Position 0 predicts position 1. Position 1 predicts position 2. Position 7 predicts position 8. All in the same forward pass, sharing all the same attention computation. The cross-entropy loss is averaged over every position in every row:
+```python
+ids = torch.tensor(encode(text))
+cut = int(0.9 * len(ids))
+train, held = ids[:cut], ids[cut:]
 
-$$
-\mathcal{L} \;=\; -\frac{1}{B \, T} \sum_{b=1}^{B} \sum_{t=1}^{T} \log p_\theta\!\left(y_{b,t} \;\big|\; x_{b,1:t}\right)
-$$
+def get_batch(n):
+    last = len(train) - 64
+    starts = torch.randint(last, (n,))
+    x = [train[i : i+64]
+         for i in starts]
+    y = [train[i+1 : i+65]
+         for i in starts]
+    return (torch.stack(x),
+            torch.stack(y))
+```
 
-That averaging is the part that gets people. If you compute the loss only at the *last* position of each row, you're throwing away $T - 1$ of every $T$ gradient signals, and your training is roughly $T$ times slower than it should be. nanoGPT computes loss everywhere. So does GPT.
+`starts` has `n` places picked at random. `x` has the piece that starts at each of them, one to a row, and `y` has the same pieces one character later. The moving along you did by hand is the `+1`.
+
+The part put aside is one block from the end. If you picked single characters here and there instead, the model would train on what's left and right of every one of them.
+</Step>
+
+<StepCheck
+  id="wrapping-the-training-loop#where-can-a-piece-start"
+  title="Mind the end"
+  prompt="places ="
+  answer={6}
+  hint="Try the piece that starts at place 6. Which places does it read, and where would its last answer be?"
+  why="It can start at places 0 to 5. The one that starts at 5 reads places 5 to 8, and its last answer is at 9, the very end of the text. That's $10 - 4$, the same as `len(train) - 64` in the code."
+  mistakes={{
+    7: "The seventh would start at place 6 and read 6, 7, 8 and 9. Then there's nothing left to be its last answer.",
+    5: "The piece that starts at place 5 still fits. Its last answer is the last character of the text.",
+    10: "A piece that starts near the end would run out of text.",
+  }}
+>
+A text is 10 characters long, at places 0 to 9. You cut out pieces of 4 characters. Every character in a piece needs an answer, which is the one after it in the text. At how many places can a piece start?
+</StepCheck>
+
+<Step title="2,048 guesses, one number">
+<ShiftByOneBatch client:visible show="batch" />
+
+This is the first batch of the run we recorded. Every row is a piece, and every square is one guess. The bluer it is, the more the answer surprised the model.
+
+Before training one guess is about as bad as the next. After training the blue has faded inside most words, but less so where a new one starts, because by then the hard part is knowing which word it will be. Here the first letter of a word costs 2.91 on average, and the letters inside words cost 1.46.
+
+The worst guess of all is in the second row, at place 26. The model had read `It is an here` and gave a space a chance of 66%. The word was *heretic*.
+
+The loss is the average of all the squares. It came to 4.19 for this batch, which is the first point on our loss curve. The backward pass starts from that one number.
 </Step>
 
 <StepCheck
   id="wrapping-the-training-loop#supervision-per-step-B-T"
-  title="Predictions per step"
-  prompt="examples = "
+  title="A bigger batch"
+  prompt="guesses ="
   answer={4096}
-  tolerance={0.5}
-  hint="Each of B rows produces T supervised next-token predictions: B · T = 64 · 64 = 4,096."
+  hint="How many questions does a single piece ask?"
+  why="Every piece asks 64 questions, one after each of its characters, and there are 64 pieces."
+  mistakes={{
+    64: "That's one guess for each piece. A piece asks something after every one of its characters.",
+    128: "That's 64 + 64. Every one of the 64 pieces asks 64 questions.",
+    4032: "You left one out in each piece. The last character has an answer too. It's the one that comes right after the piece in the text.",
+  }}
 >
-With $B = 64$ and $T = 64$, **how many supervised next-token predictions does one gradient step produce?**
+A model trains on 64 pieces of text at each step, and every piece is 64 characters long. How many guesses does it get marked on in one step?
 </StepCheck>
 
-<Step title="The training loop, in full">
-You have the forward pass (M16). You have the data loader (above). You have the loss (NLL, averaged over $B \cdot T$ positions). You have the optimizer (AdamW, from M10).
-
-The whole training loop is six lines:
+<Step title="Once around the loop">
+You met this loop in [Module 10](/lessons/schedules-and-pathologies/), with the whole recipe around it. By now you know what's inside every line.
 
 ```python
-for step in range(max_iters):
-    x, y = get_batch('train')
-    logits = model(x)                                     # (B, T, V)
-    loss = F.cross_entropy(logits.view(-1, V), y.view(-1))
-    optimizer.zero_grad(set_to_none=True)
+for step in range(2000):
+    for group in opt.param_groups:
+        group["lr"] = rate(step)
+    x, y = get_batch(32)
+    loss = F.cross_entropy(
+        model(x).flatten(0, 1),
+        y.flatten())
+    opt.zero_grad()
     loss.backward()
-    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-    optimizer.step()
+    torch.nn.utils.clip_grad_norm_(
+        model.parameters(), 1.0)
+    opt.step()
 ```
 
-Read it with no surprise. Sample a batch. Forward. Loss. Zero grads. Backward. Clip. Step. Loop.
-
-The two pieces that haven't appeared elsewhere in the course:
-
-- **`set_to_none=True`** is a small memory-and-speed optimization. It tells PyTorch to drop the `.grad` tensors entirely instead of zeroing them in place. The next backward pass allocates fresh ones.
-- **`clip_grad_norm_(..., 1.0)`** is the gradient-clipping line below.
+- `rate(step)` sets the learning rate. It climbs for 100 steps and then comes down along a cosine.
+- `get_batch(32)` cuts 32 new pieces, and the same 32 one character later.
+- `model(x)` is everything you put together in [Module 16](/lessons/stacking-n-and-the-full-forward-pass/). At each of the 2,048 places it gives all 65 characters a score.
+- `flatten` lays the 32 pieces end to end, so there's one list of guesses and one list of answers.
+- `cross_entropy` turns the scores into chances, takes minus the log of the chance each answer got, and averages.
+- `zero_grad()` clears out the slopes of the step before. PyTorch would add the new ones to them, like your own class did in [Module 12](/lessons/build-the-value-class/).
+- `backward()` works out a slope for each of the 206,016 weights.
+- `clip_grad_norm_` shrinks all the slopes together if the whole gradient is longer than 1.
+- `opt.step()` moves the weights.
 </Step>
 
-<Step title="Gradient clipping">
-Sometimes a single batch produces a gigantic gradient. Maybe the batch had a string of rare tokens. Maybe the loss spiked because the model got confidently wrong. Whatever the reason, applying that gradient at the current learning rate would step the parameters far enough to wreck the run.
+<StepCheck
+  id="wrapping-the-training-loop#rows-after-flatten"
+  title="Follow the shapes"
+  prompt="rows ="
+  answer={128}
+  hint="`flatten(0, 1)` joins the first two sizes and leaves the last one alone. What does one row stand for?"
+  why="Each row is one guess, with a score for all 65 characters. There are $8 \times 16$ guesses, and `y.flatten()` has as many answers."
+  mistakes={{
+    8320: "That's every score in one long line. The last size, 65, stays as it is, because each guess needs its 65 scores together.",
+    24: "That's 8 + 16. Each of the 8 pieces has 16 places.",
+    1040: "That joins the last two sizes, 16 and 65. `flatten(0, 1)` joins the first two.",
+  }}
+>
+A model reads 8 pieces of 16 characters. At every place it gives each of 65 characters a score, so `scores` has the shape 8 × 16 × 65. How many rows does `scores.flatten(0, 1)` have?
+</StepCheck>
 
-Gradient clipping is cheap insurance. Compute the global L2 norm of the gradient: flatten every parameter's gradient into one big vector and take its length. If that length is greater than a threshold $c$ (typically 1.0), rescale the entire gradient down so its length is exactly $c$:
+<StepChoice
+  id="wrapping-the-training-loop#which-line-moves-weights"
+  title="Who does the moving?"
+  single
+  hint="Think of what each line leaves behind. Which ones only work something out?"
+  why="Everything before it only gets the slopes ready. That's why you can put a line like the clipping in between."
+>
+You print one of the model's weights after every line of a training step. After which line has it changed?
 
-$$
-g \;\leftarrow\; g \cdot \min\!\left(1,\ \frac{c}{\|g\|_2}\right)
-$$
+<Choice why="That's a grade for the guesses. It says how bad they were and leaves the model alone.">`cross_entropy`</Choice>
+<Choice why="That works out the slope of every weight and stores it in `.grad`. The weights themselves stay where they are.">`backward()`</Choice>
+<Choice why="That may shrink the slopes. It never touches the weights.">`clip_grad_norm_`</Choice>
+<Choice correct>`opt.step()`</Choice>
+</StepChoice>
 
-When the gradient is small, this does nothing. When it spikes, it rescales the step without changing its direction. Two lines of code, eliminates almost every "loss exploded out of nowhere" failure mode.
+<Step title="Leave a line out">
+The surest way to find out what a line is for is to take it out and run it all again. We did that five times, with something else left out each time. This is the loss at the end, on text the model had never seen.
+
+| What we left out | Loss |
+|---|---|
+| Nothing | 1.79 |
+| The `+1` in `get_batch` | 21 |
+| All but the last question of each piece | 2.35 |
+| `zero_grad()` | 2.12 |
+| The warmup | 1.80 |
+| The clipping | 1.78 |
+
+None of them crashed, and nothing complained. You'd only know by the number.
+
+Without `zero_grad()` the model drags the slopes of every old batch along. It ends up behind a table that counts runs of three characters, which scores 2.05.
+
+Asking only the last question of each piece takes about as much work, and a step gets 32 answers out of it where it could have had 2,048. We were nice enough to test that one on the last question too. The full run scores 1.77 there.
 </Step>
 
-<Step title="Warmup, then cosine decay">
-The learning rate is not constant. It follows a schedule with two phases:
+<Step title="Two lines for bigger models">
+The last two rows are the ones you met in Module 10. On a model this small the warmup and the clipping buy nothing, and people with big models still won't go without them.
 
-1. **Linear warmup** for the first $W$ iterations (typically 100–2000 depending on scale). The learning rate climbs from 0 to its peak $\eta_{\max}$. Why warmup? AdamW's running statistics (the exponentially-weighted moving averages of gradient and squared gradient) are zero at iter 0 and need a few hundred steps to stabilize. Stepping at full $\eta$ before they stabilize causes the spikes that gradient clipping then has to clean up. Better to not have the spikes.
-2. **Cosine decay** for the rest of training. The learning rate falls from $\eta_{\max}$ to a small floor $\eta_{\min}$ following half a cosine wave:
+When Meta trained OPT, which has 175 billion weights, the loss kept blowing up. What helped was to lower the learning rate and start again from an earlier copy of the weights. Clipping at 0.3 instead of 1 helped as well. A year later Mitchell Wortsman and colleagues trained models of many sizes and found that a longer warmup makes a run less touchy about its learning rate, most of all in the biggest ones.
 
-$$
-\eta_t \;=\; \eta_{\min} + \tfrac{1}{2}(\eta_{\max} - \eta_{\min})\!\left[1 + \cos\!\left(\pi \cdot \tfrac{t - W}{D - W}\right)\right]
-$$
-
-Cosine is the dominant choice in modern training. It decays smoothly, spends a long time near peak before falling off, and crucially, ends near zero, so the final iterations are tiny correction steps rather than full-strength updates. The model "settles."
+On yours they cost next to nothing, so they stay in.
 </Step>
 
 <StepCheck
   id="wrapping-the-training-loop#iter-0-loss-log-65"
-  title="Iter-0 loss on tiny-shakespeare-char"
-  prompt="loss ≈ "
-  answer={4.17}
-  tolerance={0.07}
-  hint="A model with output ≈ uniform over 65 tokens has per-token NLL = ln 65 ≈ 4.17 nats."
+  title="Before the first step"
+  prompt="loss ="
+  answer={4.17439}
+  tolerance={0.01}
+  hint="What chance does it give the right character? The loss is the surprise at that."
+  why="Every character gets $\frac{1}{65}$, and $-\ln\frac{1}{65} = \ln 65 \approx 4.17$. If your loop starts far above that, the model is sure of itself before it has seen anything, and something is set up wrong."
+  mistakes={{
+    '1/65': "That's the chance it gives the right character. The loss is minus the natural log of that.",
+    65: "That's how many characters it can't choose between. Take the natural log of it.",
+    6.02237: "That's in bits, with a logarithm to base 2. The loss here uses the natural log.",
+    1.81291: "That's the logarithm to base 10. The loss uses the natural log.",
+  }}
 >
-Tiny-shakespeare-char has $\lvert V \rvert = 65$. With reasonable initialization, the model's output distribution at iter 0 is approximately uniform. **What is the expected initial training loss in nats?**
+You've written a training loop of your own for a model that knows 65 characters, and you print the loss before the first step. The model hasn't learned anything yet, so it gives every character about the same chance. What should the loss be, if everything is wired up right?
 </StepCheck>
 
-<Step title="What you would actually see">
-Wire all of this up against a small transformer (4 layers, 4 heads, $d = 128$, $T = 64$, ~200k parameters, capstone size). Train on tiny-shakespeare-char with $B = 64$, $\eta_{\max} = 10^{-3}$, 100-iter warmup, cosine decay over 5,000 iterations.
-
-Start point: $\ln 65 \approx 4.17$ nats. After ~100 iters of warmup, loss drops fast; by iter 500 it's around 1.7. By iter 2,000 it's around 1.4. Final val loss around 1.5, a perplexity near 4.5.
-
-That curve is the same shape, scaled, at every model size from a 200k-parameter character model up to GPT-3. Initialize near $\log \lvert V \rvert$, drop fast in the first few percent of training, slow plateau for the rest. Next lesson: how to read it.
+<Step title="Where it runs">
+This loop is what's behind the button in the last module. It goes around 2,000 times in a minute or two, and all you see of it is one number at every step. Next, you'll learn to read that number.
 </Step>

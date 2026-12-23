@@ -1,8 +1,9 @@
 ---
-title: How distributions become text
+title: From 65 scores to one letter
 module: m17-tokenization-sampling
-summary: The autoregressive loop wrapped around the M16 forward pass. Why argmax fails for open-ended LMs. Temperature, top-k, top-p as logit-space transforms in a fixed pipeline. Beam search and why we don't use it. The KV cache as the reason inference is O(T) instead of O(T²).
-estimatedMinutes: 22
+summary: All your model ever hands you is a row of 65 scores. Three knobs and a throw of the dice turn it into a letter, and then it starts again with one letter more.
+transformer: "After its four blocks and one last LayerNorm, your model has 64 numbers for the newest character. It scores them against all 65 rows of the embedding table, and those scores are what the three knobs work on. In the last module you turn the same knobs on a model that you trained."
+estimatedMinutes: 17
 order: 5
 prereqs:
   - what-the-loss-curve-is-telling-you
@@ -21,217 +22,215 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import TemperatureBars from '../../components/demos/TemperatureBars.svelte';
 import NucleusCutoff from '../../components/demos/NucleusCutoff.svelte';
-import KvCacheTimeline from '../../components/demos/KvCacheTimeline.svelte';
 
-<Step title="The same forward pass, no loss">
-Training and sampling share one function: the M16 forward pass. The difference is what you do with its output.
-
-Training:
-
-```
-prompt → forward → logits → cross_entropy(logits, target) → backward → step
-```
-
-Sampling:
-
-```
-prompt → forward → logits[:, -1, :] → pick one token → append → repeat
-```
-
-That's the entire autoregressive loop. No loss, no backward, no optimizer. Take the last position's logits, turn them into a probability distribution, draw one token from it, append to the context, run the model again. Stop when you hit a max length or a stop condition.
-
-Concretely:
-
-```python
-for _ in range(max_new_tokens):
-    idx_cond = idx[:, -block_size:]              # crop to context
-    logits = model(idx_cond)[:, -1, :]           # last position only
-    probs = sample(logits, tau, k, p)
-    next_id = torch.multinomial(probs, num_samples=1)
-    idx = torch.cat((idx, next_id), dim=1)
-```
-
-The `sample` function is the entire content of this lesson.
-</Step>
-
-<Step title="Greedy: why deterministic decoding loops">
-The simplest possible `sample` is `argmax`. Pick the highest-logit token. Always.
-
-It loops. Run any small generative LM with greedy decoding for 30 tokens and watch the output collapse into a repeating cycle. "the the the the the." "and the and the and the." This isn't a bug. It's the consequence of deterministic decoding on a model whose distribution is genuinely *unimodal at every step*.
-
-Holtzman et al. (2020) showed this empirically: in a generative LM, the joint maximum-likelihood path is rarely a *good* path. The path that maximizes $\prod_t P(x_t \mid x_{<t})$ concentrates on degenerate, repetitive cycles, because each individual step picks the locally most-likely token, and the locally most-likely token from "the" is often "the" again.
-
-This matters less for translation, where the source language tightly constrains the target distribution. It matters a lot for open-ended language modeling, where diversity is what makes the output sound human. Greedy is wrong for the same reason that a maze-solver that always picks "north" is wrong: at every step it's the highest-probability move, and the path it produces is useless.
-</Step>
-
-<StepCheck
-  id="how-distributions-become-text#greedy-as-topk-one"
-  title="Greedy as a degenerate top-k"
-  prompt="k = "
-  answer={1}
-  tolerance={0.5}
-  hint="Greedy keeps only the highest-logit token. That is exactly top-k with k = 1."
->
-Greedy / argmax decoding is what `top-k` sampling collapses to **at $k = $** ?
-</StepCheck>
-
-<Step title="Temperature: divide before softmax">
-Temperature is *not* a creativity dial. It is a single arithmetic operation applied to the logits before softmax:
-
-$$
-\mathrm{softmax}_\tau(\ell)_i \;=\; \frac{\exp(\ell_i / \tau)}{\sum_j \exp(\ell_j / \tau)}
-$$
-
-That's it. Divide every logit by $\tau$, then run the usual softmax. Three regimes:
-
-- **$\tau = 1$** is the model's own distribution. Unmodified.
-- **$\tau \to 0^+$** sharpens the distribution. Logit gaps grow, the highest logit dominates, softmax collapses to a one-hot at the argmax. Greedy.
-- **$\tau \to \infty$** flattens the distribution. Logit gaps shrink toward zero, every token's probability approaches $1/\lvert V \rvert$. Uniform random.
-
-Concrete: logits $\ell = (2, 1, 0)$. At $\tau = 1$, softmax gives $(0.665,\, 0.245,\, 0.090)$. At $\tau = 0.5$, the logits effectively double to $(4, 2, 0)$, and softmax gives $(0.867,\, 0.117,\, 0.016)$: the top token nearly doubles its share, the bottom token nearly disappears. At $\tau = 2$, the logits halve, and the distribution moves toward uniform: $(0.506,\, 0.307,\, 0.186)$.
-
-The widget reuses the bigram you saw in M14, but the operation is identical for transformer logits. Drag the temperature slider and watch the bars.
-
-<TemperatureBars client:visible />
-
-One useful invariant: $\tau$ does not change the argmax (for any $\tau > 0$). The most-likely token is the most-likely token at any temperature. What changes is *how much more likely* it is than its neighbors.
-</Step>
-
-<StepCheck
-  id="how-distributions-become-text#softmax-2-1-0-tau-1"
-  title="Temperature 1, top probability"
-  prompt="p₁ = "
-  answer={0.665}
-  tolerance={0.01}
-  hint="exp(2)/(exp(2)+exp(1)+exp(0)) = 7.389/11.108 ≈ 0.665."
->
-Logits $\ell = (2,\, 1,\, 0)$ at $\tau = 1$. **What is $p_1$**, to two decimals?
-</StepCheck>
-
-<StepCheck
-  id="how-distributions-become-text#softmax-2-1-0-tau-half"
-  title="Temperature 0.5, top probability"
-  prompt="p₁ = "
-  answer={0.867}
-  tolerance={0.01}
-  hint="At τ = 0.5 the logits effectively double: exp(4)/(exp(4)+exp(2)+exp(0)) = 54.598/62.987 ≈ 0.867."
->
-Same logits $(2,\, 1,\, 0)$, now at $\tau = 0.5$. **What is $p_1$**, to two decimals?
-</StepCheck>
-
-<Step title="Top-k: chop off the tail by rank">
-Temperature alone leaves the long tail of the distribution alive. Even with $\tau = 0.7$, the 50,000th most-likely token still has nonzero probability, and rare tokens summed over a long tail have surprisingly high total mass. Sometimes a typo wins.
-
-Top-k sampling solves this by chopping the tail off by rank. Keep only the $k$ highest-logit tokens; set every other logit to $-\infty$ (so its softmax probability becomes 0); renormalize the kept tokens.
-
-$$
-\ell'_i \;=\; \begin{cases} \ell_i & i \in \mathrm{TopK}(\ell, k) \\ -\infty & \text{otherwise} \end{cases}
-$$
-
-Top-k = 1 is greedy. Top-k = $\lvert V \rvert$ is "off." Production LMs often use $k$ in the 40–200 range. The widget above has a top-k slider; slide it down and watch the bars not in the top-$k$ vanish.
-</Step>
-
-<Step title="Top-p (nucleus): chop off the tail by mass">
-Top-k has a problem: a fixed-cardinality cutoff doesn't track the model's confidence. When the model is *confident* (one token has 0.99 of the mass), top-k = 50 still keeps 49 garbage tokens. When the model is *uncertain* (50 tokens each with ~0.018 of the mass), top-k = 10 cuts away most of the legitimate distribution.
-
-Nucleus sampling fixes this with a confidence-tracking cutoff. Sort the distribution descending, take the smallest prefix whose cumulative mass is at least $p$, throw the rest away.
-
-$$
-\pi = \mathrm{argsort}_\downarrow(p),\quad C_j = \sum_{i=1}^{j} p_{\pi_i},\quad n^* = \min\{j : C_j \geq p\}
-$$
-
-Keep the first $n^*$ tokens; renormalize. The widget below shows it for two example distributions. Switch between "confident" (one peaked bar) and "long-tailed" (many small bars). Drag the gold $p$-line and watch the nucleus grow when the distribution is uncertain and shrink when it's confident.
-
+<Step title="As many as it takes">
 <NucleusCutoff client:visible />
 
-In production this is typically `top_p = 0.9`, occasionally `0.95`. The kept set sizes itself dynamically.
+Here's the model we trained, halfway through a line of *The Taming of the Shrew* that it had never seen. The bars are its guess at the next letter.
+
+The strip has the same bars laid end to end, the likeliest first, so all of it together is 1. The orange line is **top-p**. It stops where the letters so far add up to that much and throws the rest away. Whatever stays shares out the whole 1 again, which is why the bars get taller than their dashed outlines.
+
+The letter that the line runs through stays in. Without it, the others would fall short of what you asked for.
+
+Leave the line at 0.90 and go through the text. After `My` only a space makes sense, and it's the only one that stays. After `My tongue` and a space almost any word could come next, and 17 letters stay.
 </Step>
 
 <StepCheck
   id="how-distributions-become-text#nucleus-size-at-p-0-9"
-  title="Nucleus on the confident step"
-  prompt="size = "
+  title="Where does it stop?"
+  prompt="letters ="
   answer={4}
-  tolerance={0.5}
-  hint="Cumsum: 0.50, 0.70, 0.85, 0.93. The smallest prefix with cumsum ≥ 0.9 is the first four bars."
+  hint="Add them up from the left. After each one, ask whether you have enough yet."
+  why="0.50, 0.70, 0.85 and then 0.93. The fourth is the one that gets past 0.9, so it stays in too."
+  mistakes={{
+    3: "Those three hold 0.85, which isn't enough yet. The next one has to come in as well.",
+    5: "Four of them already hold 0.93, so it stops there.",
+  }}
 >
-The sorted distribution is $(0.50,\, 0.20,\, 0.15,\, 0.08,\, 0.05,\, 0.02)$. With $p = 0.9$, **what is the nucleus size?**
+A model gives six letters chances of 0.50, 0.20, 0.15, 0.08, 0.05 and 0.02. How many of them stay in when top-p is 0.9?
 </StepCheck>
 
-<Step title="The pipeline order">
-Three knobs, applied in a fixed order. Conventional, replicated by every major LM library:
+<Step title="Five isn't always enough">
+You met top-k in [Module 14](/lessons/loss-perplexity-and-how-to-sample/), next to the temperature. It keeps the same number of letters wherever you are. We looked at 1,500 places in the last tenth of the plays to see what a top-k of 5 does there. In one place the five letters it keeps held 99.9% of the chance. In another they held 38%, and everything else was thrown out.
 
-1. **Temperature.** Reshape the entire distribution. Sharper or flatter, but full-vocab.
-2. **Top-k.** Truncate by rank. The bottom $\lvert V \rvert - k$ tokens get $-\infty$.
-3. **Top-p.** Truncate by cumulative mass on what's left. Tail tokens that survived top-k but fall outside the nucleus get $-\infty$.
-4. **Sample.** One softmax over what's left, one categorical draw.
+In the same places a top-p of 0.9 kept 7 letters on average. In one place out of nine it kept a single one, and in the most open one it kept 29.
 
+It comes from a paper that Ari Holtzman and colleagues published in 2020. They call the letters that stay the **nucleus**, so you'll also see it as nucleus sampling.
+</Step>
+
+<Step title="All three in a row">
+<NucleusCutoff client:visible show="knobs" />
+
+This is everything that happens between the model and the page. Each row is one letter, and you can read what becomes of it from left to right.
+
+The **temperature** divides the scores before they turn into chances. Turn it down and the long bars take from the short ones. Turn it up and they even out. Nobody ever changes places.
+
+**Top-k** cuts below a certain row, whatever the bars look like.
+
+**Top-p** works with what's left. At 0.90 nine letters stay in. Turn the temperature down to 0.5 and it's only four, because now they get to 0.90 sooner.
+
+After each cut the chances are shared out again, and at the end somebody throws the dice.
+</Step>
+
+<StepCheck
+  id="how-distributions-become-text#softmax-2-1-0-tau-1"
+  title="Scores to chances"
+  prompt="chance ="
+  answer={0.66524}
+  tolerance={0.0005}
+  hint="Softmax raises $e$ to each score first. What do the three results add up to?"
+  why="$e^2$, $e^1$ and $e^0$ are 7.389, 2.718 and 1, which add up to 11.107. The first has 0.665 of that."
+  mistakes={{
+    '2/3': "That shares out the scores themselves, 2 out of 3. It comes out close here by luck. Raise $e$ to each score first.",
+    7.38906: "That's $e^2$. Divide it by what all three come to, so that the chances add up to 1.",
+    0.73106: "You left out the letter with a score of 0. $e^0$ is 1, so it gets a share as well.",
+  }}
+>
+A model gives three letters the scores 2, 1 and 0. The temperature is 1. What chance does the first letter get? Keep three digits.
+</StepCheck>
+
+<StepCheck
+  id="how-distributions-become-text#softmax-2-1-0-tau-half"
+  title="Now cool it down"
+  prompt="chance ="
+  answer={0.86681}
+  tolerance={0.0005}
+  hint="The temperature comes before softmax. What do the three scores turn into?"
+  why="Dividing by 0.5 turns the scores into 4, 2 and 0. Then it's $e^4$ out of $e^4 + e^2 + 1$. At a temperature of 1 it would have been 0.665."
+  mistakes={{
+    0.66524: "That's what it gets at a temperature of 1. Divide all three scores by 0.5 first.",
+    0.50648: "That multiplies the scores by 0.5. Dividing by 0.5 makes them bigger.",
+    '2/3': "That shares out the scores themselves. Raise $e$ to each of them first.",
+  }}
+>
+A model gives three letters the scores 2, 1 and 0. The temperature is 0.5. What chance does the first letter get? Keep three digits.
+</StepCheck>
+
+<StepCheck
+  id="how-distributions-become-text#cool-then-cut"
+  title="Two knobs by hand"
+  prompt="chance ="
+  answer={0.8}
+  hint="Square them and share out the total. How many letters does it take to get to 0.9 now?"
+  why="The squares are 0.25, 0.0625, 0.0225 and 0.01. Out of 0.345 that's 0.725, 0.181, 0.065 and 0.029, and the first two get past 0.9. They share everything between them, and the first has 0.25 out of 0.3125."
+  mistakes={{
+    0.72464: "That's before the cut. Two of the letters get thrown out, and the others share what they had.",
+    '5/9': "That's the cut without the temperature. Square the chances first, and you'll need fewer letters.",
+    '2/3': "You kept the right two letters, but with the chances they had before the squaring.",
+  }}
+>
+A model gives four letters chances of 0.5, 0.25, 0.15 and 0.1. You turn the temperature down to 0.5, which squares every chance and shares out the total again. Then you cut with top-p at 0.9. What chance does the first letter end up with?
+</StepCheck>
+
+<StepCheck
+  id="how-distributions-become-text#greedy-as-topk-one"
+  title="No dice at all"
+  prompt="top-k ="
+  answer={1}
+  hint="How many letters may be left when the dice are thrown, if the result has to be the same every time?"
+  why="With one letter left there's nothing to throw for. No temperature can change that, because the favorite is the favorite at every temperature."
+  mistakes={{
+    0: "That would leave nothing to pick from.",
+    65: "That keeps all 65 of them, so the dice decide everything.",
+  }}
+>
+**Greedy** decoding always takes the likeliest letter. Which setting of top-k does the same?
+</StepCheck>
+
+<Step title="The loop that writes">
 ```python
-def sample(logits, tau, k, p):
-    logits = logits / tau                       # 1. temperature
-    if k > 0:
-        kth = torch.topk(logits, k).values[..., -1]
-        logits[logits < kth] = -float('inf')    # 2. top-k
-    if p < 1.0:
-        sorted_logits, sorted_idx = logits.sort(descending=True)
-        cum = sorted_logits.softmax(-1).cumsum(-1)
-        mask = cum > p
-        mask[..., 1:] = mask[..., :-1].clone()
-        mask[..., 0] = False                     # always keep the top token
-        logits = logits.masked_fill(
-            sorted_idx[mask], -float('inf'))     # 3. top-p
-    probs = logits.softmax(-1)
-    return probs                                 # 4. sample externally
+def chances(scores, temp, k, p):
+    s, ids = scores.sort(
+        descending=True)
+    c = (s / temp).softmax(-1)
+    c[k:] = 0
+    c = c / c.sum()
+    c[c.cumsum(-1) - c >= p] = 0
+    c = c / c.sum()
+    out = torch.zeros(65)
+    out[ids] = c
+    return out
+
+ids = encode("ROMEO:\n")
+for _ in range(500):
+    x = torch.tensor([ids[-64:]])
+    scores = model(x)[0, -1]
+    c = chances(scores, 0.8, 65, 0.9)
+    new = torch.multinomial(c, 1)
+    ids.append(new.item())
+print(decode(ids))
 ```
 
-Three transforms applied to the logit vector, then one categorical draw. None of them know about the others; they each just write into the same array.
+The function does what the columns of the table did, and `out[ids] = c` puts the letters back in the order of the alphabet. `c.cumsum(-1) - c` is the total *before* each letter, and that's how the one on the line gets to stay.
+
+Then comes the loop. `ids[-64:]` is there because your model has no room for more than 64 characters. Whatever came before those is forgotten. The model guesses at every place, the way it does in training, and `[0, -1]` takes the last guess. The others are about letters you have already.
+
+`multinomial` throws the dice. The new letter goes on the end, and the next time around it's read like all the rest. The model can't tell its own writing from Shakespeare's.
+
+What you start it off with is called the **prompt**. After a name, a colon and a line break our model writes a speech, because in a play that's what comes next. Every run gives you a different speech. Write `torch.manual_seed(1)` above the loop and you get the same one every time, because the dice come out of a seed. You met those in [Module 8](/lessons/drawing-samples/).
+
+(Not everybody turns the knobs in this order. Hugging Face's library does. llama.cpp, which a lot of people use to run models at home, puts the temperature last, and then the cut doesn't notice it.)
 </Step>
 
-<Step title="Why we don't use beam search">
-Beam search tracks the top-$B$ partial sequences by *joint* probability, expanding each one step at a time, pruning to keep only the best $B$ overall. It is the dominant decoding algorithm for translation, where the source sentence tightly constrains the target distribution and the joint maximum-likelihood path is genuinely the right path.
+<Step title="The likeliest text is a bad one">
+You could do without the dice and always take the favorite. Then ours writes
 
-Open-ended language modeling is the wrong setting for it. The Holtzman finding from earlier in this lesson holds: the joint MLE path concentrates on degenerate cycles. Beam search makes this *worse*, not better: it explicitly searches for the highest-likelihood path, which is the path most likely to repeat itself. GPT-2/3/4 do not use beam search. LLaMA does not. Sampling-based decoding is the rule for generative text.
+`The world the shall the shall shall the shall`
 
-Beam search remains the right choice for translation, summarization, and other "constrained generation" tasks where there is a single best answer. It is the wrong choice everywhere creativity matters.
+and goes on like that forever. It only looks one letter ahead, though. **Beam search** does better. It keeps the ten likeliest beginnings it has and lets all of them grow, so it finds a text that's likelier as a whole. Translation programs often write that way. From ours it gets
+
+`My lord, my lord, my lord, that I have that thou have`
+
+which is likelier, and hardly better.
+
+| Who wrote it | Surprise per letter |
+|---|---|
+| Our model, ten beams | 0.75 |
+| Our model, always its favorite | 0.92 |
+| Our model with dice, at a temperature of 1 | 1.69 |
+| Shakespeare | 1.79 |
+
+Shakespeare keeps surprising the model, and its own favorites don't. People have no reason to write down what everybody could have guessed. Holtzman and colleagues saw the same thing in GPT-2, and that's what they came up with top-p for. It keeps the dice and leaves out the letters that make no sense.
 </Step>
 
-<Step title="The KV cache, again">
-Every step of the autoregressive loop runs the M16 forward pass on a *growing* prefix. Naively, that means at step $t$ the model recomputes keys and values for all $t$ tokens, even though the keys and values for tokens 0 to $t-1$ haven't changed since the previous step.
+<StepCheck
+  id="how-distributions-become-text#favorite-first-letter"
+  title="One letter ahead isn't enough"
+  prompt="chance ="
+  answer={0.36}
+  hint="Write down every word it can make. What's the chance of each one?"
+  why="`by` has $0.4 \times 0.9$. The favorite first letter is `a`, but the best it leads to is $0.6 \times 0.4 = 0.24$. That's why beam search keeps more than one beginning."
+  mistakes={{
+    0.24: "That's `ax`, the best word that starts with the favorite. Try the ones that start with `b` as well.",
+    0.54: "That takes the first letter from one word and the second from another. After an `a`, the `y` doesn't have 0.9.",
+    0.9: "That's only the second letter. The first one has a chance too, and both have to happen.",
+  }}
+>
+A model writes words of two letters. The first is `a` with a chance of 0.6 or `b` with 0.4. After an `a` comes `w`, `x` or `y`, with chances of 0.3, 0.4 and 0.3. After a `b` comes `x` or `y`, with chances of 0.1 and 0.9. What's the chance of the likeliest word?
+</StepCheck>
 
-The KV cache (M15) avoids that recompute. Maintain a per-layer cache of every key and value vector ever computed; at each step, only project the new token's key and value, then run attention against the cached prefix. Same final output, much less arithmetic.
+<Step title="Reading it all again">
+Every time around, the loop sends up to 64 characters through the model, and all but one of them were there the last time. In [Module 15](/lessons/cost-and-the-cache/) you met a cache that keeps their keys and values. Big models would be far too slow without one.
 
-<KvCacheTimeline client:visible />
-
-The cumulative cost without a cache scales as $O(T^2)$: at every step you redo all the past work. With the cache, every step is $O(T)$, dominated by the new token's attention over the cache.
-
-This is inference-only. Training already has all positions in parallel inside one matrix multiply; there is no "past" to cache.
+Yours does without. It's small enough, and past 64 characters a cache couldn't help it anyway. Every character moves up a place each time, so it gets a different position added, and that changes its keys and values. (In training nobody needs a cache. All 64 places get worked out in one pass.)
 </Step>
 
 <StepCheck
   id="how-distributions-become-text#no-cache-complexity-exponent"
-  title="The cost of not caching"
-  prompt="O(T^?) = "
+  title="What that adds up to"
+  prompt="power ="
   answer={2}
-  tolerance={0.5}
-  hint="Without caching, each step recomputes all previous K and V. The total work over T steps is the sum 1 + 2 + ... + T = O(T²)."
+  hint="Add up a short one. To write 4 characters it reads 1, then 2, then 3, then 4. How many would it read for 8?"
+  why="It reads $1 + 2 + \dots + T$ characters, which is about half of $T^2$. Twice as long a text means four times as much reading."
+  mistakes={{
+    1: "That would be right with a cache, where it reads each character once.",
+    3: "That's how the scores between the characters add up. This is only about how many characters it reads.",
+  }}
 >
-Without a KV cache, generating $T$ tokens has total compute complexity $\mathcal{O}(T^?)$. **What is the exponent?**
+A model has no cache, so for every character it writes it reads the whole text again, from the beginning. The number of characters it reads for a text of length $T$ grows like a power of $T$. Which power?
 </StepCheck>
 
-<Step title="Seed, prompt, sampler: the full control surface">
-Once the weights are frozen, three things, and only three things, change the output:
-
-1. **The prompt.** What you condition on.
-2. **The sampler settings.** $\tau$, $k$, $p$.
-3. **The random seed.** The PRNG state from which `multinomial` draws.
-
-Same seed + same sampler + same prompt = same output, byte-for-byte. Change any one of those and you take a different path through the same model. Change the seed alone and the model says a different thing while remaining the same model.
-
-This is the entire interface for "controlling" a generative LM at inference time. There is no fourth knob. There is no "make the model smarter." There is only re-sampling the same distribution differently.
-
-That distribution came from training. Training came from the loss curve. The loss curve came from the data loader. The data loader read tokens from a tokenizer. The tokenizer was a list of merges fit to a corpus.
-
-That is the whole stack: bytes to vectors, vectors to weights, weights back to bytes. Next module: you train one in your browser.
+<Step title="All that's left is a button">
+You have everything now. In the next lesson the plays go in, the loop goes around 2,000 times, and the dice start rolling. All you have to do is press start.
 </Step>

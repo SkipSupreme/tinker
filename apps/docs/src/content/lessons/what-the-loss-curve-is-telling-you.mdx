@@ -1,8 +1,9 @@
 ---
 title: What the loss curve is telling you
 module: m17-tokenization-sampling
-summary: Loss has shape, not just direction. The expected trajectory on tiny-shakespeare-char. How to recognize overfitting from the train/val gap. Why "monotone down" is not the same as "working." The five canonical pathologies.
-estimatedMinutes: 12
+summary: A run can be going well while its loss goes up on every other step. How to see through the noise, which of the two curves to believe, and which weights to keep.
+transformer: "Your run shows a new loss at every step, and it stops ten times to test itself on the last tenth of the plays. In ours those tests went from 4.18 down to 1.79. With 206,016 weights it can't learn a million characters by heart, so the last test is also the best one."
+estimatedMinutes: 9
 order: 4
 prereqs:
   - wrapping-the-training-loop
@@ -14,90 +15,106 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import LossCurveDoctor from '../../components/demos/LossCurveDoctor.svelte';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
+import LossUpClose from '../../components/demos/LossUpClose.svelte';
 
-<Step title="The expected curve">
-Run a small character-level transformer on tiny-shakespeare. The training loss does the same thing every time:
+<Step title="Up close it's a mess">
+<LossUpClose client:visible />
 
-- **Iter 0:** ~$\ln 65 \approx 4.17$ (the uniform-output ceiling).
-- **Iter 100:** still near 4.17. The first hundred iterations are warmup; the model is barely learning yet because the LR is climbing from 0.
-- **Iter 500:** ~1.7. Most of the heavy lifting is done. The model has learned which characters are common, which can't follow which, the basic shape of the corpus.
-- **Iter 2,000:** ~1.4. The slow part. The model is learning longer-range structure: what comes after `the`, that capital letters mostly follow newlines, that `Shakespeare` ends in `e`.
-- **Iter 5,000 (best val):** ~1.47–1.5. Plateau.
+This is the end of the run we recorded, the one you'll see behind your own. Over its last thousand steps the loss went up on 49% of them. You might as well toss a coin. And the model was getting better the whole time.
 
-That last number is the one to memorize. **Validation loss around 1.5 nats** on tiny-shakespeare-char with a small model. Smaller is harder to reach, larger means something's wrong.
+Every step is marked on a different batch, and some bits of Shakespeare are harder to guess than others. That alone moves the loss by about 0.04 either way, and in one step the model doesn't learn nearly that much.
+
+Average over 100 steps and most of the luck cancels out. Over the last 500 steps that average came down from 1.70 to 1.62.
 </Step>
 
-<StepCheck
-  id="what-the-loss-curve-is-telling-you#exp-1-5-perplexity"
-  title="From val loss to perplexity"
-  prompt="PPL = "
-  answer={4.5}
-  tolerance={0.1}
-  hint="Perplexity = exp(NLL). exp(1.5) ≈ 4.48."
+<StepChoice
+  id="what-the-loss-curve-is-telling-you#one-step-each"
+  title="Which one is better?"
+  single
+  hint="How much of the difference could be down to the last batch?"
+  why="One batch moves the loss about as much as these two differ. Average the last hundred steps of each run, or test both on the same text."
 >
-Validation NLL has plateaued at $1.5$ nats. **What is the validation perplexity, to one decimal?**
-</StepCheck>
+You train a model twice, with one setting changed. The first run ends with a loss of 1.58 on its last step, and the second with 1.63. In both of them the loss jumps around by about 0.04 from step to step. Which setting is better?
 
-<Step title="The two-curve rule">
-There is no such thing as a useful single-curve loss plot. Always plot train *and* val together. The train curve tells you whether the model is learning anything. The val curve tells you whether what it learned generalizes. The *gap* between them tells you everything else.
+<Choice correct>There's no telling from this</Choice>
+<Choice why="It's lower by 0.05, on one batch each. With two other batches it might have been the other way around.">The first one, because its loss is lower</Choice>
+<Choice why="A lower training loss can be a warning, but one step of it is no evidence of anything. Neither is 0.05.">The second one, because a lower loss means that it's learning the text by heart</Choice>
+</StepChoice>
 
-A small, stable gap is healthy. The train curve is a few percent below the val curve and they decay together. Nothing to do.
+<Step title="The other curve">
+Press **The whole run**. The teal dots are the loss on the last tenth of the plays, the part that was put aside.
 
-A growing gap (train keeps falling, val flattens, then val turns up) is the signature of overfitting. The model has started to memorize specific examples in the training stream, which lowers train loss but doesn't help on held-out tokens. Ship the checkpoint from before the val turn, not the latest one.
+Ten times during the run we stopped and let the model guess its way through 640 pieces of that text. There's no backward pass and no step, so it can't learn from them. They're the same 640 every time. So when this number moves, the model has changed. An easy batch can't do that.
 
-A flat gap that never closes from above (both curves stuck high) is undertraining or under-parameterization. The model is too small, the LR is too low, or the optimizer is wedged. More iterations won't help.
+At the end the model scores 1.62 on the text it trains on and 1.79 on the text it doesn't. It has been over the first about four times, so it had better be good at it. The gap is nothing to worry about as long as the dots keep going down.
 </Step>
 
-<Step title="Pathology recognition">
-Five shapes you will see, repeatedly, across every training run you ever do. The widget below shows them randomized; pick the diagnosis for each curve.
-
-<LossCurveDoctor client:visible />
-
-The five:
-
-- **Clean fit.** Both curves decay together; the gap stays small. Ship it.
-- **Overfitting fork.** Train keeps falling; val turns up. Stop earlier.
-- **Plateau / underfit.** Both stop high. Bigger model, longer schedule, or higher LR.
-- **Divergence spike.** Was fine, then loss exploded. LR too high, missing warmup, exploded gradient.
-- **Dead curve.** Loss never moves from initial value. Disconnected loss, frozen weights, broken graph.
-
-Each has a different fix. Misidentifying the pathology is how training runs waste a week.
-</Step>
-
-<StepCheck
-  id="what-the-loss-curve-is-telling-you#overfitting-fork-dont-ship"
-  title="Read the diagnosis"
-  prompt="ship? (1=yes, 0=no): "
-  answer={0}
-  tolerance={0.5}
-  hint="Train at 0.4, val at 2.1 is a 5× gap. Severe overfitting. Don't ship the latest checkpoint; ship the earliest one before val turned up."
+<StepChoice
+  id="what-the-loss-curve-is-telling-you#both-still-falling"
+  title="What now?"
+  single
+  hint="Which of the two numbers tells you how the model does on text it hasn't seen? Which way is it going?"
+  why="The loss on new text is still falling, so whatever the model is learning also holds for text it hasn't seen."
 >
-A run reports train loss = 0.4, val loss = 2.1 at the latest checkpoint. **Should you ship this checkpoint?** (1 = yes, 0 = no)
-</StepCheck>
+A run has done all the steps you gave it. The loss is 1.62 on the text it trains on and 1.79 on text it has never seen, and both are still going down. You have time for one more thing. What helps most?
 
-<Step title="Save on val, not on iters">
-Most beginner training scripts save a checkpoint every $N$ iterations and ship the last one. This is the wrong rule on tiny corpora. The last checkpoint is, almost by definition, after the model has started to overfit; that's the point at which val is highest while training is still running.
+<Choice correct>Let it train for longer</Choice>
+<Choice why="A gap on its own is no reason to stop. It would be if the loss on new text had started to climb.">Stop here, because the gap shows that it's learning the text by heart</Choice>
+<Choice why="Those weights did worse on both. The loss on new text has never gone up.">Go back to the weights from halfway through</Choice>
+</StepChoice>
 
-nanoGPT's idiom is the right one:
+<Step title="Keep the best one">
+Give a big model a small text and there comes a point where the dots turn around. The training loss keeps falling, but from there on it's learning that text and not English. That's the overfitting you met in [Module 13](/lessons/when-your-model-memorizes/), where you can also look up the other ways a curve can go wrong.
+
+You don't have to catch the moment. Test every few hundred steps, and keep the weights whenever they beat the best so far.
 
 ```python
-if val_loss < best_val_loss:
-    best_val_loss = val_loss
-    save_checkpoint('ckpt.pt')
+best = float("inf")
+
+# inside the loop, every 250 steps
+loss = held_out_loss()
+if loss < best:
+    best = loss
+    torch.save(model.state_dict(),
+               "best.pt")
 ```
 
-Save *only* when validation improves. The on-disk checkpoint is then guaranteed to be the version of the model that generalized best, regardless of how long training continued after that.
-
-This is the cheapest form of early stopping. The same loop runs to completion, but the artifact you ship is the checkpoint where val bottomed out.
+nanoGPT comes with a model for the same plays that has 10.7 million weights, about 50 times as many as yours. A comment next to its settings says "we expect to overfit on this small dataset, so only save when val improves". *Val* is short for validation, and that's what most people call the held-out part.
 </Step>
 
-<Step title="The one number that matters">
-Three numbers worth committing to memory for tiny-shakespeare-char:
+<StepCheck
+  id="what-the-loss-curve-is-telling-you#which-step-to-keep"
+  title="Pick the weights"
+  prompt="step ="
+  answer={3000}
+  hint="You want the model that does best on text it hasn't seen. Which column is that?"
+  why="1.66 is the lowest it ever gets on new text. After that the training loss goes on falling, but only because it's learning that one text by heart."
+  mistakes={{
+    5000: "That's the lowest loss on the text it trained on. On new text it was doing worse by then than at step 2,000.",
+    1000: "The gap is smallest there. A small gap isn't what you're after, though. You want the lowest loss on new text.",
+    2000: "It got better on new text once more after that.",
+    4000: "On new text it was already getting worse by then.",
+  }}
+>
+A big model trains on a small text. Every 1,000 steps you test it on text it has never seen, and you save its weights.
 
-- **Iter-0 train loss:** $\ln \lvert V \rvert = \ln 65 \approx 4.17$. If you're not starting near here, your initialization is wrong or your loss reduction is wrong.
-- **Reasonable plateau val loss:** $\approx 1.5$ for a small model, $\approx 1.0$ for the nanoGPT default (6 layers, 6 heads, $d = 384$). Below 1.0 is overfitting.
-- **Loss is going down**, by itself, **means nothing**. Train loss going to zero on a tiny corpus is a *bug*, not a victory.
+| Step | Loss on its own text | Loss on new text |
+|---|---|---|
+| 1,000 | 1.80 | 1.92 |
+| 2,000 | 1.52 | 1.71 |
+| 3,000 | 1.31 | 1.66 |
+| 4,000 | 1.12 | 1.74 |
+| 5,000 | 0.95 | 1.90 |
 
-The model that you ship from this loop is the input to the last lesson. Next: how to make it talk.
+From which step do you keep the weights?
+</StepCheck>
+
+<Step title="What yours will look like">
+The first 100 steps bring the loss down by 1.6. The other 1,900 manage 0.95 between them. It looks as if it's all over early, but it's in the slow part that letters turn into words.
+
+You won't see the dots turn around. When we gave the same model 5,000 steps, its loss on held-out text was still coming down at the end, to 1.63. A million characters are too many for it to learn by heart.
+
+And then you have a trained model, which does nothing at all until somebody asks it for a letter.
 </Step>
