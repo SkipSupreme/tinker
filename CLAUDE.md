@@ -22,6 +22,7 @@ Specifics:
 ## Deployment
 
 - Build: `pnpm -F docs build` from repo root
+- Migrate: `pnpm -F docs db:migrate:remote` from repo root, before the deploy, when `apps/docs/migrations/` has something new
 - Deploy: `pnpm dlx wrangler@latest deploy` from `apps/docs/`
 - Production: https://learntinker.com
 
