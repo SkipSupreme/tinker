@@ -1,8 +1,8 @@
 ---
-title: Sequences, series, and the first infinite process
+title: A sum that never ends
 module: m4-precalc
-summary: A sequence is just a function whose inputs are 1, 2, 3, and on. A series is its running total. Add up infinitely many shrinking terms and, against intuition, you can land on a finite number. That is the on-ramp to the limit.
-estimatedMinutes: 30
+summary: "Some sums go on forever and still come to an ordinary number. You'll watch one close in on 2, see what that has to mean, and find out which sums do it and which run away."
+estimatedMinutes: 16
 order: 2
 conceptsCovered:
   - sequence-as-function
@@ -10,193 +10,248 @@ conceptsCovered:
   - partial-sum-series
   - finite-geometric-sum
   - infinite-geometric-convergence
+transformer: "The optimizer that trains your model keeps a running average of every slope it measures. The newest one counts for 0.1, the one before it for 0.09, then 0.081, each time 0.9 as much. Carried on forever, those add up to $\\frac{0.1}{1 - 0.9} = 1$, and that's what makes it an average."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import SequenceSeriesScope from '../../components/demos/SequenceSeriesScope.svelte';
 
-<Step title="A sequence is a function in disguise">
-You already know what a function is: a machine that takes an input and returns an output.
+<Step title="Half of what's left">
+<SequenceSeriesScope client:visible mode="halves" />
 
-A **sequence** is that exact machine with one restriction. Its only legal inputs are the counting numbers $1, 2, 3, 4, \ldots$. You feed it a position $n$ and it hands back the $n$-th term, written $a_n$.
+It never fills up. Each new piece covers half of what's still empty, so there's always something left over. It's always the same size as the piece you put in last.
 
-So $a_n = 3n - 2$ is a function. Feed it $n = 1, 2, 3, 4, 5$ and it returns:
-
-$$
-1, \quad 4, \quad 7, \quad 10, \quad 13
-$$
-
-Nothing new is happening. A sequence is a function with the domain trimmed down to the positive integers. The output is a list.
+There isn't much of it, though. Twelve pieces leave less than a thousandth. Twenty-one would leave less than a millionth.
 </Step>
 
 <StepCheck
-  id="the-first-infinite-process#arithmetic-a-five-3n-minus-2"
-  title="Evaluate a term"
-  prompt="a₅ = "
-  answer={13}
-  tolerance={0.01}
-  hint="a_n = 3n − 2 with n = 5 gives 3 · 5 − 2 = 15 − 2 = 13."
+  id="the-first-infinite-process#terms-within-a-hundredth-of-two"
+  title="How many pieces?"
+  prompt="It takes"
+  answer={8}
+  hint="What's empty is as big as the last piece. Which of $1, \frac{1}{2}, \frac{1}{4}, \ldots$ is the first one below a hundredth?"
+  why="The eighth piece is $\frac{1}{128}$, and what it leaves empty is the same size, about 0.008."
+  mistakes={{
+    7: "Seven pieces leave $\\frac{1}{64}$, which is about 0.016. That's still too much.",
+    128: "That's the bottom of the fraction. Count how many pieces it takes to get down to $\\frac{1}{128}$.",
+  }}
 >
-Use the sequence $a_n = 3n - 2$.
-
-**What is $a_5$, the fifth term?**
+The pieces $1, \frac{1}{2}, \frac{1}{4}, \ldots$ go into a rectangle with an area of 2. How many of them does it take until less than 0.01 is empty?
 </StepCheck>
 
-<Step title="Two families worth knowing">
-Most sequences in this course are one of two kinds.
+<Step title="What the total means">
+You can't add up infinitely many numbers. A computer can't either. There's always another one waiting.
 
-An **arithmetic** sequence adds a fixed step every time. The step is the common difference $d$:
-
-$$
-a_n = a_1 + (n-1)\,d
-$$
-
-A **geometric** sequence multiplies by a fixed factor every time. The factor is the common ratio $r$:
+What you *can* do is watch the totals as they come in:
 
 $$
-a_n = a_1 \cdot r^{\,n-1}
+1, \quad 1.5, \quad 1.75, \quad 1.875, \quad \ldots
 $$
 
-The widget plots the terms as a stem plot, one stalk per position. Set it to arithmetic and drag $d$.
+They close in on 2, and that has an exact meaning. Name a gap, as small as you like. From some point on, every total is closer to 2 than that. For a hundredth it took 8 pieces, and for a millionth it takes 21. Nobody can name a gap that's too small.
 
-<SequenceSeriesScope client:visible />
+That's only true of 2. If you say 1.99, the totals go past it and don't come back. So this is what the equals sign means here:
 
-A positive $d$ tilts the stalks upward in a straight line; that is the whole personality of an arithmetic sequence. Switch to geometric later in this lesson and the stalks curve instead, because each one is the last one scaled.
+$$
+1 + \frac{1}{2} + \frac{1}{4} + \frac{1}{8} + \cdots = 2
+$$
+
+There is no last total. The 2 is the number that the totals close in on, and that's what people mean by the sum.
 </Step>
 
-<Step title="Explicit and recursive: same sequence, two descriptions">
-There are two ways to pin down a sequence.
+<Step title="Names for all this">
+A list like $1, \frac{1}{2}, \frac{1}{4}, \ldots$ is a **sequence**, and the numbers in it are its **terms**. The first one is $a_1$, the second is $a_2$, and so on. When you add a sequence up you have a **series**, and the totals along the way are its **partial sums**.
 
-The **explicit** rule gives $a_n$ straight from $n$. For a geometric sequence with $a_1 = 2$ and $r = 3$:
-
-$$
-a_n = 2 \cdot 3^{\,n-1}
-$$
-
-The **recursive** rule gives each term from the one before it:
-
-$$
-a_n = 3 \cdot a_{n-1}, \qquad a_1 = 2
-$$
-
-Both describe $2, 6, 18, 54, \ldots$. The explicit rule is a teleporter, jump straight to term 100. The recursive rule is a staircase, you climb one step at a time. Same sequence, and you will see both styles again: recursion is exactly how a model unrolls over a sequence of tokens.
+A sequence is a function, too. You put in 3, and out comes the third term. It's a picky one, because it only takes whole numbers.
 </Step>
+
+<Step title="Two kinds of list">
+Two kinds of sequence turn up all the time. An **arithmetic** sequence adds the same number at every step, like $1, 4, 7, 10, \ldots$ A **geometric** sequence multiplies by the same number at every step, like $5, 10, 20, 40, \ldots$ That number is called the **ratio**.
+
+You start on the first term, so it takes $n - 1$ steps to get to number $n$. With $d$ for what you add and $r$ for the ratio, that gives you
+
+$$
+\begin{aligned}
+\text{arithmetic:} \quad a_n &= a_1 + (n - 1)\,d \\
+\text{geometric:} \quad a_n &= a_1 \times r^{\,n - 1}
+\end{aligned}
+$$
+
+You know both of these already. Let in every number instead of only the whole ones, and the first is a straight line and the second is an exponential.
+</Step>
+
+<StepCheck
+  id="the-first-infinite-process#arithmetic-a-hundred-3n-minus-2"
+  title="A long way down the list"
+  prompt="$a_{100} =$"
+  answer={298}
+  hint="How many steps of 3 does it take to get from the first term to the 100th?"
+  why="It takes 99 steps. They add 297, and you started at 1."
+  mistakes={{
+    301: "That's 100 steps. You're already on the first term, so it takes one step fewer.",
+    300: "That's $3 \\times 100$, which works for 3, 6, 9 and so on. This list starts at 1.",
+    297: "That's the 99 steps of 3. You didn't start from 0.",
+  }}
+>
+What is the 100th term of $1, 4, 7, 10, \ldots$?
+</StepCheck>
 
 <StepCheck
   id="the-first-infinite-process#geometric-fifth-term-2-times-3"
-  title="A geometric term"
-  prompt="a₅ = "
+  title="This one multiplies"
+  prompt="$a_5 =$"
   answer={162}
-  tolerance={0.01}
-  hint="a_n = a_1 · r^(n−1) = 2 · 3^(5−1) = 2 · 3⁴ = 2 · 81 = 162."
+  hint="How many times do you multiply by 3 to get from the first term to the fifth?"
+  why="Four times, so it's $2 \times 3^4$, and that's $2 \times 81$."
+  mistakes={{
+    486: "That multiplies by 3 five times. The 2 is already the first term.",
+    24: "That's $2 \\times 3 \\times 4$. Multiplying by 3 four times is $3^4$.",
+    14: "That adds 3 at every step. A geometric sequence multiplies.",
+  }}
 >
-A geometric sequence has first term $a_1 = 2$ and common ratio $r = 3$.
-
-**What is the fifth term $a_5$?**
+A geometric sequence starts at 2 and has a ratio of 3. What is its fifth term?
 </StepCheck>
 
-<Step title="From sequence to series">
-Now add the list up as you go.
-
-A **series** is the running total of a sequence. The $n$-th **partial sum** $S_n$ is what you get after adding the first $n$ terms:
+<Step title="A teleporter and a staircase">
+There's another way to write down $5, 10, 20, 40, \ldots$ You can say how to get from each term to the next:
 
 $$
-S_n = a_1 + a_2 + \cdots + a_n
+a_1 = 5, \quad a_n = 2 \times a_{n-1}
 $$
 
-The partial sums form their own sequence. For $a_n = (1/2)^{n-1}$, the terms are $1, \tfrac12, \tfrac14, \tfrac18, \ldots$ and the partial sums are:
+This kind of rule is called **recursive**. The kind you used before is called **explicit**, and it's a teleporter. It takes you straight to term 100. The recursive rule is a staircase, and to get to term 100 you climb past all the others.
 
-$$
-1, \quad 1.5, \quad 1.75, \quad 1.875, \quad 1.9375, \quad \ldots
-$$
-
-Look at that second list. Each new term is half as big as the last, so each partial sum jumps half as far as the previous jump. The running total is creeping toward something. It looks like 2.
+You'll be on the stairs a lot in this course. A model that writes text can't give you the 100th character until it has written the 99 before it.
 </Step>
 
-<Step title="A closed form for the geometric sum">
-You should not have to add a hundred terms by hand. There is a formula, and it comes from one clean trick.
+<Step title="Change the ratio">
+<SequenceSeriesScope client:visible mode="ratio" />
 
-Write the sum, then write $r$ times the sum, and line them up:
+This is $1 + r + r^2 + r^3 + \cdots$, with your $r$ in it. For 0.5, 0.8 and 0.9 the totals settle on 2, 5 and 10.
+
+They settle for any $r$ between $-1$ and 1. When $r$ is negative, the terms take turns adding and taking away, so the total hops from side to side, and the hops get smaller. At 1 and above, it runs off past any number you name. At $-1$ it can't choose between 1 and 0, and below that the hops keep growing.
+
+A series that settles **converges**. One that doesn't **diverges**. You'll hear that second word again when you train a model, usually from someone who isn't happy about it.
+</Step>
+
+<Step title="A trick that finds the total">
+You don't need a chart to find the total. Take the first $n$ terms:
 
 $$
-S_n = a + ar + ar^2 + \cdots + ar^{n-1}
-$$
-$$
-r\,S_n = \phantom{a + {}} ar + ar^2 + \cdots + ar^{n-1} + ar^n
+S = a + ar + ar^2 + \cdots + ar^{n-1}
 $$
 
-Subtract the second line from the first. Everything in the middle cancels, leaving only the ends:
+Multiply all of it by $r$, and every term turns into the next one along:
 
 $$
-S_n - r\,S_n = a - ar^n \quad\Longrightarrow\quad S_n = a\,\frac{1 - r^n}{1 - r}
+rS = ar + ar^2 + \cdots + ar^{n-1} + ar^n
 $$
 
-That is the finite geometric sum. It works for any ratio $r$ except $r = 1$, where you would divide by zero.
+The two lines agree everywhere except at the ends. So subtract the second from the first, and the whole middle disappears:
+
+$$
+\begin{aligned}
+S - rS &= a - ar^n \\
+S &= a\,\frac{1 - r^n}{1 - r}
+\end{aligned}
+$$
+
+This works for every ratio except 1, where it would have you divide by 0. You won't need it there. Then all the terms are the same, and $n$ of them add up to $na$.
 </Step>
 
 <StepCheck
-  id="the-first-infinite-process#sum-powers-of-two-five-terms"
-  title="Sum a doubling series"
-  prompt="1 + 2 + 4 + 8 + 16 = "
-  answer={31}
-  tolerance={0.01}
-  hint="This is geometric with a = 1, r = 2, five terms. S₅ = 1 · (1 − 2⁵)/(1 − 2) = (1 − 32)/(−1) = 31. Or just add: 1+2+4+8+16 = 31."
+  id="the-first-infinite-process#sum-powers-of-two-ten-terms"
+  title="Keep doubling"
+  prompt="The total is"
+  answer={1023}
+  hint="The first term is $2^0$ and the last one is $2^9$. So how many terms is that?"
+  why="There are ten terms, so it's $\frac{1 - 2^{10}}{1 - 2}$, which is $\frac{-1023}{-1}$. When you keep doubling from 1, the total is always one less than the next number would be."
+  mistakes={{
+    511: "That's the first nine terms. The list starts at $2^0$, so $2^9$ is the tenth.",
+    1024: "That's $r^n$. The top of the formula is $1 - r^n$.",
+  }}
 >
-Add the first five powers of two: $1 + 2 + 4 + 8 + 16$.
-
-**What is the total?**
+What is $1 + 2 + 4 + 8 + \cdots + 512$?
 </StepCheck>
 
-<Step title="Push n to infinity">
-Now the payoff. Switch the widget to geometric and slowly drag $r$ down: from 2, through 1, to 0.5, to $-0.5$, and on past $-1$.
-
-<SequenceSeriesScope client:visible />
-
-Watch the bottom plot, the partial sums. There is a sharp boundary at $|r| = 1$:
-
-- When $|r| < 1$, each term is smaller than the last. The partial sums **settle** onto a flat line.
-- When $|r| > 1$, each term is bigger. The partial sums **blow up**.
-- When $r = -1$, the sum lurches back and forth forever and never settles.
-
-Inside the band $|r| < 1$ something genuinely strange is true: you add infinitely many positive numbers and the total is finite.
-</Step>
-
-<Step title="The formula for the infinite sum">
-Look again at the closed form $S_n = a\dfrac{1 - r^n}{1 - r}$, and ask what happens as $n$ grows without bound.
-
-The only piece that depends on $n$ is $r^n$. If $|r| < 1$, then $r^n$ shrinks toward 0. Half, then a quarter, then an eighth of nothing. So $S_n$ settles on:
+<Step title="Now let it run forever">
+In that formula, $n$ only turns up in $r^n$. When $r$ is between $-1$ and 1, that shrinks toward 0 as $n$ grows. $0.9^{100}$ is already under 0.00003. So it drops out, and what the totals settle on is
 
 $$
-S_\infty = \frac{a}{1 - r} \qquad \text{when } |r| < 1
+a + ar + ar^2 + \cdots = \frac{a}{1 - r}
 $$
 
-This is the headline. Here is the famous case: is $0.999\ldots$ equal to 1, or just below it?
-
-Write it as a series: $0.999\ldots = \tfrac{9}{10} + \tfrac{9}{100} + \tfrac{9}{1000} + \cdots$, geometric with $a = 9/10$ and $r = 1/10$. The formula gives:
-
-$$
-\frac{9/10}{1 - 1/10} = \frac{9/10}{9/10} = 1
-$$
-
-Not approximately 1. Exactly 1. There is no number wedged between $0.999\ldots$ and 1, so they are the same number wearing two outfits.
+Check it against the chart. There $a$ is 1, so a ratio of 0.8 gives $\frac{1}{0.2}$, which is 5.
 </Step>
 
 <StepCheck
-  id="the-first-infinite-process#infinite-half-series-converges-to-two"
-  title="An infinite geometric sum"
-  prompt="sum = "
-  answer={2}
-  tolerance={0.01}
-  hint="The series 1 + 1/2 + 1/4 + 1/8 + ... is geometric with a = 1 and r = 1/2. Since |r| < 1, the sum is a/(1−r) = 1/(1 − 1/2) = 1/(1/2) = 2."
+  id="the-first-infinite-process#one-third-series"
+  title="Thirds this time"
+  prompt="It comes to"
+  answer={1.5}
+  hint="What's the first term, and what do you multiply by to get the next one?"
+  why="$a$ is 1 and $r$ is $\frac{1}{3}$, so it's $1 \div \frac{2}{3}$."
+  mistakes={{
+    0.667: "That's $1 - r$. It goes on the bottom of the fraction.",
+    0.5: "That leaves out the 1 at the front.",
+    3: "That's $1 \\div \\frac{1}{3}$. The bottom is $1 - r$.",
+  }}
 >
-Evaluate the infinite sum $\sum_{n=0}^{\infty} (1/2)^n = 1 + \tfrac12 + \tfrac14 + \tfrac18 + \cdots$.
-
-**What finite number does it equal?**
+What does $1 + \frac{1}{3} + \frac{1}{9} + \frac{1}{27} + \cdots$ add up to?
 </StepCheck>
 
-<Step title="Where this shows up">
-You just did something that the rest of calculus only dresses up: you ran an infinite process and it landed on a finite, definite answer.
+<Step title="All those nines">
+Here's one that starts arguments. $0.999\ldots$, with 9s that never stop, is this series:
 
-That is the entire idea of a **limit**. Training a network is an infinite process in spirit, take a small step, take another, take another, hoping the loss settles. Whether a process settles, and onto what, is the question the next lesson makes precise.
+$$
+0.9 + 0.09 + 0.009 + \cdots
+$$
+
+So $a$ is 0.9 and $r$ is 0.1, and the total is $\frac{0.9}{0.9}$. That's 1.
+
+It feels as if it should fall a tiny bit short. But name a gap, and the totals get closer to 1 than that, so there's no room for a tiny bit. $0.999\ldots$ and 1 are two ways to write one number, like $\frac{1}{2}$ and 0.5.
 </Step>
+
+<StepCheck
+  id="the-first-infinite-process#repeating-45-as-a-fraction"
+  title="A decimal that repeats"
+  prompt="On top goes"
+  answer={5}
+  hint="It's $0.45 + 0.0045 + 0.000045 + \cdots$ How much smaller is each piece than the one before?"
+  why="$a$ is 0.45 and $r$ is 0.01, so the total is $\frac{0.45}{0.99}$. That's $\frac{45}{99}$, or $\frac{5}{11}$."
+  mistakes={{
+    45: "That goes with 99 on the bottom. Divide both by 9.",
+    5.5: "That uses a ratio of 0.1. The next 45 is two places further along, so each piece is a hundredth of the one before.",
+  }}
+>
+$0.454545\ldots$ is a fraction with 11 on the bottom. What goes on top?
+</StepCheck>
+
+<Step title="Shrinking isn't enough">
+You might think that a series has to settle as long as its terms shrink to nothing. Here's one that doesn't:
+
+$$
+1 + \frac{1}{2} + \frac{1}{3} + \frac{1}{4} + \frac{1}{5} + \cdots
+$$
+
+Take the terms in blocks. $\frac{1}{3} + \frac{1}{4}$ is more than $\frac{1}{2}$, because neither of them is less than $\frac{1}{4}$. In the next four, up to $\frac{1}{8}$, nothing is less than $\frac{1}{8}$, so they come to more than $\frac{1}{2}$ as well. So do the eight after that, and the sixteen after those. There's always another half on its way, and enough halves will get you past any number.
+
+It takes its time. You need 12,367 terms to get past 10, and about 272 million to get past 20. If you were watching it, you'd swear that it had stopped.
+</Step>
+
+<StepChoice
+  id="the-first-infinite-process#which-sums-settle"
+  title="Which ones settle?"
+  hint="Each of these multiplies by the same number at every step. What is that number?"
+  why="Their ratios are $\frac{1}{3}$ and $-\frac{1}{2}$, and both of those are between $-1$ and 1. The totals close in on 13.5 and $\frac{2}{3}$."
+>
+Which of these add up to an ordinary number?
+
+<Choice correct>$9 + 3 + 1 + \frac{1}{3} + \cdots$</Choice>
+<Choice why="The ratio is 1. Every term is tiny, but none is smaller than the last, and a million of them make 10,000.">$0.01 + 0.01 + 0.01 + \cdots$</Choice>
+<Choice correct>$1 - \frac{1}{2} + \frac{1}{4} - \frac{1}{8} + \cdots$</Choice>
+<Choice why="The ratio is 1.1. They start out small, but every term is bigger than the one before.">$0.1 + 0.11 + 0.121 + \cdots$</Choice>
+</StepChoice>

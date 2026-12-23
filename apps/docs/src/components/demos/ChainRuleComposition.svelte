@@ -1,274 +1,221 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Point, Line } from 'svelte-mafs';
-
   /**
-   * f(g(x)) = (sin(x))², picked because:
-   *   - both g and f have familiar, recognizable shapes,
-   *   - g'(x) = cos(x) is clearly non-constant (so the two slopes actually
-   *     DO multiply, not a degenerate 1× case),
-   *   - the product simplifies to the identity sin(2x), so a learner can
-   *     sanity-check by plotting sin(2x) and seeing it match the product.
+   * Two machines wired together, x into u into y, as three number lines on one
+   * scale. A nudge to x is an arrow on the top line. Each machine passes it on,
+   * longer or shorter by its own slope, so the slopes multiply.
    */
-  const g  = (x: number) => Math.sin(x);
-  const gp = (x: number) => Math.cos(x);
-  const f  = (u: number) => u * u;
-  const fp = (u: number) => 2 * u;
+  import { untrack } from 'svelte';
+  import { Line, Mafs, MovablePoint, Point, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
 
-  let x = $state(1);
-  const gx = $derived(g(x));
-  const fgx = $derived(f(gx));
-  const gpx = $derived(gp(x));
-  const fpgx = $derived(fp(gx));
-  const product = $derived(fpgx * gpx);
+  interface Props {
+    /** Slopes that never change, a slope that depends on u, or slopes that reach 0 and go negative. */
+    pair?: 'lines' | 'square' | 'wave';
+  }
+  const { pair = 'square' }: Props = $props();
 
-  // Tangent line endpoints for the inner function g on x∈[-3,3].
-  const X_MIN = -3;
-  const X_MAX = 3;
-  const gTangentA = $derived<[number, number]>([X_MIN, gx + gpx * (X_MIN - x)]);
-  const gTangentB = $derived<[number, number]>([X_MAX, gx + gpx * (X_MAX - x)]);
+  interface Machine {
+    math: string;
+    f: (n: number) => number;
+    slopeMath: string;
+    slope: (n: number) => number;
+  }
+  interface Pair {
+    inner: Machine;
+    outer: Machine;
+    /** Where x can go, and where it starts. */
+    reach: Vec2;
+    start: number;
+    /** One arrow key press, and the values of x that a near miss lands on. */
+    step: number;
+    stops: number[];
+    /** How long to draw the nudge on the top line. */
+    nudge: number;
+    /** The stretch of number line on show. */
+    span: Vec2;
+  }
+  const PAIRS: Record<'lines' | 'square' | 'wave', Pair> = {
+    lines: {
+      inner: { math: 'u = 3x', f: (x) => 3 * x, slopeMath: '3', slope: () => 3 },
+      outer: { math: 'y = u/2', f: (u) => u / 2, slopeMath: '1/2', slope: () => 0.5 },
+      reach: [0, 1.6],
+      start: 0.4,
+      step: 0.1,
+      stops: [],
+      nudge: 0.3,
+      span: [-0.3, 6],
+    },
+    square: {
+      inner: { math: 'u = x/2', f: (x) => x / 2, slopeMath: '1/2', slope: () => 0.5 },
+      outer: { math: 'y = u^2', f: (u) => u * u, slopeMath: '2u', slope: (u) => 2 * u },
+      reach: [0, 4],
+      start: 3,
+      step: 0.2,
+      stops: [0, 1, 2, 3, 4],
+      nudge: 0.5,
+      span: [-0.3, 5.2],
+    },
+    wave: {
+      inner: { math: 'u = x^2', f: (x) => x * x, slopeMath: '2x', slope: (x) => 2 * x },
+      outer: { math: 'y = \\sin u', f: Math.sin, slopeMath: '\\cos u', slope: Math.cos },
+      // At the right end cos u is exactly -1.
+      reach: [0, Math.sqrt(Math.PI)],
+      start: 0.6,
+      step: 0.05,
+      stops: [0, Math.sqrt(Math.PI / 2)],
+      nudge: 0.3,
+      span: [-1.35, 4.5],
+    },
+  };
+  const c = $derived(PAIRS[pair]);
 
-  // Tangent line endpoints for the outer function f on u∈[-1.2, 1.2].
-  const U_MIN = -1.2;
-  const U_MAX = 1.2;
-  const fTangentA = $derived<[number, number]>([U_MIN, fgx + fpgx * (U_MIN - gx)]);
-  const fTangentB = $derived<[number, number]>([U_MAX, fgx + fpgx * (U_MAX - gx)]);
+  let x = $state(untrack(() => PAIRS[pair].start));
+  const u = $derived(c.inner.f(x));
+  const y = $derived(c.outer.f(u));
 
-  const fmt = (n: number, d = 2) => (n >= 0 ? '+' : '') + n.toFixed(d);
+  /** How many times longer each machine makes a nudge, then both together. */
+  const first = $derived(c.inner.slope(x));
+  const second = $derived(c.outer.slope(u));
+  const both = $derived(first * second);
+
+  // Heights in the chart, in units of half the gap between two lines.
+  const LINES = [4, 2, 0];
+  const ARROWS = [4.42, 2.3, 0.3];
+  const at = $derived([x, u, y]);
+  const ends = $derived([x + c.nudge, u + c.nudge * first, y + c.nudge * both]);
+  const INKS = ['var(--ink-orange)', 'var(--ink-sea)', 'var(--ink-red)'];
+
+  /** An arrow whose head shrinks with it, so a short one is not drawn long. */
+  function arrow(from: number, to: number, h: number): Vec2[] {
+    const head = Math.min(Math.abs(to - from), 0.022 * (c.span[1] - c.span[0]));
+    const neck = to - Math.sign(to - from) * head;
+    return [[from, h - 0.035], [neck, h - 0.035], [neck, h - 0.12], [to, h], [neck, h + 0.12], [neck, h + 0.035], [from, h + 0.035]];
+  }
+  const beam = (k: number): Vec2[] => [[at[k], ARROWS[k]], [ends[k], ARROWS[k]], [ends[k + 1], ARROWS[k + 1]], [at[k + 1], ARROWS[k + 1]]];
+
+  const ticks = $derived.by(() => {
+    const list: number[] = [];
+    for (let n = Math.ceil(c.span[0]); n < c.span[1]; n++) list.push(n);
+    return list;
+  });
+
+  function follow([px]: Vec2): Vec2 {
+    const to = Math.min(c.reach[1], Math.max(c.reach[0], px));
+    return [c.stops.find((stop) => Math.abs(stop - to) < 0.04) ?? to, LINES[0]];
+  }
+
+  const fmt = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2).replace('-', '−');
+  /** Slopes that never change are written the way anyone would. */
+  const times = (n: number) => (pair === 'lines' ? String(n) : fmt(n));
 </script>
 
+{#snippet value(math: string, n: number)}
+  <p><Tex {math} /> <span>{fmt(n)}</span></p>
+{/snippet}
+
+{#snippet link(slope: number, math: string, ink: string)}
+  <p><strong class={ink}>× {times(slope)}</strong> <small>slope <Tex {math} /></small></p>
+{/snippet}
+
 <div class="widget">
-  <header class="header">
-    <p class="title"><em>f</em>(<em>g</em>(<em>x</em>)) = (sin <em>x</em>)²</p>
-    <p class="hint">drag the slider; watch the two slopes multiply</p>
-  </header>
+  <p class="try">
+    {#if pair === 'lines'}
+      Drag <Tex math="x" /> from end to end. Do the arrows ever change length?
+    {:else if pair === 'square'}
+      Drag <Tex math="x" /> and see which arrow changes length.
+    {:else}
+      Two places on the top line leave <Tex math="y" /> with no arrow at all. Find both.
+    {/if}
+  </p>
 
-  <!-- Inner function: y = g(x) = sin(x) -->
-  <div class="stage">
-    <div class="stage-label">
-      <span class="pill pill-red">inner</span>
-      <span class="formula">
-        <em>g</em>(<em>x</em>) = sin <em>x</em>
-      </span>
+  <div class="chain">
+    <div class="names">
+      {@render value('x', x)}
+      {@render link(first, c.inner.slopeMath, 'sea')}
+      {@render value(c.inner.math, u)}
+      {@render link(second, c.outer.slopeMath, 'red')}
+      {@render value(c.outer.math, y)}
     </div>
-    <Mafs width={640} height={200} viewBox={{ x: [X_MIN, X_MAX], y: [-1.4, 1.4] }}>
-      <Coordinates.Cartesian />
-      <Plot.OfX y={g} color="var(--ink-red)" weight={2.5} />
-      <Line.Segment point1={gTangentA} point2={gTangentB} color="var(--ink-coral)" weight={2} opacity={0.9} />
-      <Point x={x} y={gx} color="var(--ink-coral)" />
-      <!-- Vertical guide down to x axis -->
-      <Line.Segment point1={[x, 0]} point2={[x, gx]} color="var(--ink-sea)" weight={1} opacity={0.45} />
-    </Mafs>
+    <div class="stage">
+      <Mafs width={540} height={300} viewBox={{ x: c.span, y: [-0.7, 4.7] }} preserveAspectRatio={false} label="Number lines for x, u and y, with a nudge passed down from line to line">
+        {#each ticks as n (n)}
+          <Line.Segment point1={[n, LINES[2]]} point2={[n, LINES[0]]} color="var(--mafs-grid-color)" weight={1} />
+          <Text x={n} y={-0.34} latex={String(n)} size={13} color="var(--site-fg-muted)" />
+        {/each}
+        {#each [1, 2] as k (k)}
+          <Polygon points={beam(k - 1)} color="none" fillColor={INKS[k]} fillOpacity={0.18} />
+        {/each}
+        {#each LINES as h, k (k)}
+          <Line.Segment point1={[c.span[0], h]} point2={[c.span[1], h]} color="var(--mafs-fg)" weight={1} />
+          <Polygon points={arrow(at[k], ends[k], ARROWS[k])} color="none" fillColor={INKS[k]} fillOpacity={1} />
+          {#if k > 0}<Point x={at[k]} y={h} color={INKS[k]} />{/if}
+        {/each}
+        <MovablePoint bind:x y={LINES[0]} constrain={follow} step={c.step} color="var(--ink-orange)" label="x, on the top line" />
+      </Mafs>
+    </div>
   </div>
 
-  <!-- Outer function: z = f(u) = u² -->
-  <div class="stage">
-    <div class="stage-label">
-      <span class="pill pill-sea">outer</span>
-      <span class="formula">
-        <em>f</em>(<em>u</em>) = <em>u</em>² &nbsp;·&nbsp; <em>u</em> = <em>g</em>(<em>x</em>) = {gx.toFixed(2)}
-      </span>
-    </div>
-    <Mafs width={640} height={220} viewBox={{ x: [U_MIN, U_MAX], y: [-0.2, 1.5] }}>
-      <Coordinates.Cartesian />
-      <Plot.OfX y={f} color="var(--ink-sea)" weight={2.5} domain={[U_MIN, U_MAX]} />
-      <Line.Segment point1={fTangentA} point2={fTangentB} color="var(--ink-coral)" weight={2} opacity={0.9} />
-      <Point x={gx} y={fgx} color="var(--ink-coral)" />
-      <!-- Vertical guide from u axis up to the point -->
-      <Line.Segment point1={[gx, 0]} point2={[gx, fgx]} color="var(--ink-sea)" weight={1} opacity={0.45} />
-    </Mafs>
+  <div class="result" aria-live="polite">
+    <p class="product"><span class="sea">{times(first)}</span> × <span class="red">{times(second)}</span> {pair === 'wave' ? '≈' : '='} {times(both)}</p>
+    <p>
+      {#if Math.abs(both) < 0.005}
+        Nudge <Tex math="x" /> a little and <Tex math="y" /> stays put.
+      {:else}
+        <Tex math="y" /> moves {times(Math.abs(both))} times as far{#if both < 0}, backwards{:else}{' '}as <Tex math="x" />{/if}.
+      {/if}
+    </p>
   </div>
-
-  <label class="slider">
-    <span class="slider-label"><em>x</em> = {x.toFixed(2)}</span>
-    <input
-      type="range"
-      min={X_MIN}
-      max={X_MAX}
-      step="0.01"
-      bind:value={x}
-      aria-label="Input value x"
-    />
-  </label>
-
-  <dl class="readout" aria-live="polite">
-    <div class="row">
-      <dt><em>g</em>′(<em>x</em>)</dt>
-      <dd class="val red">{fmt(gpx)}</dd>
-      <dt class="sub">rate of the inner</dt>
-    </div>
-    <div class="op">×</div>
-    <div class="row">
-      <dt><em>f</em>′(<em>g</em>(<em>x</em>))</dt>
-      <dd class="val sea">{fmt(fpgx)}</dd>
-      <dt class="sub">rate of the outer, at <em>u</em>={gx.toFixed(2)}</dt>
-    </div>
-    <div class="op">=</div>
-    <div class="row sum">
-      <dt>(<em>f</em>∘<em>g</em>)′(<em>x</em>)</dt>
-      <dd class="val big">{fmt(product)}</dd>
-      <dt class="sub">total rate (they multiplied)</dt>
-    </div>
-  </dl>
+  <p class="note">The arrows are one tiny nudge, magnified.</p>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: 0.9rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
 
-  .header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0 0 0.2rem;
+  .chain { --height: 300px; display: grid; grid-template-columns: 4.5rem 1fr; gap: 0.5rem; }
+  /* Five rows that land on the three lines and the two gaps of the chart,
+     which shows 5.4 units: 0.2 spare at each end and 1 for every row. */
+  .names {
+    display: grid;
+    grid-template-rows: repeat(5, 1fr);
+    height: var(--height);
+    padding-block: calc(var(--height) * 0.2 / 5.4);
   }
-  .header .title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: 1.1rem;
-    color: var(--site-fg);
-  }
-  .header .title em { font-style: italic; }
-  .header .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
+  .names p { display: flex; flex-direction: column; justify-content: center; line-height: 1.3; }
+  .names strong { font-size: 1.125rem; }
+  small { font-size: 0.8125rem; color: var(--site-fg-muted); white-space: nowrap; }
 
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .stage :global(svg) { width: 100%; height: var(--height); }
 
-  .stage-label {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.85rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--site-fg) 8%, transparent);
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--site-fg);
-  }
-  .pill {
-    padding: 0.15rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: 700;
-  }
-  .pill-red { background: color-mix(in srgb, var(--ink-red) 18%, transparent); color: var(--ink-red); }
-  .pill-sea    { background: color-mix(in srgb, var(--ink-sea) 18%, transparent);    color: var(--ink-sea); }
-  .formula em { font-style: italic; font-family: var(--font-display); font-size: 1.05em; }
+  .result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; }
+  /* Small enough on a phone that the sentence never wraps and moves the page. */
+  .result { font-size: 0.9375rem; }
+  .product { font-size: 1.5rem; font-weight: 700; }
+  .note { font-size: 0.875rem; color: var(--site-fg-muted); }
 
-  .slider {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.9rem;
-    align-items: center;
-    padding: 0.3rem 0.2rem 0;
-  }
-  .slider-label {
-    font-family: var(--font-mono);
-    font-size: 1rem;
-    color: var(--site-fg);
-    min-width: 5.5rem;
-  }
-  .slider-label em { font-style: italic; color: var(--ink-red); font-family: var(--font-display); font-size: 1.1em; }
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--site-fg) 18%, transparent);
-    outline: none;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 22px; height: 22px;
-    border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-    cursor: grab;
-  }
-  input[type="range"]::-moz-range-thumb {
-    width: 22px; height: 22px;
-    border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    cursor: grab;
-  }
-
-  .readout {
-    margin: 0;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr auto 1fr;
-    gap: 0.75rem;
-    align-items: center;
-    padding-top: 0.75rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-  }
-  .row { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
-  .row dt {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-  }
-  .row dt em { font-style: italic; font-family: var(--font-display); font-size: 1.05em; }
-  .row dt.sub {
-    font-size: 0.72rem;
-    color: var(--site-fg-muted);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  .row .val {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-    font-size: 1.15rem;
-  }
-  .row .val.red { color: var(--ink-red); }
-  .row .val.sea    { color: var(--ink-sea); }
-  .row .val.big {
-    font-size: 1.4rem;
-    color: var(--ink-coral);
-  }
-  .op {
-    font-family: var(--font-display);
-    font-size: 1.5rem;
-    color: var(--site-fg-muted);
-    text-align: center;
-  }
-
-  @media (max-width: 640px) {
-    .readout {
-      grid-template-columns: 1fr;
-      gap: 0.4rem;
-    }
-    .op { text-align: left; font-size: 1rem; padding-left: 0.2rem; }
+  @media (min-width: 640px) {
+    .chain { grid-template-columns: 9.5rem 1fr; }
+    .names p { flex-direction: row; justify-content: start; align-items: center; gap: 0.6rem; }
+    .result { min-height: 2.2rem; font-size: 1rem; }
   }
 </style>

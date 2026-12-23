@@ -1,8 +1,8 @@
 ---
 title: Second derivatives and finding optima
 module: m5-calculus
-summary: f' tells you which way the curve is heading. f'' tells you whether that heading is itself speeding up or slowing down. Together they find every peak, every valley, and tee up the entire job of training a neural network.
-estimatedMinutes: 12
+summary: At the top of a hill and at the bottom of a valley, the ground is level. Find the level spots, tell the hills from the valleys, and see why training a network is a search for a low one.
+estimatedMinutes: 16
 order: 6
 prereqs:
   - what-is-a-derivative
@@ -16,6 +16,7 @@ conceptsCovered:
   - critical-points
   - first-derivative-test
   - second-derivative-test
+transformer: "A full set of second derivatives for this model would be a table with 206,016 rows and as many columns, about 42 billion numbers. So the optimizer, AdamW, never looks at one. It steers by the slopes alone, averaged over the last ten steps or so."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -24,111 +25,197 @@ import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import CriticalPointHunt from '../../components/demos/CriticalPointHunt.svelte';
 
-<Step title="The derivative of the derivative">
-$f'$ is a function. It has its own slope. The slope of $f'$ is called the **second derivative** of $f$, written $f''$ or $d^2 y / dx^2$.
-
-$$
-f''(x) \;=\; \frac{d}{dx}\bigl[f'(x)\bigr].
-$$
-
-The physical picture is the cleanest. If $f(t)$ is the **position** of a moving object at time $t$, then $f'(t)$ is its **velocity** (how fast position is changing), and $f''(t)$ is its **acceleration** (how fast velocity is changing). Position-velocity-acceleration is exactly position-first derivative-second derivative.
-
-You compute $f''$ by differentiating twice. For $f(x) = x^3$:
-
-$$
-f'(x) = 3x^2, \qquad f''(x) = 6x.
-$$
-</Step>
-
-<StepCheck
-  id="second-derivatives-and-finding-optima#second-deriv-x-cubed-at-2"
-  title="One more, twice"
-  prompt="f''(2) = "
-  answer={12}
-  tolerance={0.5}
-  hint="f(x) = x³, so f'(x) = 3x², f''(x) = 6x. At x = 2, f''(2) = 12."
->
-With $f(x) = x^3$, **what is $f''(2)$?**
-</StepCheck>
-
-<Step title="What f'' tells you that f' doesn't">
-$f'$ tells you which way the curve is going at $x$: positive slope means up, negative means down. $f''$ tells you which way that *direction* is bending:
-
-- $f'' > 0$: the slope is *increasing*. The curve bends upward. **Concave up** — shaped like a cup.
-- $f'' < 0$: the slope is *decreasing*. The curve bends downward. **Concave down** — shaped like a cap.
-- $f'' = 0$ and changes sign: the bend itself flips. That point is called an **inflection point**.
-
-For $f(x) = x^2$, $f''(x) = 2 > 0$ everywhere — always concave up, always a cup. For $f(x) = -x^2$, $f''(x) = -2 < 0$ everywhere — always a cap. For $f(x) = x^3$, $f''(x) = 6x$ flips sign at $0$: concave down for $x < 0$, concave up for $x > 0$, with $0$ as the inflection point.
-</Step>
-
-<Step title="Critical points: where the slope is zero">
-A **critical point** of $f$ is a value $x$ where $f'(x) = 0$ (or where $f'$ does not exist). Geometrically these are the points where the tangent is horizontal — the candidates for peaks and valleys.
-
-Drag the marker below. The widget shows $f$ in red, $f'$ in faint teal, and the marker turns green when you land on a critical point. Hunt for all of them on each function.
+<Step title="Find the flat spots">
+Three curves. On each one, find every place where the slope is 0. They don't all have the same number.
 
 <CriticalPointHunt client:visible />
 
-For $x^3 - 3x$: two critical points at $x = \pm 1$. For $x^4 - 4x^2$: three, at $x = 0, \pm\sqrt{2}$. For $x^3$: just one, at $0$ — and the verdict will tell you something interesting.
+At the top of a hill the ground is level, and at the bottom of a valley too. Then there's $x^3$, which goes level at 0 without being either. It climbs, takes a breath, and climbs on.
 
-That last one is the warning. A critical point is *not the same as* an extremum. $f(x) = x^3$ has $f'(0) = 0$, but $x = 0$ is neither a max nor a min — the curve is just briefly flat as it passes through. You need more than $f' = 0$ to classify what the point actually is.
+A place where the slope is 0 is called a **critical point**. (A place with no slope at all counts too, like the corner of $|x|$.) If you're hunting for the highest or lowest point of a curve, these are the only places in the middle of it you need to look. Anywhere else the curve is tilted, and one side of you is higher and the other is lower.
+
+A top is called a **local maximum** and a bottom a **local minimum**. Local, because there may well be something higher or lower further along.
 </Step>
 
-<Step title="Two tests, one job">
-Given a critical point $c$ (so $f'(c) = 0$), how do you tell whether it is a max, a min, or neither?
+<Step title="Find them without looking">
+Dragging is slow. You have the derivative, so set it equal to 0 and solve. For $x^3 - 3x$:
 
-**The first-derivative test.** Look at $f'$ on either side of $c$.
+$$
+\begin{aligned}
+3x^2 - 3 &= 0 \\
+x^2 &= 1 \\
+x &= -1 \text{ or } 1
+\end{aligned}
+$$
 
-- $f'$ goes from $+$ to $-$ as $x$ crosses $c$ → **local maximum** (climbing, then descending).
-- $f'$ goes from $-$ to $+$ → **local minimum** (descending, then climbing).
-- $f'$ keeps the same sign on both sides → **neither** (the curve flattens briefly and continues).
+Those are the two spots you found by hand.
+</Step>
 
-**The second-derivative test.** Compute $f''(c)$.
+<StepCheck
+  id="second-derivatives-and-finding-optima#flat-spot-of-a-parabola"
+  title="Where does it bottom out?"
+  prompt="$x =$"
+  answer={3}
+  tolerance={0.02}
+  hint="Find $f'(x)$ first. Then ask which $x$ makes it 0."
+  why="The slope is $2x - 6$, and that's 0 when $x = 3$. To the left the curve falls and to the right it climbs."
+  mistakes={{
+    "-4": "That's how low the curve gets. The question is where it happens.",
+    0: "0 is the slope you're looking for. Which $x$ has that slope?",
+    5: "That's how high the curve is at $x = 0$. Take the derivative, and the 5 goes away.",
+  }}
+>
+The curve $f(x) = x^2 - 6x + 5$ has exactly one flat spot, and it's the bottom.
 
-- $f''(c) > 0$ → concave up at $c$ → **local minimum**.
-- $f''(c) < 0$ → concave down at $c$ → **local maximum**.
-- $f''(c) = 0$ → inconclusive. Fall back to the first-derivative test.
+**At which $x$ is it?**
+</StepCheck>
 
-The two agree when they both apply, and the second is usually faster. The widget runs the second-derivative test for you each time you land.
+<Step title="Top, bottom or neither">
+Go back to the widget and watch the red chart as you cross each flat spot from left to right.
+
+At a top, the slope goes from positive to negative. Uphill, then downhill. At a bottom it goes from negative to positive. On $x^3$ it comes down to 0, touches it, and goes back up without ever changing sign.
+
+So look at the slope on each side. That's called the **first-derivative test**, and it's all you need to tell the three apart.
+</Step>
+
+<StepChoice
+  id="second-derivatives-and-finding-optima#sign-change-max"
+  title="Which kind is it?"
+  single
+  hint="Walk across it from left to right. Are you going uphill first, or downhill?"
+  why="Uphill, level, downhill. That's a hill, and you crossed the top of it."
+>
+A curve has slope $0.2$ a little to the left of $x = 4$, slope $0$ at $x = 4$, and slope $-0.3$ a little to the right.
+
+**What is at $x = 4$?**
+
+<Choice correct>A local maximum</Choice>
+<Choice why="At a bottom you go downhill first and then up. Here the first slope is positive.">A local minimum</Choice>
+<Choice why="That would need the same sign on both sides, as on $x^3$. Here it changes.">Neither one</Choice>
+</StepChoice>
+
+<Step title="The slope of the slope">
+$f'$ is a function, so it has a slope of its own. That's the **second derivative** of $f$, written $f''$. To get it, differentiate twice:
+
+$$
+\begin{aligned}
+f(x) &= x^3 - 3x \\
+f'(x) &= 3x^2 - 3 \\
+f''(x) &= 6x
+\end{aligned}
+$$
+
+You already know one from sitting in a car. If $f$ is where the car is, $f'$ is how fast it's going, and $f''$ is what presses you into the seat when it speeds up.
+</Step>
+
+<StepCheck
+  id="second-derivatives-and-finding-optima#second-deriv-x-cubed-at-minus-1"
+  title="Differentiate twice"
+  prompt="$f''(-1) =$"
+  answer={-6}
+  tolerance={0.05}
+  hint="Take the derivative, then take the derivative of that. Put the $-1$ in at the very end."
+  why="$x^3$ becomes $3x^2$ and then $6x$, and at $-1$ that's $-6$."
+  mistakes={{
+    3: "That's $f'(-1)$. Differentiate once more before you put the $-1$ in.",
+    0: "That's what you get by putting the number in too early. The slope of a plain number is 0, so keep the $x$ until the end.",
+    6: "You're one sign away. $6x$ at $-1$ is $6 \\times (-1)$.",
+  }}
+>
+For $f(x) = x^3$, **what is $f''(-1)$?**
+</StepCheck>
+
+<Step title="Cups and caps">
+The same three curves again. The orange arc bends the way the curve bends at that point, and the lower chart is now $f''$.
+
+<CriticalPointHunt client:visible second />
+
+Where $f''$ is positive, the slope is on its way up and the curve bends like a cup. Where $f''$ is negative it bends like a cap. A flat spot in a cup has to be a bottom, and a flat spot in a cap has to be a top.
+
+That's the **second-derivative test**. Find a place where $f'$ is 0, then look at the sign of $f''$ there. It saves you from checking both sides.
+
+On $x^3$ at 0, the arc comes out as a straight line. $f''$ is 0 and has nothing to tell you, so go back to the first test. (Textbooks say *concave up* for a cup and *concave down* for a cap. A place where one turns into the other is an **inflection point**, and on $x^3$ it happens at 0.)
 </Step>
 
 <StepCheck
   id="second-derivatives-and-finding-optima#classify-critical-x-cubed-minus-3x"
-  title="Classify a critical point"
-  prompt="f''(1) = "
+  title="Run the second test"
+  prompt="$f''(1) =$"
   answer={6}
-  tolerance={0.5}
-  hint="f(x) = x³ − 3x, so f'(x) = 3x² − 3 and f''(x) = 6x. At x = 1, f''(1) = 6 > 0, so x = 1 is a local minimum."
+  tolerance={0.05}
+  hint="You need the slope of the slope. Differentiate twice, then put in 1."
+  why="$f'(x) = 3x^2 - 3$ and $f''(x) = 6x$, which is 6 at $x = 1$."
+  mistakes={{
+    0: "That's $f'(1)$, and it's 0 because 1 is a flat spot. Differentiate once more.",
+    "-2": "That's $f(1)$, the height. Differentiate twice before you put the 1 in.",
+    3: "That's the slope of $3x^2 - 3$ with the 2 left behind. Bring the power down.",
+  }}
 >
-For $f(x) = x^3 - 3x$, you already know that $x = 1$ is a critical point ($f'(1) = 0$).
-
-**Compute $f''(1)$.** The sign of this number tells you whether $x = 1$ is a local max, min, or inflection.
+$f(x) = x^3 - 3x$ has a flat spot at $x = 1$. **What is $f''(1)$?**
 </StepCheck>
 
 <StepChoice
   id="second-derivatives-and-finding-optima#verdict-local-min-at-1"
-  title="Read the verdict"
-  hint="f''(1) = 6 > 0 means the curve is concave up at x = 1. Concave up at a critical point = local minimum."
+  title="And the verdict"
+  single
+  hint="Is a positive $f''$ a cup or a cap? Where is the flat spot of one of those?"
+  why="A positive $f''$ is a cup, and the flat spot of a cup is its bottom."
 >
-You just computed $f''(1) = 6$ for $f(x) = x^3 - 3x$. **What kind of critical point is $x = 1$?**
+At $x = 1$, the curve $f(x) = x^3 - 3x$ has $f'(1) = 0$ and $f''(1) = 6$. **What is there?**
 
-<Choice>local maximum</Choice>
-<Choice correct>local minimum</Choice>
-<Choice>inflection point</Choice>
-<Choice>not a critical point at all</Choice>
+<Choice why="That would need a cap, with $f''$ below 0.">A local maximum</Choice>
+<Choice correct>A local minimum</Choice>
+<Choice why="At an inflection point the bend switches between cap and cup, so $f''$ is 0 there. Here it's 6.">An inflection point</Choice>
+<Choice why="$f'(1) = 0$ is what makes it a critical point.">Nothing special. It isn't a critical point.</Choice>
 </StepChoice>
 
-<Step title="Why any of this matters: minimization is training">
-Take a single sentence and read it slowly:
+<StepChoice
+  id="second-derivatives-and-finding-optima#x-fourth-at-zero"
+  title="When the second test shrugs"
+  single
+  hint="$f''$ has nothing to say here, so go back to the first test. What sign does $4x^3$ have on each side of 0?"
+  why="The slope is $4x^3$, negative on the left of 0 and positive on the right. Downhill, then uphill."
+>
+For $f(x) = x^4$, both $f'(0)$ and $f''(0)$ are 0. **What is at $x = 0$?**
 
-> Training a neural network is finding the values of its weights that minimize a loss function.
+<Choice correct>A local minimum</Choice>
+<Choice why="Check the slope on each side. On the left of 0, $4x^3$ is negative, so you arrive going downhill.">A local maximum</Choice>
+<Choice why="That's what happened on $x^3$, but a zero $f''$ doesn't mean 'neither'. It means the test can't tell.">Neither one, because $f''$ is 0</Choice>
+</StepChoice>
 
-That sentence is a calculus problem. The "loss function" is a function from millions of inputs (the weights) to a single output (a number measuring how badly the network is performing). "Minimize" means: find the critical point where the gradient — the multi-dimensional cousin of $f'$ — is zero, and use the multi-dimensional cousin of $f''$ to confirm it is a minimum and not a saddle.
+<Step title="Training is a search for a low spot">
+Back to last lesson's network with one weight. It guessed $2w$, it should have said 1, and its loss was $(2w - 1)^2$. The chain rule gives the slope of the loss:
 
-Module 10 will make this picture quantitative. Module 12 will give you the algorithm for computing the gradient through any function you can write down — that is backpropagation. Both of them are this lesson, generalized to many variables.
+$$
+L'(w) \;=\; 2(2w - 1) \cdot 2 \;=\; 4(2w - 1)
+$$
+
+Last time you used the slope to pick a direction and take a step. With one weight you can do better than that and go straight to the bottom.
 </Step>
 
-<Step title="One module, end to end">
-You started with secant slopes and ended with the test that classifies critical points of any function. Six lessons. Seven differentiation rules. Two more for products and quotients. One chain rule. And one job — minimizing a function — that this entire module was secretly setting up.
+<StepCheck
+  id="second-derivatives-and-finding-optima#best-weight-one-neuron"
+  title="Train it in one move"
+  prompt="$w =$"
+  answer={0.5}
+  tolerance={0.004}
+  hint="At the bottom the slope is 0. Which $w$ does that?"
+  why="$4(2w - 1)$ is 0 when $2w = 1$. At $w = 0.5$ the guess is exactly 1. And $L''$ is 8 for every $w$, so the whole curve is one cup and this is the bottom of it."
+  mistakes={{
+    1: "1 is the answer the network should give. Which weight makes $2w$ come out as 1?",
+    0: "0 is the slope you want, or the loss. Which weight gets you there?",
+    2: "That's upside down. The input is 2, and the weight has to turn it into 1.",
+  }}
+>
+A network with one weight has loss $L(w) = (2w - 1)^2$, and the slope of that loss is $4(2w - 1)$.
 
-The chain rule, applied across a computational graph, is backpropagation. That is what makes module 12 the keystone of this course. You are now exactly one module away from running it backwards.
+**Which weight gives the lowest loss?**
+</StepCheck>
+
+<Step title="And with 206,016 weights?">
+Nobody can solve for the flat spot of the network you'll train at the end. It has 206,016 weights, and the curve is tangled beyond hope. So training walks. Find the slopes, take a small step downhill, find the slopes again.
+
+It never runs the second-derivative test either. It would have to ask how each weight bends the loss together with every other weight, which is a table of 42 billion numbers. So training steers by slope alone, and nobody checks whether the place it stops is truly a bottom. That this works at all is one of the odder facts about neural networks, and Module 10 goes into it.
+
+First, though, a loss with 206,016 inputs needs a slope in 206,016 directions. That's the next module.
 </Step>

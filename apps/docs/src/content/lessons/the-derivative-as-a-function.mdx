@@ -1,8 +1,8 @@
 ---
 title: The derivative as a function
 module: m5-calculus
-summary: f'(a) is a number at one point. Let a slide, and the numbers join into a new function f'(x). The derivative is not a thing you compute once. It is a function in its own right.
-estimatedMinutes: 10
+summary: Find the slope at every point of a curve and you have drawn a second curve. Learn to read the two together, and see what happens where the first one has a corner.
+estimatedMinutes: 13
 order: 2
 prereqs:
   - what-is-a-derivative
@@ -11,6 +11,7 @@ conceptsCovered:
   - derivative-notations
   - differentiability-implies-continuity
   - non-differentiability
+transformer: "The MLP in every block uses GELU, which looks like ReLU with its corner sanded down. ReLU has no slope at 0. GELU has a slope everywhere, and at 0 it's exactly one half."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -19,96 +20,121 @@ import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import DerivativeTracer from '../../components/demos/DerivativeTracer.svelte';
 
-<Step title="One slope at a point, then another, then another">
-Last lesson you found the slope of $f(x) = x^2$ at $x = 1$. It was $2$. You found $f'(2) = 4$. You guessed $f'(3) = 6$.
+<Step title="Collect every slope">
+Last lesson you found the slope of $x^2$ at one point, then at another. Now find it at all of them. Drag the point from one end to the other.
 
-There is a pattern, and naming it is the whole move of this lesson. Every $x$ has its own slope. The map *from* $x$ *to the slope of $f$ at $x$* is itself a function. Call it $f'$.
+<DerivativeTracer client:visible fns={['square']} />
 
-$$
-f'(x) \;=\; \text{the slope of } f \text{ at the point } x.
-$$
+The red line is a new function. Give it an $x$ and it hands back the slope of $x^2$ at that $x$. It's called $f'$, the same $f'$ as before, now without a particular point plugged in. You already had its formula, $f'(x) = 2x$, and here is its picture. Finding $f'$ from $f$ is called **differentiating** $f$.
 
-For $f(x) = x^2$, the slope-function is $f'(x) = 2x$. Plug in $1$, you get $2$. Plug in $3$, you get $6$. Plug in $-7$, you get $-14$. One formula now handles every point on the curve.
+Read the two charts together for a minute. Left of 0 the curve runs downhill, and the red line is below 0. At the very bottom the curve is flat, and the red line is at 0. On the right it climbs, and the red line is above.
 
 This sounds like bookkeeping. It is the entire reason calculus works.
 </Step>
 
-<Step title="Sweep and watch it draw itself">
-Drag the sun-yellow handle along the x-axis. The red curve is $f(x)$. The coral line is the tangent at the swept point. The **teal curve** is $f'(x)$. It paints itself in wherever you sweep.
+<StepCheck
+  id="the-derivative-as-a-function#slope-height-at-minus-one"
+  title="Height or slope?"
+  prompt="$f'(-1) =$"
+  answer={-2}
+  tolerance={0.05}
+  hint="Is the curve going uphill or downhill at $-1$? That gives you the sign."
+  why="The slope of $x^2$ is $2x$, and at $-1$ that's $-2$. The curve is above 0 there and on its way down."
+  mistakes={{
+    1: "That's $f(-1)$, how high the curve is. The dash in $f'$ asks for the slope.",
+    2: "That's the right steepness, going the wrong way. At $-1$ the curve is still coming down.",
+    "-1": "That's $x$ itself. The slope of $x^2$ is twice that.",
+  }}
+>
+For $f(x) = x^2$, **what is $f'(-1)$?**
+</StepCheck>
 
-<DerivativeTracer client:visible />
+<Step title="Do it to a wave">
+Before you drag, make a guess. When the wave is at the top of a hump, where will the red curve be?
 
-Try $x^2$ first. Sweep all the way across. The teal trace is a straight line through the origin with slope $2$. That straight line *is* the function $f'(x) = 2x$. You drew it by sampling slopes.
+<DerivativeTracer client:visible fns={['sine']} />
 
-Now hit **sin x**. Sweep again. The teal trace climbs from $-1$, peaks at $1$, dips back through zero. You are drawing $\cos x$, one slope at a time. Sine differentiates to cosine, full stop, no algebra required to see it.
+It's another wave. It's at its highest where sine climbs fastest, it's 0 wherever sine turns around, and it's at its lowest where sine is falling fastest.
+
+You've met this one. It's cosine. So the slope of $\sin x$ is $\cos x$, and you drew that one slope at a time without any algebra. A picture is not a reason, though. The reason is a good one, and it's in the next lesson.
 </Step>
 
 <StepCheck
   id="the-derivative-as-a-function#sin-prime-at-pi-over-2"
-  title="Read the slope of sine"
-  prompt="f'(π/2) = "
+  title="At the top of the hump"
+  prompt="$f'(\pi/2) =$"
   answer={0}
-  tolerance={0.05}
-  hint="Pick sin x on the widget. Drag the handle to x ≈ 1.57 (that's π/2). Read the teal value. Or: at the top of a sine wave the curve is momentarily flat."
+  tolerance={0.02}
+  hint="Picture the tangent line at the very top of a hump. Which way does it point?"
+  why="At the top the wave has stopped climbing and hasn't started to fall, so its tangent is flat. $\cos(\pi/2)$ is 0 too."
+  mistakes={{
+    1: "That's $\\sin(\\pi/2)$, how high the wave is. You want how steep it is.",
+    1.57: "That's $\\pi/2$ itself, the place you're asking about. What is the slope there?",
+  }}
 >
-With $f(x) = \sin x$, the teal trace tells you the slope at every $x$.
+Take $f(x) = \sin x$. At $x = \pi/2$ the wave is at the top of a hump.
 
-**What is $f'(\pi/2)$ — the slope of sine at the top of its first bump?**
+**What is $f'(\pi/2)$?**
 </StepCheck>
 
-<Step title="The same object, four ways of writing it">
-Mathematicians who agree on the math sometimes disagree on the symbols. Four notations all mean the same function:
+<StepChoice
+  id="the-derivative-as-a-function#slope-below-zero"
+  title="Read the red chart"
+  single
+  hint="Say what $f'(x)$ measures, in words. Then say what a negative one means."
+  why="A negative slope means the curve goes down as you move right. How high it is while it does that is a separate question."
+>
+Between $x = 2$ and $x = 5$, a curve has $f'(x) < 0$ the whole way.
+
+**What is $f$ doing there?**
+
+<Choice why="$f'$ says nothing about height. A curve can run downhill a mile above 0.">It is below 0.</Choice>
+<Choice correct>It is going down.</Choice>
+<Choice why="Flat is where $f'$ is exactly 0.">It is flat.</Choice>
+</StepChoice>
+
+<Step title="One function, four spellings">
+If $y = f(x)$, all four of these mean the same derivative:
 
 $$
-f'(x), \qquad y', \qquad \frac{dy}{dx}, \qquad \frac{d}{dx}\bigl[f(x)\bigr].
+f'(x) \qquad y' \qquad \frac{dy}{dx} \qquad \frac{d}{dx}\,f(x)
 $$
 
-**Lagrange notation** ($f'$, prime) reads cleanly when the argument is implicit: *f prime of x*. **Leibniz notation** ($dy/dx$) reads as a ratio for a deep reason we will earn in the chain rule. The $d/dx$ form is Leibniz used as a verb — *take the derivative with respect to x*.
+The third one, said "dee y, dee x", remembers where a derivative comes from. It's a small change in $y$ over the small change in $x$ that caused it, with the limit already taken. The fourth one is the same thing used as a verb. $\frac{d}{dx}$ means "take the derivative of whatever comes next".
 
-You will meet all four. They are aliases, not rivals.
+Use whichever suits you. $f'$ is quicker to write. $\frac{dy}{dx}$ earns its extra ink in the chain rule, where there are more than two letters to keep straight.
 </Step>
 
-<Step title="Where it breaks: the corner of |x|">
-Differentiable functions are smooth. But "smooth" has a precise meaning, and not every function has it everywhere.
+<Step title="Where the slope goes missing">
+Two more curves. Take the point across 0 on each of them.
 
-Pick **|x|** on the widget. Sweep across. To the left of zero, the slope is $-1$. To the right of zero, the slope is $+1$. *At* zero, the teal trace breaks. The readout says **undefined**.
+<DerivativeTracer client:visible fns={['corner', 'root']} />
 
-The function $|x|$ is perfectly continuous at $0$ — you can draw it without lifting the pen. But it has no slope there. The secant from the left says $-1$, the secant from the right says $+1$, and there is no number both agree on. So $f'(0)$ does not exist.
+On $|x|$ the red chart jumps, and at 0 there's nothing on it at all. Slide a secant in from the left and it says $-1$. Slide one in from the right and it says $1$. A limit needs both sides to agree, and these never will. So $f'(0)$ doesn't exist.
 
-Now try $\sqrt[3]{x}$. Same story, different failure: at $x = 0$ the tangent is *vertical*. The slope is "infinite," which is another way of saying *no number works*. The teal trace shoots up to a spike at zero.
+$\sqrt[3]{x}$ fails in its own way. It gets steeper and steeper until, at 0, it stands straight up. A vertical line has a run of 0, and there's no number for its slope.
+
+A function that has a slope at a point is called **differentiable** there. These two are differentiable everywhere except 0.
 </Step>
 
-<Step title="Continuous does not mean differentiable">
-The trap to dispel:
+<Step title="Unbroken isn't enough">
+You can draw both of those curves without lifting your pen. They're continuous at 0, and they still have no slope there. So a continuous function can easily fail to be differentiable.
 
-> **If a function is continuous, it must have a derivative.**
+The other direction does hold. If a curve has a slope at a point, it can't have a gap there. Across a gap the rise stays put while the run shrinks to 0, and rise over run blows up.
 
-It does not. $|x|$ at $0$ is continuous and has no derivative. $\sqrt[3]{x}$ at $0$ is continuous and has no derivative. The standard theorem runs *one way only*:
-
-$$
-\text{differentiable at } a \;\Longrightarrow\; \text{continuous at } a.
-$$
-
-The converse is false. Continuity is the floor; differentiability is a strictly stronger condition that says *the graph has a well-defined tangent line at that point*. A corner or a vertical tangent fails the test, even though the graph never breaks.
-
-This matters for neural networks. ReLU, the most-used activation in deep learning, has exactly this kind of corner at $0$. Backprop has to make a choice there — and it does, by convention. Hold that thought; you will need it in module 12.
+You'll meet a famous corner in Module 11. **ReLU** is a function that turns every negative number into 0 and leaves the rest alone, and neural networks are full of it. It has no slope at 0. The software that trains those networks says "call it 0" and moves on, and that turns out to be fine.
 </Step>
 
 <StepChoice
   id="the-derivative-as-a-function#non-differentiable-at-zero"
-  title="Which one breaks at zero?"
-  hint="Test each on the widget. A function fails to be differentiable at 0 if the slope from the left and the slope from the right disagree, OR the slope blows up to infinity."
+  title="Which ones break at 0?"
+  hint="Zoom in on each one at 0, in your head. Which of them never turn into a straight line that you could give a slope to?"
+  why="$|x|$ has two slopes at 0 that don't agree, and $\sqrt[3]{x}$ stands straight up."
 >
-Four functions, all continuous at $x = 0$. **Select every one that is NOT differentiable at $0$.**
+All four of these are continuous at $x = 0$. **Which have no derivative there?**
 
-<Choice>$f(x) = x^2$</Choice>
-<Choice correct>$f(x) = \lvert x \rvert$</Choice>
-<Choice>$f(x) = \sin x$</Choice>
-<Choice correct>$f(x) = \sqrt[3]{x}$</Choice>
+<Choice why="It does have a slope at 0, and the slope is 0. Flat is still a slope.">$x^2$</Choice>
+<Choice correct>$|x|$</Choice>
+<Choice why="Sine goes through 0 smoothly, with slope 1.">$\sin x$</Choice>
+<Choice correct>$\sqrt[3]{x}$</Choice>
 </StepChoice>
-
-<Step title="From one slope to many, from many to all">
-Calculus was invented when Newton and Leibniz both stopped asking *"what is the slope of this curve at this one point?"* and started asking *"what is the slope-function of this whole curve?"*. Once you have $f'$ as a function, you can ask new questions: where is the slope zero (peaks and valleys), where is the slope steepest (a maximum rate of change), what is the slope of the slope (acceleration).
-
-You are one lesson from a single line that hands you $f'$ for any polynomial without doing a limit ever again. Then a second line for sines and cosines. Then a third for the exponential. By the end of the module, you compute derivatives the way you compute sums.
-</Step>

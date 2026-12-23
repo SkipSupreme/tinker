@@ -1,476 +1,293 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, MovablePoint, Line, Text } from 'svelte-mafs';
+  /**
+   * The four moves that turn one curve into a family, y = a f(k(x + c)) + v.
+   *   outside  add to f(x) or multiply it: up, and taller
+   *   inside   add to x or multiply it: across, and narrower, and backwards
+   *   match    all four at once, with a dashed curve to land on
+   *   twins    two different moves that put 2^x in the same place
+   */
+  import { untrack } from 'svelte';
+  import { Coordinates, Line, Mafs, Plot, Point, Tex, Vector, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { sum, term, tidy, wholeGrid } from './algebra';
 
-  type Parent = { label: string; fn: (x: number) => number };
+  type Mode = 'outside' | 'inside' | 'match' | 'twins';
+  const { mode = 'match' }: { mode?: Mode } = $props();
 
-  const PARENTS: Parent[] = [
-    { label: 'x^2', fn: (x) => x * x },
-    { label: 'sin x', fn: Math.sin },
-    { label: '|x|', fn: Math.abs },
-    { label: 'sqrt x', fn: (x) => (x >= 0 ? Math.sqrt(x) : NaN) },
-    { label: 'x^3', fn: (x) => x * x * x },
+  type Name = 'square' | 'root' | 'abs' | 'wave' | 'power';
+  interface Parent {
+    f: (x: number) => number;
+    /** The formula, with something other than a plain x inside. */
+    write: (inside: string) => string;
+    /** Points that get an arrow to where the move takes them. */
+    marks: number[];
+  }
+  const bracket = (inside: string) => (inside === 'x' ? 'x' : `(${inside})`);
+  const PARENTS: Record<Name, Parent> = {
+    square: { f: (x) => x * x, write: (i) => `${bracket(i)}^2`, marks: [-1, 0, 1] },
+    root: { f: Math.sqrt, write: (i) => `\\sqrt{${i}}`, marks: [0, 1, 4] },
+    abs: { f: Math.abs, write: (i) => `\\lvert ${i} \\rvert`, marks: [-2, 0, 2] },
+    wave: { f: Math.sin, write: (i) => `\\sin${i === 'x' ? ' x' : bracket(i)}`, marks: [-Math.PI / 2, Math.PI / 2] },
+    power: { f: (x) => 2 ** x, write: (i) => `2^{${i}}`, marks: [-1, 0, 1] },
+  };
+  const NAMES = Object.keys(PARENTS) as Name[];
+
+  /** The numbers in y = a f(k(x + c)) + v. */
+  interface Numbers {
+    a: number;
+    k: number;
+    c: number;
+    v: number;
+  }
+  const STILL: Numbers = { a: 1, k: 1, c: 0, v: 0 };
+  const PUZZLES: { parent: Name; to: Numbers }[] = [
+    { parent: 'root', to: { a: 1, k: 1, c: 3, v: -2 } },
+    { parent: 'abs', to: { a: -2, k: 1, c: -1, v: 3 } },
+    { parent: 'wave', to: { a: 2, k: 2, c: 0, v: 1 } },
   ];
+  const TWIN = { parent: 'power', to: { a: 2, k: 1, c: 0, v: 0 } } as const;
 
-  // --- state ---
-  let parentLabel = $state('x^2');
-  let h = $state(0);
-  let v = $state(0);
-  let a = $state(1);
-  let k = $state(1);
+  let puzzle = $state(0);
+  const goal = $derived(mode === 'match' ? PUZZLES[puzzle] : mode === 'twins' ? TWIN : null);
+  let picked = $state<Name>(untrack(() => (mode === 'outside' ? 'square' : 'root')));
+  const name = $derived(goal ? goal.parent : picked);
+  const parent = $derived(PARENTS[name]);
+  // One curve on top of another looks like one curve, so the first lab starts moved.
+  let n = $state<Numbers>(untrack(() => ({ ...STILL, v: mode === 'outside' ? 1 : 0 })));
 
-  const parent = $derived(
-    (PARENTS.find((p) => p.label === parentLabel) ?? PARENTS[0]).fn,
-  );
+  const curve = (f: Parent['f'], { a, k, c, v }: Numbers) => (x: number) => a * f(k * (x + c)) + v;
+  const mine = $derived(curve(parent.f, n));
 
-  // transformed curve g(x) = a * f(k*(x - h)) + v
-  const g = $derived((x: number) => a * parent(k * (x - h)) + v);
-
-  // snap a raw value to the nearest 0.5 for clean numbers
-  const snapHalf = (n: number) => Math.round(n * 2) / 2;
-
-  // --- handle constraints ---
-  // h, v handle: free drag; sets the whole shift.
-  function constrainShift([x, y]: [number, number]): [number, number] {
-    return [snapHalf(x), snapHalf(y)];
+  /** The formula the way a person would write it, with no 1x and no + 0. */
+  function formula({ write }: Parent, { a, k, c, v }: Numbers): string {
+    const shifted = sum('x', tidy(c));
+    const inside = k === 1 ? shifted : k === 0 ? '0x' : term(tidy(k), c === 0 ? 'x' : `(${shifted})`);
+    const body = write(inside);
+    const front = a === 0 || (name === 'power' && Math.abs(a) !== 1) ? `${tidy(a)} \\cdot ${body}` : term(tidy(a), body);
+    return sum(front, tidy(v));
   }
 
-  // a handle: locked to vertical line x = h, lives at (h, v + a).
-  function constrainScaleA([, y]: [number, number]): [number, number] {
-    return [h, snapHalf(y)];
+  // --- what each number does, in words
+  const TALL: Record<string, string> = { 0.5: 'half as tall', 1.5: '1.5 times as tall', 2: 'twice as tall', 2.5: '2.5 times as tall', 3: '3 times as tall' };
+  const WIDE: Record<string, string> = { 0.5: 'twice as wide', 1.5: 'two thirds as wide', 2: 'half as wide', 2.5: 'two fifths as wide', 3: 'a third as wide' };
+  const slide = (by: number, plus: string, minus: string) => (by === 0 ? "doesn't move" : `${by > 0 ? plus : minus} ${Math.abs(by)}`);
+  function stretch(by: number, sizes: Record<string, string>, flip: string, same: string): string {
+    if (by === 0) return 'squashed flat';
+    return [by < 0 ? flip : '', sizes[Math.abs(by)] ?? ''].filter(Boolean).join(', ') || same;
   }
+  const signed = (by: number) => `${by < 0 ? '-' : '+'} ${Math.abs(by)}`;
 
-  // k handle: locked to horizontal line y = v, lives at (h + k, v).
-  function constrainScaleK([x]: [number, number]): [number, number] {
-    return [snapHalf(x), v];
+  interface Move {
+    key: keyof Numbers;
+    most: number;
+    step: number;
+    name: string;
+    math: (by: number) => string;
+    says: (by: number) => string;
   }
-
-  // handle positions, kept in sync with the parameters
-  let shiftX = $state(0);
-  let shiftY = $state(0);
-  let aX = $state(0);
-  let aY = $state(1);
-  let kX = $state(1);
-  let kY = $state(0);
-
-  // when a handle moves, derive the parameter; when a parameter changes
-  // elsewhere, reposition every handle. A small epsilon avoids feedback loops.
-  const near = (p: number, q: number) => Math.abs(p - q) < 1e-6;
-
-  $effect(() => {
-    // shift handle -> h, v
-    if (!near(shiftX, h) || !near(shiftY, v)) {
-      h = shiftX;
-      v = shiftY;
-    }
-  });
-
-  $effect(() => {
-    // a handle -> a (vertical distance from v)
-    const nextA = aY - v;
-    if (!near(nextA, a)) a = nextA;
-  });
-
-  $effect(() => {
-    // k handle -> k (horizontal distance from h), guarded near 0
-    let nextK = kX - h;
-    if (Math.abs(nextK) < 0.5) nextK = nextK < 0 ? -0.5 : 0.5;
-    if (!near(nextK, k)) k = nextK;
-  });
-
-  $effect(() => {
-    // reposition handles whenever the parameters settle
-    if (!near(shiftX, h)) shiftX = h;
-    if (!near(shiftY, v)) shiftY = v;
-    if (!near(aX, h)) aX = h;
-    if (!near(aY, v + a)) aY = v + a;
-    if (!near(kX, h + k)) kX = h + k;
-    if (!near(kY, v)) kY = v;
-  });
-
-  // round for display
-  const r = (n: number) => {
-    const x = Math.round(n * 10) / 10;
-    return Object.is(x, -0) ? 0 : x;
+  const UP: Move = { key: 'v', most: 3, step: 1, name: 'Add outside', math: (v) => `f(x) ${signed(v)}`, says: (v) => slide(v, 'up', 'down') };
+  const TALLER: Move = { key: 'a', most: 3, step: 0.5, name: 'Multiply outside', math: (a) => `${a} \\cdot f(x)`, says: (a) => stretch(a, TALL, 'upside down', 'same height') };
+  const ACROSS: Move = { key: 'c', most: 3, step: 1, name: 'Add inside', math: (c) => `f(x ${signed(c)})`, says: (c) => slide(c, 'left', 'right') };
+  const NARROWER: Move = { key: 'k', most: 3, step: 0.5, name: 'Multiply inside', math: (k) => `f(${k} \\cdot x)`, says: (k) => stretch(k, WIDE, 'mirrored', 'same width') };
+  const MOVES: Record<Mode, Move[]> = {
+    outside: [UP, TALLER],
+    inside: [ACROSS, NARROWER],
+    match: [UP, ACROSS, TALLER, NARROWER],
+    twins: [ACROSS, TALLER],
   };
 
-  // formula readout, e.g. g(x) = -2 f(1(x - 3)) + 5
-  const formula = $derived.by(() => {
-    const aTxt = r(a) === 1 ? '' : `${r(a)}`;
-    const kTxt = `${r(k)}`;
-    const hAbs = Math.abs(r(h));
-    const inner =
-      r(h) === 0
-        ? `${kTxt}x`
-        : r(h) > 0
-          ? `${kTxt}(x - ${hAbs})`
-          : `${kTxt}(x + ${hAbs})`;
-    const vTxt =
-      r(v) === 0 ? '' : r(v) > 0 ? ` + ${r(v)}` : ` - ${Math.abs(r(v))}`;
-    return `g(x) = ${aTxt}f(${inner})${vTxt}`;
+  // --- arrows from the parent to the moved curve: straight up outside, straight across inside
+  const arrows = $derived.by(() => {
+    if (goal || n.k === 0) return [];
+    return parent.marks.map((x): [Vec2, Vec2] => [
+      [x, parent.f(x)],
+      [x / n.k - n.c, n.a * parent.f(x) + n.v],
+    ]);
   });
 
-  // plain-English step list, skipping identity values
-  const steps = $derived.by(() => {
-    const out: { text: string; tone: string }[] = [];
-    const rh = r(h);
-    const rv = r(v);
-    const ra = r(a);
-    const rk = r(k);
-
-    if (rk < 0) {
-      out.push({ text: 'reflect across the y-axis', tone: 'teal' });
+  // --- landing on the dashed curve
+  const VIEW: { x: Vec2; y: Vec2 } = { x: [-5.5, 5.5], y: [-4.5, 4.5] };
+  const target = $derived(goal ? curve(PARENTS[goal.parent].f, goal.to) : null);
+  const landed = $derived.by(() => {
+    if (!target) return false;
+    for (let x = VIEW.x[0]; x <= VIEW.x[1]; x += 0.37) {
+      const [p, q] = [mine(x), target(x)];
+      if (Number.isNaN(p) !== Number.isNaN(q) || Math.abs(p - q) > 1e-6) return false;
     }
-    if (Math.abs(rk) !== 1) {
-      const factor = Math.abs(rk);
-      out.push(
-        factor > 1
-          ? { text: `horizontal compression by ${factor}`, tone: 'teal' }
-          : { text: `horizontal stretch by ${1 / factor}`, tone: 'teal' },
-      );
-    }
-    if (rh !== 0) {
-      out.push({
-        text: rh > 0 ? `right ${Math.abs(rh)}` : `left ${Math.abs(rh)}`,
-        tone: 'coral',
-      });
-    }
-    if (ra < 0) {
-      out.push({ text: 'reflect across the x-axis', tone: 'sun' });
-    }
-    if (Math.abs(ra) !== 1) {
-      const factor = Math.abs(ra);
-      out.push(
-        factor > 1
-          ? { text: `vertical stretch by ${factor}`, tone: 'sun' }
-          : { text: `vertical compression by ${factor}`, tone: 'sun' },
-      );
-    }
-    if (rv !== 0) {
-      out.push({
-        text: rv > 0 ? `up ${Math.abs(rv)}` : `down ${Math.abs(rv)}`,
-        tone: 'coral',
-      });
-    }
-    return out;
+    return true;
   });
+  /** Which single moves have landed the twin so far. */
+  let ways = $state({ across: false, taller: false });
 
-  function reset() {
-    h = 0;
-    v = 0;
-    a = 1;
-    k = 1;
-    shiftX = 0;
-    shiftY = 0;
-    aX = 0;
-    aY = 1;
-    kX = 1;
-    kY = 0;
+  let stage: HTMLDivElement;
+  let marked = $state(false);
+  function moved() {
+    if (!landed) return;
+    if (mode === 'twins') {
+      const before = ways.across && ways.taller;
+      if (n.a === 1) ways.across = true;
+      if (n.c === 0) ways.taller = true;
+      if (!before && ways.across && ways.taller) celebrateCorrect(stage);
+    } else if (!marked) {
+      marked = true;
+      celebrateCorrect(stage);
+    }
   }
+
+  function nextPuzzle() {
+    puzzle = (puzzle + 1) % PUZZLES.length;
+    n = { ...STILL };
+    marked = false;
+  }
+  const put = (key: keyof Numbers, by: number) => {
+    n[key] = by;
+    moved();
+  };
+  const still = $derived((Object.keys(STILL) as (keyof Numbers)[]).every((key) => n[key] === STILL[key]));
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <label class="num-field">
-      <span>parent f(x)</span>
-      <select class="dropdown" bind:value={parentLabel}>
-        {#each PARENTS as p}
-          <option value={p.label}>{p.label}</option>
+  <p class="try">
+    {#if mode === 'outside'}
+      Move both sliders. What do these numbers do to the curve?
+    {:else if mode === 'inside'}
+      Now the numbers go inside the brackets. Before you make it <Tex math="f(x + 2)" />, guess which way the curve will go.
+    {:else if mode === 'match'}
+      Put the orange curve on top of the dashed one.
+    {:else}
+      Put the orange curve on the dashed one with one slider. Then reset, and do it with the other.
+    {/if}
+  </p>
+
+  {#if !goal}
+    <div class="picker" role="group" aria-label="Parent">
+      {#each NAMES as option (option)}
+        <button type="button" aria-pressed={name === option} onclick={() => (picked = option)}><Tex math={PARENTS[option].write('x')} /></button>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="body">
+    <div class="stage" bind:this={stage}>
+      <Mafs width={440} height={360} viewBox={VIEW} label="The parent curve and the moved curve">
+        {#each wholeGrid(VIEW) as line}
+          <Line.Segment {...line} color="var(--mafs-grid-color)" weight={1} />
         {/each}
-      </select>
-    </label>
-    <button type="button" class="toggle" onclick={reset}>reset</button>
-  </div>
-
-  <div class="formula" aria-live="polite">{formula}</div>
-
-  <div class="stage">
-    <Mafs width={560} height={420} viewBox={{ x: [-8, 8], y: [-6, 8] }}>
-      <Coordinates.Cartesian />
-
-      <!-- faint parent curve f(x) for reference -->
-      <Plot.OfX y={parent} color="var(--ink-sea)" weight={1.5} opacity={0.3} />
-
-      <!-- guide lines the scale handles ride along -->
-      <Line.Segment
-        point1={[h, -6]}
-        point2={[h, 8]}
-        color="var(--ink-sun)"
-        weight={1}
-        opacity={0.25}
-      />
-      <Line.Segment
-        point1={[-8, v]}
-        point2={[8, v]}
-        color="var(--ink-teal)"
-        weight={1}
-        opacity={0.25}
-      />
-
-      <!-- transformed curve g(x), bold -->
-      <Plot.OfX y={g} color="var(--ink-red)" weight={3} />
-
-      <!-- handle labels -->
-      <Text x={h + 0.5} y={v + a + 0.1} latex="a" size={13} color="var(--ink-sun)" />
-      <Text x={h + k + 0.4} y={v - 0.45} latex="k" size={13} color="var(--ink-teal)" />
-      <Text
-        x={h - 0.6}
-        y={v + 0.55}
-        latex="(h, v)"
-        size={13}
-        color="var(--ink-coral)"
-      />
-
-      <!-- k handle: horizontal scale, rides y = v -->
-      <MovablePoint
-        bind:x={kX}
-        bind:y={kY}
-        constrain={constrainScaleK}
-        color="var(--ink-teal)"
-        label="horizontal scale k"
-      />
-
-      <!-- a handle: vertical scale, rides x = h -->
-      <MovablePoint
-        bind:x={aX}
-        bind:y={aY}
-        constrain={constrainScaleA}
-        color="var(--ink-sun)"
-        label="vertical scale a"
-      />
-
-      <!-- h, v handle: free shift of the whole graph -->
-      <MovablePoint
-        bind:x={shiftX}
-        bind:y={shiftY}
-        constrain={constrainShift}
-        color="var(--ink-coral)"
-        label="horizontal and vertical shift"
-      />
-    </Mafs>
-  </div>
-
-  <div class="readout" aria-live="polite">
-    <div class="params">
-      <span class="chip coral">h = {r(h)}</span>
-      <span class="chip coral">v = {r(v)}</span>
-      <span class="chip sun">a = {r(a)}</span>
-      <span class="chip teal">k = {r(k)}</span>
+        {#if target}<Plot.OfX y={target} color="var(--ink-teal)" weight={4} style="dashed" />{/if}
+        <Plot.OfX y={parent.f} color="var(--ink-sea)" weight={2} />
+        <Plot.OfX y={mine} color="var(--ink-orange)" weight={3} />
+        <Coordinates.Cartesian grid={false} />
+        {#each arrows as [from, to]}
+          <Vector tail={from} tip={to} color="var(--site-fg)" weight={1.5} />
+          <Point x={from[0]} y={from[1]} color="var(--ink-sea)" />
+        {/each}
+      </Mafs>
     </div>
-    <div class="steps">
-      {#if steps.length === 0}
-        <p class="step identity">no transformation yet - g(x) equals f(x)</p>
-      {:else}
-        <ol>
-          {#each steps as s, i}
-            <li class="step {s.tone}">
-              <span class="step-num">{i + 1}</span>{s.text}
-            </li>
-          {/each}
-        </ol>
-      {/if}
+
+    <div class="side">
+      <ul class="names">
+        <li><i class="sea"></i><Tex math={`f(x) = ${parent.write('x')}`} /></li>
+        <li><i class="orange"></i><Tex math={`y = ${formula(parent, n)}`} /></li>
+      </ul>
+      <div class="moves">
+        {#each MOVES[mode] as { key, most, step, name, math, says } (key)}
+          <label>
+            <Tex math={math(n[key])} />
+            <span class={['says', { long: step < 1 }]}>{says(n[key])}</span>
+            <input
+              type="range"
+              min={-most}
+              max={most}
+              {step}
+              bind:value={() => n[key], (by) => put(key, by)}
+              aria-label={name}
+              aria-valuetext="{n[key]}, {says(n[key])}"
+            />
+          </label>
+        {/each}
+      </div>
     </div>
-    <p class="hint">
-      drag the colored handles - coral shifts, gold scales up, teal scales sideways
-    </p>
   </div>
+
+  {#if goal}
+    <div class="foot">
+      <p role="status">
+        {#if mode === 'match'}
+          {landed ? "That's it." : `Curve ${puzzle + 1} of ${PUZZLES.length}`}
+        {:else if ways.across && ways.taller}
+          One curve, two moves: <Tex math="2^{'{'}x + 1{'}'} = 2 \cdot 2^x" />
+        {:else if landed}
+          That's one way.
+        {/if}
+      </p>
+      <button type="button" disabled={still} onclick={() => (n = { ...STILL })}>Reset</button>
+      {#if mode === 'match'}<button type="button" onclick={nextPuzzle}>Next</button>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.8rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.5;
   }
+  p { margin: 0; }
+  .try { font-weight: 600; }
 
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .num-field {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  .dropdown {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
+  .picker { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 8px;
-    padding: 0.3rem 0.45rem;
     cursor: pointer;
   }
+  button:hover:enabled { border-color: var(--river); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .toggle {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 999px;
-    padding: 0.4rem 0.8rem;
-    cursor: pointer;
-    transition:
-      background 0.15s ease,
-      border-color 0.15s ease;
-  }
-
-  .toggle:hover {
-    border-color: var(--ink-coral);
-  }
-
-  .formula {
-    font-family: var(--font-mono);
-    font-size: clamp(0.95rem, 2.4vw, 1.2rem);
-    font-weight: 600;
-    color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 12px;
-    padding: 0.6rem 0.85rem;
-    letter-spacing: 0.01em;
-  }
-
+  .body { display: grid; gap: 1rem 1.5rem; }
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
+    align-self: center;
     overflow: hidden;
-    touch-action: none;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
     user-select: none;
     -webkit-user-select: none;
   }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
+  .side { display: grid; gap: 1rem; align-content: center; }
+  .names { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; font-size: 1.1rem; }
+  .names li { margin: 0; white-space: nowrap; }
+  i { display: inline-block; width: 1.5rem; margin-right: 0.6rem; border-top: 3px solid; vertical-align: middle; }
+  .sea { color: var(--ink-sea); }
+  .orange { color: var(--ink-orange); }
 
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
+  .moves { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 1.5rem; }
+  label { display: grid; align-content: start; font-variant-numeric: tabular-nums; }
+  /* Under the slider, which then stays put when the words take two lines. */
+  .says { grid-row: 3; color: var(--ink-orange-text); font-weight: 600; }
+  /* Room for "upside down, twice as tall", so what comes below stays put too. */
+  .long { min-height: 3em; }
+  input { width: 100%; }
 
-  .params {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+  .foot p { flex: 1; font-weight: 600; }
 
-  .chip {
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    border-radius: 999px;
-    padding: 0.22rem 0.6rem;
-    border: 1px solid transparent;
-  }
-
-  .chip.coral {
-    color: var(--ink-coral);
-    border-color: color-mix(in srgb, var(--ink-coral) 45%, transparent);
-    background: color-mix(in srgb, var(--ink-coral) 12%, transparent);
-  }
-
-  .chip.sun {
-    color: var(--ink-sun);
-    border-color: color-mix(in srgb, var(--ink-sun) 45%, transparent);
-    background: color-mix(in srgb, var(--ink-sun) 14%, transparent);
-  }
-
-  .chip.teal {
-    color: var(--ink-teal);
-    border-color: color-mix(in srgb, var(--ink-teal) 45%, transparent);
-    background: color-mix(in srgb, var(--ink-teal) 12%, transparent);
-  }
-
-  .steps ol {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 0.28rem;
-  }
-
-  .step {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    margin: 0;
-  }
-
-  .step-num {
-    flex: 0 0 1.3rem;
-    height: 1.3rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
-    color: var(--site-fg-muted);
-  }
-
-  .step.coral {
-    color: var(--ink-coral);
-  }
-
-  .step.sun {
-    color: var(--ink-sun);
-  }
-
-  .step.teal {
-    color: var(--ink-teal);
-  }
-
-  .step.identity {
-    color: var(--site-fg-muted);
-  }
-
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .readout {
-      font-size: 0.74rem;
-    }
-
-    .formula {
-      font-size: 0.9rem;
-    }
-
-    .num-field,
-    .toggle,
-    .dropdown {
-      font-size: 0.72rem;
-    }
-
-    .hint {
-      font-size: 0.72rem;
-    }
+  @media (min-width: 700px) {
+    .body { grid-template-columns: 1.35fr 1fr; }
+    .moves { grid-template-columns: 1fr; gap: 0.5rem; }
+    label { grid-template-columns: auto 1fr; gap: 0 0.75rem; align-items: baseline; }
+    .says { grid-area: 1 / 2; min-height: 0; text-align: right; }
+    input { grid-column: 1 / -1; }
   }
 </style>

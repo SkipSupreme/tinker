@@ -1,542 +1,248 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Line, Point, Text } from 'svelte-mafs';
+  /**
+   * Ten shapes, and five things to look for in them. The learner taps every
+   * shape that fits, and only then finds out what the thing is called.
+   */
+  import { Line, Mafs, Plot, Point, Tex, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect, shake } from '../../lib/celebrate';
 
-  type Parity = 'even' | 'odd' | 'neither';
-
-  type FeatureMode = 'intercepts' | 'asymptotes' | 'symmetry' | 'end-behavior';
-
-  interface ParentFn {
-    label: string;
-    formula: string; // latex
-    tagline: string;
-    parity: Parity;
-    fn: (x: number) => number;
-    intercepts: [number, number][];
-    asymptote?: string; // plain-text description
-    endBehavior: string;
-    viewBox: { x: [number, number]; y: [number, number] };
+  type Key = 'line' | 'square' | 'cube' | 'abs' | 'root' | 'over' | 'power' | 'log' | 'sin' | 'cos';
+  interface Shape {
+    math: string;
+    /** How it is said out loud. */
+    name: string;
+    f: (x: number) => number;
   }
+  const SHAPES: Record<Key, Shape> = {
+    line: { math: 'x', name: 'x', f: (x) => x },
+    square: { math: 'x^2', name: 'x squared', f: (x) => x * x },
+    cube: { math: 'x^3', name: 'x cubed', f: (x) => x ** 3 },
+    abs: { math: '\\lvert x \\rvert', name: 'absolute value of x', f: Math.abs },
+    root: { math: '\\sqrt{x}', name: 'square root of x', f: Math.sqrt },
+    over: { math: '\\frac{1}{x}', name: '1 over x', f: (x) => 1 / x },
+    power: { math: '2^x', name: '2 to the x', f: (x) => 2 ** x },
+    log: { math: '\\log_2 x', name: 'log base 2 of x', f: Math.log2 },
+    sin: { math: '\\sin x', name: 'sine of x', f: Math.sin },
+    cos: { math: '\\cos x', name: 'cosine of x', f: Math.cos },
+  };
+  const KEYS = Object.keys(SHAPES) as Key[];
+  const wave = (key: Key) => key === 'sin' || key === 'cos';
+  const halfLine = (key: Key) => key === 'root' || key === 'log';
 
-  const NAN = Number.NaN;
+  const plain = (n: number) => String(Number(n.toFixed(2))).replace('-', '−');
 
-  const FUNCTIONS: ParentFn[] = [
+  interface Question {
+    ask: string;
+    fits: Key[];
+    /** Why a shape that was tapped does not fit. */
+    no: (key: Key) => string;
+    /** Said once they are all found. */
+    done: string;
+    word: string;
+    after: string;
+  }
+  const QUESTIONS: Question[] = [
     {
-      label: 'Constant',
-      formula: 'f(x)=1',
-      tagline: 'constant, degree 0, even symmetry, flat horizontal line',
-      parity: 'even',
-      fn: () => 1,
-      intercepts: [],
-      endBehavior: 'flat: stays at y=1 in both directions',
-      viewBox: { x: [-4, 4], y: [-3, 3] },
+      ask: 'Tap every curve whose two ends both point up.',
+      fits: ['square', 'abs'],
+      no: (key) => {
+        if (halfLine(key)) return "There's nothing left of 0. Only its right end points up.";
+        if (wave(key)) return 'It has no ends to speak of. It goes up and down forever.';
+        if (key === 'over') return 'Both of its ends flatten out.';
+        return key === 'power' ? 'Its right end points up, but the left one flattens out.' : 'Its left end points down.';
+      },
+      done: "That's both. What a curve does far out to the left and right is called its",
+      word: 'end behavior',
+      after: '.',
     },
     {
-      label: 'Linear',
-      formula: 'f(x)=x',
-      tagline: 'polynomial, degree 1, odd symmetry, straight diagonal line',
-      parity: 'odd',
-      fn: (x) => x,
-      intercepts: [[0, 0]],
-      endBehavior: 'rises left-to-right: down on the left, up on the right',
-      viewBox: { x: [-4, 4], y: [-4, 4] },
+      ask: 'Tap every curve that is its own mirror image, left to right.',
+      fits: ['square', 'abs', 'cos'],
+      no: (key) =>
+        halfLine(key)
+          ? "There's nothing left of 0 to match the right side."
+          : `At 1 it is ${plain(SHAPES[key].f(1))} high, and at −1 it is ${plain(SHAPES[key].f(-1))}. In a mirror those would be the same.`,
+      done: "That's all three. A curve like this is called",
+      word: 'even',
+      after: '.',
     },
     {
-      label: 'Quadratic',
-      formula: 'f(x)=x^2',
-      tagline: 'polynomial, degree 2, even symmetry, U-shaped parabola',
-      parity: 'even',
-      fn: (x) => x * x,
-      intercepts: [[0, 0]],
-      endBehavior: 'opens upward: rises on both the left and the right',
-      viewBox: { x: [-3.2, 3.2], y: [-1.5, 8] },
+      ask: 'Turn the page upside down. Tap every curve that would look the same.',
+      fits: ['line', 'cube', 'over', 'sin'],
+      no: (key) => {
+        if (halfLine(key) || key === 'power') return 'Upside down, it would run off to the left, below the axis.';
+        return key === 'cos' ? "At 0 it's at the top of a hill. Upside down, that's the bottom of a valley." : 'Upside down, it would open downwards.';
+      },
+      done: "That's all four. A curve like this is called",
+      word: 'odd',
+      after: '.',
     },
     {
-      label: 'Cubic',
-      formula: 'f(x)=x^3',
-      tagline: 'polynomial, degree 3, odd symmetry, S-shaped curve',
-      parity: 'odd',
-      fn: (x) => x * x * x,
-      intercepts: [[0, 0]],
-      endBehavior: 'falls on the left, rises on the right',
-      viewBox: { x: [-2.4, 2.4], y: [-8, 8] },
+      ask: 'Tap every curve that closes in on a straight line as it runs off.',
+      fits: ['over', 'power', 'log'],
+      no: (key) => {
+        if (key === 'root') return 'It gets flatter, but it never stops climbing. Pick any height and it gets past it.';
+        if (wave(key)) return 'It keeps crossing the line through its middle. It never settles down next to it.';
+        return key === 'line' ? "It is a straight line, but it isn't closing in on another one." : 'It runs off without settling down next to anything.';
+      },
+      done: "That's all three. The line they close in on is called an",
+      word: 'asymptote',
+      after: '.',
     },
     {
-      label: 'Square root',
-      formula: 'f(x)=\\sqrt{x}',
-      tagline: 'radical, domain x>=0, neither symmetry, half-curve',
-      parity: 'neither',
-      fn: (x) => (x < 0 ? NAN : Math.sqrt(x)),
-      intercepts: [[0, 0]],
-      endBehavior: 'starts at the origin and rises slowly to the right',
-      viewBox: { x: [-1.5, 8], y: [-1.5, 4] },
-    },
-    {
-      label: 'Absolute value',
-      formula: 'f(x)=|x|',
-      tagline: 'piecewise, even symmetry, V-shaped with a sharp corner',
-      parity: 'even',
-      fn: (x) => Math.abs(x),
-      intercepts: [[0, 0]],
-      endBehavior: 'rises on both the left and the right from the corner',
-      viewBox: { x: [-4, 4], y: [-1.5, 5] },
-    },
-    {
-      label: 'Exponential',
-      formula: 'f(x)=2^x',
-      tagline: 'exponential, neither symmetry, growth curve with a floor',
-      parity: 'neither',
-      fn: (x) => Math.pow(2, x),
-      intercepts: [[0, 1]],
-      asymptote: 'horizontal asymptote at the x-axis (y=0) on the left',
-      endBehavior: 'hugs the x-axis on the left, shoots up on the right',
-      viewBox: { x: [-4, 4], y: [-1.5, 8] },
-    },
-    {
-      label: 'Logarithm',
-      formula: 'f(x)=\\ln(x)',
-      tagline: 'logarithmic, domain x>0, neither symmetry, slow-growth curve',
-      parity: 'neither',
-      fn: (x) => (x <= 0 ? NAN : Math.log(x)),
-      intercepts: [[1, 0]],
-      asymptote: 'vertical asymptote at the y-axis (x=0)',
-      endBehavior: 'plunges near x=0, rises slowly to the right',
-      viewBox: { x: [-1.5, 8], y: [-4, 4] },
-    },
-    {
-      label: 'Sine',
-      formula: 'f(x)=\\sin(x)',
-      tagline: 'trigonometric, period 2pi, odd symmetry, wave through origin',
-      parity: 'odd',
-      fn: (x) => Math.sin(x),
-      intercepts: [
-        [0, 0],
-        [Math.PI, 0],
-        [-Math.PI, 0],
-      ],
-      endBehavior: 'oscillates forever between y=-1 and y=1',
-      viewBox: { x: [-6.5, 6.5], y: [-2, 2] },
-    },
-    {
-      label: 'Cosine',
-      formula: 'f(x)=\\cos(x)',
-      tagline: 'trigonometric, period 2pi, even symmetry, wave peaking at x=0',
-      parity: 'even',
-      fn: (x) => Math.cos(x),
-      intercepts: [
-        [Math.PI / 2, 0],
-        [-Math.PI / 2, 0],
-        [(3 * Math.PI) / 2, 0],
-        [(-3 * Math.PI) / 2, 0],
-      ],
-      endBehavior: 'oscillates forever between y=-1 and y=1',
-      viewBox: { x: [-6.5, 6.5], y: [-2, 2] },
+      ask: 'Tap every curve that repeats forever.',
+      fits: ['sin', 'cos'],
+      no: () => 'It never comes back to do the same thing again.',
+      done: "That's both. They are",
+      word: 'periodic',
+      after: ', and the width of one round is the period.',
     },
   ];
 
-  const FEATURE_MODES: { id: FeatureMode; label: string }[] = [
-    { id: 'intercepts', label: 'intercepts' },
-    { id: 'asymptotes', label: 'asymptotes' },
-    { id: 'symmetry', label: 'symmetry' },
-    { id: 'end-behavior', label: 'end behavior' },
-  ];
+  let at = $state(0);
+  let found = $state<Key[][]>(QUESTIONS.map(() => []));
+  /** The last card tapped, if it doesn't fit. */
+  let wrong = $state<Key | null>(null);
+  const question = $derived(QUESTIONS[at]);
+  const got = $derived(found[at]);
+  const cards = $derived(KEYS.map((key) => ({ key, ...SHAPES[key], mine: got.includes(key) })));
+  const left = $derived(question.fits.length - got.length);
 
-  let selectedIndex = $state(2);
-  let featureMode = $state<FeatureMode>('intercepts');
+  let deck: HTMLDivElement;
 
-  const selected = $derived(FUNCTIONS[selectedIndex]);
-
-  // Thumbnail cards have overflow:hidden, so a tick label that sits at the
-  // viewBox edge (e.g. "4" when y goes to 4) gets clipped by the card mask.
-  // Pad each thumb viewBox by ~6% so the boundary tick labels have headroom.
-  function paddedViewBox(vb: { x: [number, number]; y: [number, number] }) {
-    const xPad = (vb.x[1] - vb.x[0]) * 0.06;
-    const yPad = (vb.y[1] - vb.y[0]) * 0.06;
-    return {
-      x: [vb.x[0] - xPad, vb.x[1] + xPad] as [number, number],
-      y: [vb.y[0] - yPad, vb.y[1] + yPad] as [number, number],
-    };
+  function tap(key: Key, card: HTMLElement) {
+    if (got.includes(key)) return;
+    wrong = question.fits.includes(key) ? null : key;
+    if (wrong) {
+      shake(card);
+      return;
+    }
+    got.push(key);
+    if (left === 0) celebrateCorrect(deck);
   }
 
-  const parityNote = $derived.by(() => {
-    if (selected.parity === 'even') {
-      return 'even: symmetric across the y-axis, so f(-x) = f(x)';
-    }
-    if (selected.parity === 'odd') {
-      return 'odd: symmetric through the origin, so f(-x) = -f(x)';
-    }
-    return 'neither: no axis or origin symmetry';
-  });
-
-  // Asymptote segments to draw on the big canvas, sized to the selected viewBox.
-  const asymptoteSegments = $derived.by(() => {
-    const vb = selected.viewBox;
-    const segs: { p1: [number, number]; p2: [number, number] }[] = [];
-    if (selected.label === 'Exponential') {
-      // horizontal asymptote y = 0
-      segs.push({ p1: [vb.x[0], 0], p2: [vb.x[1], 0] });
-    }
-    if (selected.label === 'Logarithm') {
-      // vertical asymptote x = 0
-      segs.push({ p1: [0, vb.y[0]], p2: [0, vb.y[1]] });
-    }
-    return segs;
-  });
-
-  const featureSummary = $derived.by(() => {
-    switch (featureMode) {
-      case 'intercepts':
-        if (selected.intercepts.length === 0) {
-          return 'no axis crossings: this line never touches the x-axis';
-        }
-        return selected.intercepts
-          .map(([x, y]) => `(${fmt(x)}, ${fmt(y)})`)
-          .join('  ');
-      case 'asymptotes':
-        return selected.asymptote ?? 'no asymptotes: the curve has no boundary lines';
-      case 'symmetry':
-        return parityNote;
-      case 'end-behavior':
-        return selected.endBehavior;
-    }
-  });
-
-  function fmt(n: number): string {
-    if (Math.abs(n) < 1e-9) return '0';
-    if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
-    return n.toFixed(2);
+  function next() {
+    at = (at + 1) % QUESTIONS.length;
+    wrong = null;
   }
 </script>
 
+{#snippet dashes(from: Vec2, to: Vec2)}
+  <Line.Segment point1={from} point2={to} color="var(--ink-teal)" weight={2.5} svg={{ 'stroke-dasharray': '6 5' }} />
+{/snippet}
+
+<!-- What to look at, drawn on a shape once it has been found. -->
+{#snippet proof(key: Key, f: Shape['f'])}
+  {#if at === 0}
+    <Plot.OfX y={f} domain={[-3.2, -0.7]} color="var(--ink-teal)" weight={5} />
+    <Plot.OfX y={f} domain={[0.7, 3.2]} color="var(--ink-teal)" weight={5} />
+  {:else if at === 1}
+    {@render dashes([0, -2.4], [0, 2.4])}
+  {:else if at === 2}
+    <Point x={0} y={0} color="var(--ink-teal)" />
+  {:else if at === 3}
+    {#if key !== 'log'}{@render dashes([-3.2, 0], [3.2, 0])}{/if}
+    {#if key !== 'power'}{@render dashes([0, -2.4], [0, 2.4])}{/if}
+  {:else}
+    <Plot.OfX y={f} domain={[0, 2 * Math.PI]} color="var(--ink-teal)" weight={5} />
+  {/if}
+{/snippet}
+
 <div class="widget">
-  <p class="intro">
-    The ten parent functions: the simplest member of each family. Tap a card to
-    study it up close, then switch the feature lens below.
-  </p>
+  <p class="try" aria-live="polite">{question.ask}</p>
 
-  <div class="deck" role="listbox" aria-label="parent functions">
-    {#each FUNCTIONS as fnItem, i}
-      <button
-        type="button"
-        class="card"
-        class:selected={i === selectedIndex}
-        role="option"
-        aria-selected={i === selectedIndex}
-        onclick={() => (selectedIndex = i)}
-      >
-        <span class="card-label">{fnItem.label}</span>
-        <div class="card-stage">
-          <Mafs
-            width={150}
-            height={110}
-            viewBox={paddedViewBox(fnItem.viewBox)}
-            pan={false}
-            zoom={false}
-          >
-            <Coordinates.Cartesian />
-            <Plot.OfX y={fnItem.fn} color="var(--ink-red)" weight={2} />
+  <div class="deck" bind:this={deck}>
+    {#each cards as { key, math, name, f, mine } (key)}
+      <button type="button" class={['card', { wrong: key === wrong }]} aria-pressed={mine} aria-label={name} onclick={(e) => tap(key, e.currentTarget)}>
+        <span class="chart">
+          <Mafs width={140} height={105} viewBox={{ x: wave(key) ? [-7, 7] : [-3, 3], y: [-2.25, 2.25] }} preserveAspectRatio={false}>
+            <Line.Segment point1={[-7.5, 0]} point2={[7.5, 0]} color="var(--mafs-line-color)" weight={1} />
+            <Line.Segment point1={[0, -2.4]} point2={[0, 2.4]} color="var(--mafs-line-color)" weight={1} />
+            <Plot.OfX y={f} color="var(--ink-sea)" weight={2.5} />
+            {#if mine}{@render proof(key, f)}{/if}
           </Mafs>
-        </div>
+        </span>
+        <span class="name"><Tex {math} /></span>
       </button>
     {/each}
   </div>
 
-  <div class="modes" role="group" aria-label="feature lens">
-    {#each FEATURE_MODES as mode}
-      <button
-        type="button"
-        class="toggle"
-        class:on={featureMode === mode.id}
-        aria-pressed={featureMode === mode.id}
-        onclick={() => (featureMode = mode.id)}
-      >
-        {mode.label}
-      </button>
-    {/each}
-  </div>
-
-  <div class="stage">
-    <Mafs
-      width={480}
-      height={320}
-      viewBox={selected.viewBox}
-      pan={false}
-      zoom={false}
-    >
-      <Coordinates.Cartesian />
-      <Plot.OfX y={selected.fn} color="var(--ink-red)" weight={2.5} />
-
-      {#if featureMode === 'asymptotes'}
-        {#each asymptoteSegments as seg}
-          <Line.Segment
-            point1={seg.p1}
-            point2={seg.p2}
-            color="var(--ink-sea)"
-            weight={2}
-            opacity={0.85}
-            svg={{ 'stroke-dasharray': '7 6' }}
-          />
-        {/each}
+  <div class="foot">
+    <p class="said" role="status">
+      {#if wrong}
+        {question.no(wrong)}
+      {:else if left === 0}
+        {question.done} <strong>{question.word}</strong>{question.after}
+      {:else if got.length}
+        Yes. {left} more.
       {/if}
-
-      {#if featureMode === 'intercepts'}
-        {#each selected.intercepts as pt}
-          <Point x={pt[0]} y={pt[1]} color="var(--ink-sun)" />
-        {/each}
-      {/if}
-
-      {#if featureMode === 'symmetry'}
-        {#if selected.parity === 'even'}
-          <Line.Segment
-            point1={[0, selected.viewBox.y[0]]}
-            point2={[0, selected.viewBox.y[1]]}
-            color="var(--ink-teal)"
-            weight={2}
-            opacity={0.8}
-            svg={{ 'stroke-dasharray': '7 6' }}
-          />
-          <Text
-            x={selected.viewBox.x[1] * 0.5}
-            y={selected.viewBox.y[1] * 0.82}
-            latex={'\\text{even: mirror across the y-axis}'}
-            size={13}
-            color="var(--ink-teal)"
-          />
-        {:else if selected.parity === 'odd'}
-          <Point x={0} y={0} color="var(--ink-teal)" />
-          <Text
-            x={selected.viewBox.x[1] * 0.4}
-            y={selected.viewBox.y[1] * 0.82}
-            latex={'\\text{odd: 180 turn about the origin}'}
-            size={13}
-            color="var(--ink-teal)"
-          />
-        {:else}
-          <Text
-            x={selected.viewBox.x[1] * 0.4}
-            y={selected.viewBox.y[1] * 0.82}
-            latex={'\\text{neither: no symmetry}'}
-            size={13}
-            color="var(--ink-coral)"
-          />
-        {/if}
-      {/if}
-
-      {#if featureMode === 'end-behavior'}
-        <Text
-          x={selected.viewBox.x[0] * 0.7}
-          y={selected.viewBox.y[1] * 0.82}
-          latex={'\\text{left end}'}
-          size={13}
-          color="var(--ink-coral)"
-        />
-        <Text
-          x={selected.viewBox.x[1] * 0.7}
-          y={selected.viewBox.y[1] * 0.82}
-          latex={'\\text{right end}'}
-          size={13}
-          color="var(--ink-coral)"
-        />
-      {/if}
-    </Mafs>
-  </div>
-
-  <div class="readout" aria-live="polite">
-    <div class="line">
-      <span class="key">function</span>
-      <span class="val strong">{selected.label}</span>
-    </div>
-    <div class="line">
-      <span class="key">formula</span>
-      <span class="val mono-formula">{selected.formula.replace(/\\/g, '')}</span>
-    </div>
-    <div class="line">
-      <span class="key">tagline</span>
-      <span class="val">{selected.tagline}</span>
-    </div>
-    <div class="line feature">
-      <span class="key">{featureMode.replace('-', ' ')}</span>
-      <span class="val">{featureSummary}</span>
-    </div>
+    </p>
+    <button type="button" class="next" onclick={next}>Next question</button>
   </div>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-
-  .intro {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.88rem;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
     line-height: 1.5;
-    color: var(--site-fg-muted);
   }
+  p { margin: 0; }
+  /* Room for the longest question, so the shapes stay put between questions. */
+  .try { min-height: 3em; font-weight: 600; }
 
   .deck {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 0.55rem;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    border-radius: var(--radius-lg);
   }
-
   .card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    padding: 0.4rem;
+    display: grid;
+    grid-template-columns: 5.2rem 1fr;
+    align-items: center;
+    padding: 0.25rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
-    border: 2px solid var(--demo-card-border);
-    border-radius: 12px;
-    cursor: pointer;
-    transition:
-      border-color 0.15s ease,
-      transform 0.12s ease;
-  }
-
-  .card:hover {
-    transform: translateY(-2px);
-  }
-
-  .card.selected {
-    border-color: var(--ink-sun);
-  }
-
-  .card-label {
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: 600;
     color: var(--site-fg);
-    text-align: center;
+    cursor: pointer;
   }
+  .card:hover { border-color: var(--river); }
+  .card[aria-pressed='true'] { border-color: var(--ok); }
+  .card.wrong { border-color: var(--ink-red); }
+  .chart { overflow: hidden; }
+  .chart :global(svg) { width: 100%; height: auto; }
+  .name { font-size: 1rem; text-align: center; }
 
-  .card.selected .card-label {
-    color: var(--ink-red);
-  }
-
-  .card-stage {
-    border-radius: 8px;
-    overflow: hidden;
-    touch-action: none;
-    pointer-events: none;
-  }
-
-  .card-stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
-
-  .modes {
+  .foot {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.25rem;
   }
-
-  .toggle {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+  .said { flex: 1 1 16rem; min-height: 3em; align-content: center; }
+  .next {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 999px;
-    padding: 0.4rem 0.85rem;
     cursor: pointer;
-    transition:
-      background 0.15s ease,
-      border-color 0.15s ease;
   }
+  .next:hover { border-color: var(--river); }
 
-  .toggle.on,
-  .toggle[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--ink-sun) 22%, transparent);
-    border-color: var(--ink-sun);
-  }
-
-  .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    overflow: hidden;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
-
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
-  }
-
-  .line {
-    display: flex;
-    gap: 0.6rem;
-    align-items: baseline;
-  }
-
-  .key {
-    flex: 0 0 5.5rem;
-    color: var(--site-fg-muted);
-    text-transform: lowercase;
-  }
-
-  .val {
-    flex: 1;
-  }
-
-  .val.strong {
-    font-weight: 600;
-  }
-
-  .val.mono-formula {
-    color: var(--ink-red);
-    font-weight: 600;
-  }
-
-  .line.feature .val {
-    color: var(--ink-sea);
-  }
-
-  @media (max-width: 520px) {
-    .deck {
-      grid-template-columns: repeat(2, 1fr);
-    }
-
-    .readout {
-      font-size: 0.74rem;
-    }
-
-    .card-label,
-    .toggle {
-      font-size: 0.7rem;
-    }
-
-    .line {
-      flex-direction: column;
-      gap: 0.05rem;
-    }
-
-    .key {
-      flex: none;
-    }
+  @media (min-width: 640px) {
+    .try { min-height: 0; }
+    .deck { grid-template-columns: repeat(5, 1fr); }
+    .card { grid-template-columns: 1fr; gap: 0.25rem; padding: 0.35rem 0.35rem 0.5rem; }
+    .name { min-height: 2rem; align-content: center; font-size: 1.125rem; }
   }
 </style>

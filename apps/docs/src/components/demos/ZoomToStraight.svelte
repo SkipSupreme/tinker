@@ -1,276 +1,187 @@
 <script lang="ts">
-  import {
-    Mafs,
-    Coordinates,
-    Plot,
-    MovablePoint,
-    Line,
-    snapToCurve,
-  } from 'svelte-mafs';
+  /**
+   * Zoom in on a curve and it turns into a straight line, unless you picked a corner.
+   * The map shows where you are. The lens is the orange square on the map, blown up.
+   */
+  import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
 
-  // The curve under study.
-  const f = (x: number) => x * x;
-  // Local direction of the curve at x. Used only to draw the straight
-  // line so it hugs the curve. This number is never surfaced to the learner.
-  const localSlope = (x: number) => 2 * x;
-
-  const CURVE_MIN = -3;
-  const CURVE_MAX = 3;
-
-  // Draggable point P, constrained to the curve. Default at x = 1.
-  let px = $state(1);
-  let py = $state(f(1));
-
-  // Zoom is a 4-stop control.
-  const ZOOM_STOPS = [1, 10, 100, 1000] as const;
-  let zoomIndex = $state(0);
-  const zoom = $derived(ZOOM_STOPS[zoomIndex]);
-
-  const canZoomIn = $derived(zoomIndex < ZOOM_STOPS.length - 1);
-  const canZoomOut = $derived(zoomIndex > 0);
-
-  function zoomIn() {
-    if (canZoomIn) zoomIndex += 1;
+  interface Curve {
+    math: string;
+    f: (x: number) => number;
+    /** How far from 0 the point may go before it leaves the map. */
+    end: number;
   }
-  function zoomOut() {
-    if (canZoomOut) zoomIndex -= 1;
-  }
+  const CURVES: Curve[] = [
+    { math: 'x^2', f: (x) => x * x, end: 1.5 },
+    { math: '\\sin x', f: Math.sin, end: 3 },
+    { math: '\\lvert x \\rvert', f: Math.abs, end: 2.6 },
+  ];
+  let curve = $state.raw(CURVES[0]);
+  const f = $derived(curve.f);
 
-  // Constrain the handle to the curve y = x^2.
-  const onCurve = snapToCurve(
-    (t) => [t, t * t] as const,
-    [CURVE_MIN, CURVE_MAX],
-    400,
-  );
+  let at = $state(0.6);
+  let power = $state(0);
+  const zoom = $derived(10 ** power);
 
-  // The viewBox is centered on P with equal half-width in x and y, so both
-  // axes are magnified by the same factor (equal aspect is critical).
-  const half = $derived(3 / zoom);
-  const viewBox = $derived({
-    x: [px - half, px + half] as [number, number],
-    y: [py - half, py + half] as [number, number],
+  /** Half the width of the lens, a little more than the ruler needs. */
+  const HALF = 1.25;
+  /**
+   * The curve as the lens shows it, with the point at (0, 0). It's the function that gets scaled
+   * and not the picture, because Safari draws nothing in a picture that is 0.0025 wide.
+   */
+  const seen = $derived((u: number) => zoom * (f(at + u / zoom) - f(at)));
+  /** Touches the curve at 1 to each side of the point. */
+  const ruler = $derived((u: number) => (seen(-1) * (1 - u) + seen(1) * (1 + u)) / 2);
+
+  /** The widest gap between curve and ruler, in percent of the lens's width. */
+  const gap = $derived.by(() => {
+    let widest = 0;
+    for (let u = -1; u <= 1; u += 1 / 128) widest = Math.max(widest, Math.abs(seen(u) - ruler(u)));
+    return (100 * widest) / (2 * HALF);
   });
+  const shown = $derived(gap < 1e-6 ? '0%' : gap < 0.01 ? 'under 0.01%' : `${Number(gap.toPrecision(2))}%`);
 
-  // The straight line the curve becomes, drawn through P with the curve's
-  // local direction so it overlaps the curve when zoomed. The endpoints
-  // span the current viewBox. The line's slope is computed internally and
-  // intentionally never displayed.
-  const lineA = $derived<[number, number]>([
-    px - half,
-    py - localSlope(px) * half,
-  ]);
-  const lineB = $derived<[number, number]>([
-    px + half,
-    py + localSlope(px) * half,
-  ]);
+  const corner = $derived(curve === CURVES[2] && at === 0);
+  const note = $derived.by(() => {
+    if (corner) return zoom < 100 ? 'A corner. Keep zooming.' : 'You found it. A corner is a corner at every zoom.';
+    return gap < 0.5 ? "You can't tell the curve from the ruler any more." : 'The curve still bends away from the ruler.';
+  });
+  let lens = $state<HTMLDivElement>();
+  let found = false;
+  function check() {
+    if (found || !corner || zoom < 100 || !lens) return;
+    found = true;
+    celebrateCorrect(lens);
+  }
+
+  function onCurve([x]: Vec2): Vec2 {
+    const next = Math.round(Math.max(-curve.end, Math.min(curve.end, x)) * 100) / 100;
+    // The pull of 0 is weaker than one press of an arrow key, so a key can leave it.
+    const landed = Math.abs(next) < 0.12 ? 0 : next;
+    return [landed, f(landed)];
+  }
+  function move(x: number) {
+    at = x;
+    check();
+  }
+  function pick(next: Curve) {
+    curve = next;
+    at = Math.max(-next.end, Math.min(next.end, at));
+    power = 0;
+  }
+  const times = $derived(Number(zoom.toPrecision(2)).toLocaleString('en-US'));
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <button
-      type="button"
-      class="toggle"
-      onclick={zoomOut}
-      disabled={!canZoomOut}
-    >
-      zoom out
-    </button>
-    <button
-      type="button"
-      class="toggle"
-      onclick={zoomIn}
-      disabled={!canZoomIn}
-    >
-      zoom in
-    </button>
-    <div class="stops" aria-hidden="true">
-      {#each ZOOM_STOPS as stop, i}
-        <span class="stop" class:active={i === zoomIndex}>{stop}x</span>
-      {/each}
-    </div>
+  <p class="try">Drag the point somewhere and zoom in. The dashed line is a ruler. Is there a spot where the curve never lines up with it?</p>
+  <div class="picker" role="group" aria-label="Curve">
+    {#each CURVES as option (option.math)}
+      <button type="button" aria-pressed={curve === option} onclick={() => pick(option)}><Tex math={option.math} /></button>
+    {/each}
   </div>
 
-  <div class="stage">
-    <Mafs width={480} height={480} {viewBox}>
-      <Coordinates.Cartesian />
-
-      <!-- the straight line the curve flattens into (slope never shown) -->
-      <Line.Segment
-        point1={lineA}
-        point2={lineB}
-        color="var(--ink-coral)"
-        weight={2}
-        opacity={0.6}
-      />
-
-      <!-- the curve y = x^2 -->
-      <Plot.OfX y={f} color="var(--ink-red)" weight={2.5} />
-
-      <!-- draggable point P on the curve -->
-      <MovablePoint
-        bind:x={px}
-        bind:y={py}
-        constrain={onCurve}
-        color="var(--ink-coral)"
-      />
-    </Mafs>
-  </div>
-
-  <div class="readout" aria-live="polite">
-    <div class="line">
-      <span class="key">zoom</span>
-      <span class="val">{zoom}x</span>
+  <div class="body">
+    <div class="stage map">
+      <Mafs width={440} height={260} viewBox={{ x: [-3.3, 3.3], y: [-1.2, 2.7] }} label="The whole curve, with a square around the point">
+        <Coordinates.Cartesian xAxis={false} yAxis={false} />
+        <Plot.OfX y={f} color="var(--ink-sea)" weight={2.5} />
+        <Coordinates.Cartesian grid={false} />
+        <Polygon
+          points={[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]): Vec2 => [at + (HALF * x) / zoom, f(at) + (HALF * y) / zoom])}
+          color="var(--ink-orange)"
+          weight={2}
+          fillOpacity={0.08}
+        />
+        <MovablePoint
+          bind:x={() => at, move}
+          y={f(at)}
+          constrain={onCurve}
+          step={0.15}
+          color="var(--ink-orange)"
+          label="Point on the curve"
+        />
+      </Mafs>
     </div>
-    <div class="line">
-      <span class="key">point</span>
-      <span class="val">({px.toFixed(3)}, {py.toFixed(3)})</span>
+    <label>
+      <span>zoom ×{times}</span>
+      <input type="range" min="0" max="3" step="0.05" bind:value={power} oninput={check} aria-label="Zoom" aria-valuetext="{times} times" />
+    </label>
+    <div class="stage lens" bind:this={lens}>
+      <Mafs width={320} height={320} viewBox={{ x: [-HALF, HALF], y: [-HALF, HALF] }} label="The square, blown up">
+        <Plot.OfX y={seen} color="var(--ink-sea)" weight={4} />
+        <Line.ThroughPoints point1={[-1, seen(-1)]} point2={[1, seen(1)]} color="var(--ink-orange)" weight={2.5} svg={{ 'stroke-dasharray': '8 7' }} />
+        <Point x={0} y={0} color="var(--ink-orange)" />
+      </Mafs>
     </div>
-    <p class="caption">
-      Keep zooming. The curve becomes a straight line. The next module gives
-      that line its name.
-    </p>
-    <p class="hint">drag the dot · or tab + arrow keys</p>
+    <div class="reading">
+      <p>Widest gap: <strong>{shown}</strong> of the picture</p>
+      <p class="note" role="status">{note}</p>
+    </div>
   </div>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.8rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
   }
+  p { margin: 0; }
+  .try, .note { font-weight: 600; }
 
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .toggle {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+  .picker { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    min-width: 5rem;
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 999px;
-    padding: 0.4rem 0.8rem;
+    font-size: 1.05rem;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
   }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .toggle:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .stops {
-    display: flex;
-    gap: 0.35rem;
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-  }
-
-  .stop {
-    color: var(--site-fg-muted);
-    padding: 0.25rem 0.5rem;
-    border-radius: 999px;
-    border: 1px solid transparent;
-  }
-
-  .stop.active {
-    color: var(--site-fg);
-    background: color-mix(in srgb, var(--ink-coral) 20%, transparent);
-    border-color: var(--ink-coral);
-  }
-
+  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem 1.5rem; }
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    touch-action: none;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
     user-select: none;
     -webkit-user-select: none;
   }
-
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
+  .stage :global(svg) { width: 100%; height: auto; }
+  .lens { width: min(100%, 15rem); margin-inline: auto; border: 3px solid var(--ink-orange); }
+  /* These squares keep their size at every zoom, so you can count them to read a slope. */
+  .lens :global(svg) {
+    background:
+      linear-gradient(var(--mafs-grid-color) 1px, transparent 1px) 0 -0.5px / 10% 10%,
+      linear-gradient(90deg, var(--mafs-grid-color) 1px, transparent 1px) -0.5px 0 / 10% 10%;
   }
 
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
+  label { display: flex; align-items: center; gap: 1rem; }
+  label span { min-width: 6.5rem; }
+  input { flex: 1; }
+  .reading { display: grid; gap: 0.25rem; align-content: start; }
+  strong { font-size: 1.25rem; color: var(--ink-orange-text); }
+
+  @media (min-width: 700px) {
+    .body { grid-template: 'map lens' auto 'zoom lens' auto 'reading lens' 1fr / minmax(0, 1.25fr) minmax(0, 1fr); }
+    .map { grid-area: map; }
+    label { grid-area: zoom; }
+    .reading { grid-area: reading; }
+    .lens { grid-area: lens; width: 100%; align-self: start; }
   }
-
-  .line {
-    display: flex;
-    gap: 0.6rem;
-    align-items: baseline;
-  }
-
-  .key {
-    flex: 0 0 5rem;
-    color: var(--site-fg-muted);
-  }
-
-  .val {
-    flex: 1;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-  }
-
-  .caption {
-    margin: 0.2rem 0 0;
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    color: var(--site-fg);
-  }
-
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .readout {
-      font-size: 0.74rem;
-    }
-
-    .toggle,
-    .stops {
-      font-size: 0.72rem;
-    }
-
-    .stops {
-      margin-left: 0;
-      width: 100%;
-      justify-content: space-between;
-    }
-
-    .line {
-      flex-direction: column;
-      gap: 0.05rem;
-    }
-
-    .key {
-      flex: none;
-    }
+  @media (max-width: 699px) {
+    .note { min-height: 3em; }
   }
 </style>

@@ -1,8 +1,8 @@
 ---
 title: What approaching actually means
 module: m4-precalc
-summary: A limit asks where a function is headed near a point, not what it does at the point. Read it three ways, by graph, by table, by zoom. Meet the ways a limit can fail, and the property called continuity that makes most limits a plug-in.
-estimatedMinutes: 30
+summary: "A limit is the number a function closes in on as you get near a point, whatever happens at the point itself. You'll zoom in on some that settle and some that never do, and learn when you can skip the zooming."
+estimatedMinutes: 20
 order: 3
 conceptsCovered:
   - limit-informal
@@ -11,150 +11,240 @@ conceptsCovered:
   - limit-failures
   - continuity
   - continuity-of-elementary-functions
+transformer: "When your model guesses the next character, it isn't allowed to look at the ones that come after. So it gives each of those a score of $-10^{30}$ and then puts all the scores through an exponential. That curve's limit on the far left is 0, and at $-10^{30}$ your computer can't tell the two apart."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import LimitProbe from '../../components/demos/LimitProbe.svelte';
 
 <Step title="A function with a hole in it">
-Consider this function:
+Put 2 into this function and you get $\frac{0}{0}$, which isn't a number.
 
 $$
 f(x) = \frac{x^2 - 4}{x - 2}
 $$
 
-Try to evaluate it at $x = 2$. The numerator is $0$, the denominator is $0$, and $0/0$ is undefined. The function has no value at $x = 2$. There is a hole in the graph.
+So it has no value at 2. You can still look at what it does nearby.
 
-But factor the top: $x^2 - 4 = (x-2)(x+2)$. For every $x$ except 2, the $(x-2)$ cancels and $f(x) = x + 2$. So just to the left and just to the right of the hole, the function is sitting right next to the line $x + 2$, which passes through $(2, 4)$.
-
-The function is undefined *at* 2, yet everything *around* 2 is pointing straight at the value 4. That gap, between what happens at a point and what happens near it, is what a limit is for.
-</Step>
-
-<Step title="Probe it with a table">
-Pick the function $(x^2-4)/(x-2)$ in the widget and drag the probe to $x = 2$.
-
-<LimitProbe client:visible />
-
-The table evaluates $f$ at points closing in on 2 from both sides: $1.9, 1.99, 1.999$ from the left, and $2.001, 2.01, 2.1$ from the right. Hit zoom to close in tighter.
-
-Read the columns. From the left the outputs march $3.9, 3.99, 3.999, \ldots$. From the right they march $4.1, 4.01, 4.001, \ldots$. Both sides are squeezing in on the same number, 4, even though the function never actually has a value at 2. The table never asks for $f(2)$; it only ever asks what happens nearby.
-</Step>
-
-<Step title="The informal definition">
-Here is what that table is measuring.
-
-> $\displaystyle\lim_{x \to a} f(x) = L$ means: $f(x)$ gets and stays arbitrarily close to $L$ as $x$ closes in on $a$ from either side, ignoring whatever happens at $a$ itself.
-
-Two phrases carry the weight. **From either side**: both the left approach and the right approach have to agree. **Ignoring whatever happens at $a$**: the value $f(a)$ is explicitly not consulted. A hole at $x = a$ does not block a limit. The function does not even have to be defined at $a$.
-
-A limit is a statement about the neighborhood of a point, never about the point itself.
+<LimitProbe client:visible mode="hole" />
 </Step>
 
 <StepCheck
   id="what-approaching-actually-means#limit-of-x2-minus-4-over-x-minus-2"
-  title="Read the limit"
-  prompt="limit = "
+  title="Where is it heading?"
+  prompt="It closes in on"
   answer={4}
-  tolerance={0.01}
-  hint="(x²−4)/(x−2) factors to x+2 for every x ≠ 2. As x closes in on 2, x+2 closes in on 4. The hole at x=2 is irrelevant."
+  hint="What do you get at 1.999, and what at 2.001? Which number is between those two?"
+  why="At 1.9999 it's 3.9999, and at 2.0001 it's 4.0001. The nearer $x$ is to 2, the nearer $f(x)$ is to 4."
+  mistakes={{
+    2: "2 is where $x$ is going. The question is where $f(x)$ goes.",
+    0: "At 2 itself you get $\\frac{0}{0}$, and that isn't 0. Try an $x$ a little to either side.",
+  }}
 >
-From the table, both sides of $(x^2-4)/(x-2)$ close in on the same value as $x \to 2$.
-
-**What is $\displaystyle\lim_{x\to 2}\frac{x^2-4}{x-2}$?**
+Let $x$ go to 2, from the left and from the right. Which number does $\displaystyle f(x) = \frac{x^2 - 4}{x - 2}$ close in on?
 </StepCheck>
 
-<Step title="One side at a time">
-Splitting the approach into two halves gives a sharper tool: the **one-sided limits**.
-
-- The **left limit** $\displaystyle\lim_{x\to a^-} f(x)$ watches only $x$ values below $a$.
-- The **right limit** $\displaystyle\lim_{x\to a^+} f(x)$ watches only $x$ values above $a$.
-
-The rule that ties them together:
+<Step title="That number is a limit">
+4 is the **limit** of $f(x)$ as $x$ goes to 2. You write it like this:
 
 $$
-\lim_{x\to a} f(x) = L \iff \lim_{x\to a^-} f(x) = \lim_{x\to a^+} f(x) = L
+\lim_{x \to 2} \frac{x^2 - 4}{x - 2} = 4
 $$
 
-The two-sided limit exists exactly when both one-sided limits exist **and agree**. If the two sides head for different numbers, there is no single answer, and the limit does not exist.
-</Step>
+It's the same game you played with the totals in the last lesson. Someone names a gap, and you have to get $f(x)$ closer to 4 than that. This time you do it by keeping $x$ close to 2. If they say 0.01, you say "then keep $x$ within 0.01 of 2". The limit is 4 because you have an answer to every gap, however small.
 
-<Step title="A limit that fails by jumping">
-Switch the widget to $|x|/x$ and probe $x = 0$.
+In general, this
 
-<LimitProbe client:visible />
+$$
+\lim_{x \to a} f(x) = L
+$$
 
-For any positive $x$, $|x|/x = 1$. For any negative $x$, $|x|/x = -1$. The left column of the table sits flat at $-1$; the right column sits flat at $+1$.
+says that $f(x)$ stays as close to $L$ as you like, as long as $x$ is close enough to $a$. That has to work on both sides of $a$. And $x$ is never allowed to *be* $a$. A limit is about the values nearby. It never asks what happens at the point.
 
-Both one-sided limits exist. They simply disagree. So the two-sided limit at 0 **does not exist**. The graph has a clean jump, a step down of height 2, and no single value lives in the gap. A tempting wrong move is to average the two sides and call the limit 0. Resist it: the function never goes near 0; it is only ever exactly $-1$ or exactly $+1$.
-</Step>
-
-<Step title="Three ways a limit dies">
-Cycle the widget through its remaining functions. There are exactly three ways a two-sided limit can fail.
-
-1. **Jump.** The one-sided limits disagree, like $|x|/x$ at 0.
-2. **Blow-up.** The function runs off to $\pm\infty$, like $1/x^2$ at 0. Note carefully: "the limit is $+\infty$" is a *named failure*, not a value. The limit still does not exist.
-3. **Oscillation.** Try $\sin(1/x)$ near 0. As $x$ shrinks, $1/x$ races off to infinity, so $\sin(1/x)$ swings between $-1$ and $+1$ faster and faster, forever. Zoom in and the wiggles get *denser*, never calmer. No jump, no asymptote, and still no limit, because the output never settles on anything.
-
-That third one is the subtle case. The input $x$ heads obediently to 0, but the output refuses to.
+(If you've heard of epsilon and delta, this is that game. Epsilon is the gap they name, and delta is your answer.)
 </Step>
 
 <StepCheck
+  id="what-approaching-actually-means#how-close-for-3x-plus-1"
+  title="Your turn to answer"
+  prompt="Keep $x$ within"
+  answer={0.01}
+  tolerance={0.0005}
+  hint="If $x$ moves by 0.1, how far does $3x + 1$ move?"
+  why="$3x + 1$ moves 3 times as far as $x$ does. So $x$ can be off by a third of the gap, and no more."
+  mistakes={{
+    0.03: "If $x$ is off by 0.03, then $3x + 1$ is off by 3 times as much.",
+    0.09: "That's 3 times the gap, so $3x + 1$ would be a long way out. $x$ has to stay *closer* than the gap.",
+  }}
+>
+$\displaystyle\lim_{x \to 2}\,(3x + 1) = 7$. Someone wants $3x + 1$ to be within 0.03 of 7. How close to 2 do you have to keep $x$?
+</StepCheck>
+
+<Step title="The point has no say">
+Here's that line again. This time there *is* a value at 2, and you get to choose it.
+
+<LimitProbe client:visible mode="value" />
+
+Only the bottom row changes. The limit comes from the other rows, so it's 4 wherever you put the dot.
+
+Something does happen when you drop the dot into the hole. The value at 2 is now the number that its neighbors were heading for. When that's true, the function is called **continuous** there:
+
+$$
+\lim_{x \to a} f(x) = f(a)
+$$
+
+The left side is about the neighbors, and the right side is about the point. Those are two separate things. Continuous means that they happen to agree, so when you arrive you find what you expected.
+</Step>
+
+<StepCheck
+  id="what-approaching-actually-means#limit-ignores-g-of-2"
+  title="One strange point"
+  prompt="The limit is"
+  answer={4}
+  hint="Work out $g(1.9)$ and $g(2.1)$. Which of the two rules do they use?"
+  why="Every $x$ near 2 uses $x^2$, and that closes in on 4 from both sides. The 10 only turns up *at* 2, where the limit doesn't look."
+  mistakes={{
+    10: "That's $g(2)$, the value at the point. The limit only looks at the points around it.",
+  }}
+>
+$$
+g(x) = \begin{cases} 10 & \text{if } x \text{ is } 2 \\ x^2 & \text{for any other } x \end{cases}
+$$
+
+What is $\displaystyle\lim_{x \to 2} g(x)$?
+</StepCheck>
+
+<Step title="When the sides disagree">
+<LimitProbe client:visible mode="jump" />
+
+This is $\frac{\lvert x \rvert}{x}$. A positive number divided by itself is 1. A negative number loses its minus sign on the top and keeps it on the bottom, so it comes out at $-1$.
+
+Both sides have settled, but on different numbers. So there's no limit at 0, because no number has *both* sides close to it. Some people split the difference and say 0. This function never gets anywhere near 0.
+
+You can still ask about one side at a time. A small minus means that you come from the left, and a small plus that you come from the right:
+
+$$
+\begin{gathered}
+\lim_{x \to 0^-} \frac{\lvert x \rvert}{x} = -1 \\[4pt]
+\lim_{x \to 0^+} \frac{\lvert x \rvert}{x} = 1
+\end{gathered}
+$$
+
+These are called **one-sided limits**. There's a limit when both of them exist and they agree.
+</Step>
+
+<StepCheck
+  id="what-approaching-actually-means#left-limit-of-shifted-sign"
+  title="From one side only"
+  prompt="It closes in on"
+  answer={-1}
+  hint="The small minus says that you come from the left. What do you get for $x = 1.9$?"
+  why="A little to the left of 2, $x - 2$ is negative. The top is the same number without its minus sign, so the fraction is $-1$. It's $\frac{\lvert x \rvert}{x}$ again, moved right by 2."
+  mistakes={{
+    1: "That's what you get from the right, where $x - 2$ is positive. The small minus says to come from the left.",
+    0: "The top and the bottom both go to 0, but that doesn't tell you where the fraction goes. Try $x = 1.9$ and then 1.99.",
+  }}
+>
+What is $\displaystyle\lim_{x \to 2^-} \frac{\lvert x - 2 \rvert}{x - 2}$?
+</StepCheck>
+
+<Step title="Two that never settle">
+<LimitProbe client:visible mode="wild" />
+
+$\frac{1}{x^2}$ gets past any number you name. You'll see that written as
+
+$$
+\lim_{x \to 0} \frac{1}{x^2} = \infty
+$$
+
+It looks like an answer, but infinity isn't a number, and nothing can get close to it. It's short for "there's no limit, because this grows without end".
+
+$\sin\frac{1}{x}$ is stranger. It never leaves the space between $-1$ and 1, and it still has no limit. As $x$ shrinks, $\frac{1}{x}$ gets enormous, so the sine runs through wave after wave. There are infinitely many of them before you get to 0. Zoom in far enough and they're so close together that all you see is solid blue.
+</Step>
+
+<StepChoice
   id="what-approaching-actually-means#sin-1-over-x-does-not-exist"
-  title="Does it settle?"
-  prompt="exists? 1 = yes, 0 = no"
-  answer={0}
-  tolerance={0.01}
-  hint="sin(1/x) swings between −1 and +1 infinitely often as x → 0. It never settles on one value, so the limit does not exist. Enter 0."
+  title="Does it have a limit?"
+  single
+  hint="Pick a number that it might settle on. Does $\sin\frac{1}{x}$ ever *stay* close to it?"
+  why="However near you are to 0, it still reaches 1 and it still reaches $-1$, over and over. No number has it close by for good."
 >
-For $\displaystyle\lim_{x\to 0}\sin(1/x)$, the table values keep bouncing between $-1$ and $+1$ no matter how far you zoom.
+Is there a number that $\sin\frac{1}{x}$ closes in on as $x$ goes to 0?
 
-**Does this limit exist? Enter 1 for yes, 0 for no.**
-</StepCheck>
+<Choice why="$x$ goes to 0, but $\frac{1}{x}$ gets huge. The sine of a huge number can be anything from $-1$ to 1.">Yes, 0, because $x$ goes to 0.</Choice>
+<Choice why="It does pass through 0, again and again. But it never stays there. It always goes back out to 1 and to $-1$.">Yes, 0, because that's the middle of the swings.</Choice>
+<Choice why="It's true that it has no value there, but a limit never asks. $\frac{x^2 - 4}{x - 2}$ has no value at 2, and its limit there is 4.">No, because it has no value at 0.</Choice>
+<Choice correct>No, because it never stays close to one number.</Choice>
+</StepChoice>
 
-<Step title="Continuity: when the limit is just the value">
-Most of the time none of this drama happens. For a well-behaved function, the limit at $a$ is simply $f(a)$.
-
-That well-behaved property has a name. A function $f$ is **continuous at $a$** when:
+<Step title="Limits at infinity">
+$x$ can run off to infinity as well. It never gets there, but $f(x)$ can still close in on something along the way:
 
 $$
-\lim_{x\to a} f(x) = f(a)
+\lim_{x \to \infty} \frac{1}{x} = 0
 $$
 
-The limit exists, the function is defined there, and the two match. Geometrically: no hole, no jump, no asymptote. You could draw the graph through $a$ without lifting your pen. The three failure modes from the last step are exactly the three ways this equation can break.
+The game is the same. They name a gap, and you say how far out $x$ has to be. For a gap of 0.01, anything past 100 will do.
+
+You've seen two of these already. The totals in the last lesson closed in on 2 as the number of pieces went to infinity. And an asymptote is often a limit that you can see. This one says that $2^x$ closes in on the $x$ axis on its left:
+
+$$
+\lim_{x \to -\infty} 2^x = 0
+$$
+
+You may have heard that a curve never touches its asymptote. $2^x$ doesn't, but there's no rule against it. $\frac{\sin x}{x}$ has a limit of 0 on the right, and it crosses the axis over and over on the way there, in smaller and smaller waves.
 </Step>
 
-<Step title="The rule that makes limits easy">
-Here is the payoff, and it is large.
+<Step title="Most of the time, plug it in">
+Every curve in the zoo is continuous wherever it has a value. (At 0, $\sqrt{x}$ only has a right side, so only that side counts.) Add two of them, multiply or divide them, or put one inside the other, and the result is continuous too, wherever *it* has a value.
 
-**Every parent function from the first lesson is continuous everywhere on its natural domain.** Polynomials, $\sin$, $\cos$, $e^x$, $\sqrt{x}$, $\ln x$, all of them. And continuity survives addition, multiplication, and division (as long as you do not divide by zero).
-
-So for any function built by combining catalog functions, evaluating a limit is just **plugging in**. Take:
+So you can usually skip the zooming. The limit is the value, and you find it by plugging the number in:
 
 $$
-\lim_{x\to 1} \frac{\ln x + e^x}{x^2 + 3}
+\lim_{x \to 4} \left(x^2 + \sqrt{x}\right) = 16 + 2 = 18
+$$
+</Step>
+
+<StepChoice
+  id="what-approaching-actually-means#which-can-you-plug-in"
+  title="Where does plugging in work?"
+  hint="Put the number in. Which of them give you a number back?"
+  why="The first gives $\frac{0}{1}$, which is 0. The last gives $4 + 1$. Nothing went wrong in either one, so those are the limits."
+>
+Which of these limits can you find by plugging the number in?
+
+<Choice correct>$\displaystyle\lim_{x \to 0} \frac{x}{x + 1}$</Choice>
+<Choice why="That gives you $\frac{0}{0}$. This one does have a limit, but plugging in won't find it.">$\displaystyle\lim_{x \to 1} \frac{x^2 - 1}{x - 1}$</Choice>
+<Choice why="That gives you $\frac{1}{0}$. Near 3 this one runs off without end, so there's no limit to find.">$\displaystyle\lim_{x \to 3} \frac{1}{x - 3}$</Choice>
+<Choice correct>$\displaystyle\lim_{x \to 2} \left(2^x + \log_2 x\right)$</Choice>
+</StepChoice>
+
+<Step title="When you get 0/0">
+$\frac{0}{0}$ doesn't tell you that there's no limit. It doesn't tell you anything. You have to look closer, and you know one way to do that already. You zoom in.
+
+Algebra is often quicker. Go back to the function you started with. Its top is $(x - 2)(x + 2)$, and as long as $x$ isn't 2 you can cancel:
+
+$$
+\frac{(x - 2)(x + 2)}{x - 2} = x + 2
 $$
 
-Numerator and denominator are sums of catalog functions, and the denominator is not zero at $x = 1$. So the whole thing is continuous at 1, and the limit is just the value there: $\dfrac{\ln 1 + e^1}{1 + 3} = \dfrac{0 + e}{4} = \dfrac{e}{4}$.
-
-No factoring, no tables, no tricks. Reach for tables and zooming only when plugging in gives you $0/0$ or worse.
+So it's the line $x + 2$ with one point missing. The limit never looks at that point, so it's the same as the limit of $x + 2$. And there you *can* plug in the 2.
 </Step>
 
 <StepCheck
-  id="what-approaching-actually-means#continuous-plug-in-e-over-4"
-  title="A plug-in limit"
-  prompt="limit = "
-  answer={0.6796}
-  tolerance={0.001}
-  hint="The function is continuous at x=1, so plug in: (ln 1 + e¹)/(1² + 3) = (0 + e)/4 = e/4 ≈ 2.71828/4 ≈ 0.6796."
+  id="what-approaching-actually-means#limit-of-x2-minus-9-over-x-minus-3"
+  title="Look closer"
+  prompt="The limit is"
+  answer={6}
+  hint="Plugging in gives you $\frac{0}{0}$. Can you write the top as a product?"
+  why="The top is $(x - 3)(x + 3)$. Cancel the $x - 3$ and you have $x + 3$, which closes in on 6."
+  mistakes={{
+    0: "The top does go to 0, but so does the bottom. Factor the top and see what cancels.",
+    3: "3 is where $x$ is going. What's left of the fraction after you cancel?",
+  }}
 >
-The function $\dfrac{\ln x + e^x}{x^2 + 3}$ is continuous at $x = 1$, so its limit there is just its value.
-
-**Compute $\displaystyle\lim_{x\to 1}\frac{\ln x + e^x}{x^2 + 3}$** as a decimal.
+What is $\displaystyle\lim_{x \to 3} \frac{x^2 - 9}{x - 3}$?
 </StepCheck>
-
-<Step title="Where this shows up">
-A transformer's forward pass is one long composition of catalog functions stacked into a computation graph. Because every piece is continuous, the whole graph is continuous, and that is not a technicality. Backpropagation, the algorithm that trains the network, only works because each piece varies smoothly enough to have a slope.
-
-You now have the limit. The last lesson of this module turns it on a curve and watches a slope appear.
-</Step>

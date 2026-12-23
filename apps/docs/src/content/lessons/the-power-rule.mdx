@@ -1,8 +1,8 @@
 ---
 title: Differentiation rules
 module: m5-calculus
-summary: One rule for powers, one for sums, one for constants, plus the derivatives of sine, cosine, the exponential, and the logarithm. Memorize seven lines, differentiate ninety percent of the functions you will ever meet.
-estimatedMinutes: 14
+summary: You never have to take a limit by hand again. The slopes of powers, sums, waves, exponentials and logarithms, with a reason for each one.
+estimatedMinutes: 19
 order: 3
 prereqs:
   - what-is-a-derivative
@@ -14,189 +14,246 @@ conceptsCovered:
   - trig-derivatives
   - exp-derivative
   - log-derivative
+transformer: "The loss is $-\\ln p$, where $p$ is the probability the model gave to the character that really came next. Its slope is $-1/p$. At the start $p$ is about 1 in 65, so the slope is about $-65$ and the model gets a hard shove. When it's sure and right, the slope is close to $-1$."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import EEmerges from '../../components/demos/EEmerges.svelte';
+import ProductRuleRectangle from '../../components/demos/ProductRuleRectangle.svelte';
+import TangentDemo from '../../components/demos/TangentDemo.svelte';
 
-<Step title="The pattern hiding in x², x³, x⁴">
-You already have two derivatives, earned the long way through limits:
+<Step title="Grow a square">
+You got $2x$ out of some algebra. Here is the same fact as something you can watch. The square has side $x$, so its area is $x^2$. Both sides grow by a small step $dx$. Make that step smaller.
 
-$$
-\frac{d}{dx}\,x^2 \;=\; 2x \qquad \frac{d}{dx}\,x^3 \;=\; 3x^2
-$$
+<ProductRuleRectangle client:visible square />
 
-Look at the exponents. Two becomes one. Three becomes two. The old exponent comes out the front as a multiplier. If the pattern holds, then
+The square gains two strips and a corner. Each strip is $x$ long and $dx$ wide, and the corner is $dx$ by $dx$. All of those areas shrink as $dx$ does, so look at the last column, which is the area gained per unit of $dx$. The strips hold steady at $x$ each. The corner fades to nothing.
 
-$$
-\frac{d}{dx}\,x^4 \;=\; 4x^3 \qquad \frac{d}{dx}\,x^5 \;=\; 5x^4.
-$$
-
-It holds. Not just for whole numbers either: it holds for $-1$, for $1/2$, for $\pi$.
+So the area grows at a rate of $x + x$. That's your $2x$, and now you know where the 2 comes from. A square has two growing edges.
 </Step>
 
-<Step title="A picture for why">
-Take the square with side $x$. Its area is $x^2$. Now grow the side by a tiny amount $dx$. The new area is $(x + dx)^2$, and the *change* in area is everything that just got added: two thin strips along the existing sides, each of size $x \cdot dx$, plus a tiny corner square of size $dx \cdot dx$.
+<Step title="Then a cube, then anything">
+A cube with side $x$ grows on three faces. Each one gains a slab, $x$ by $x$ and $dx$ thick, and the thin bits along the edges fade out the way the corner did. So the slope of $x^3$ is $x^2 + x^2 + x^2$, or $3x^2$. At $x = 2$ that's 12, which is what the secants told you two lessons ago.
+
+Nobody can picture a cube with four dimensions, so from here on use letters. Multiply out $(x + h)^4$ and you get one $x^4$, then four terms with a single $h$ in them, $4x^3h$ in all. Everything after that has at least $h^2$ in it, and fades. Any whole number works the same way:
 
 $$
-(x + dx)^2 - x^2 \;=\; 2 x\,dx \;+\; (dx)^2.
+\frac{d}{dx}\,x^n \;=\; n\,x^{n-1}
 $$
 
-Divide by $dx$ to get the rate of change of area per unit of side:
-
-$$
-\frac{(x + dx)^2 - x^2}{dx} \;=\; 2x \;+\; dx.
-$$
-
-Send $dx \to 0$. The corner square vanishes; the two strips survive. The rate is $2x$. That is $d/dx\,x^2$, derived from a *picture* instead of an algebraic limit.
-
-The same picture works in three dimensions for $x^3$: a cube grows three thin slabs of area $x^2$, giving $3 x^2$. In general, $x^n$ grows $n$ "slabs" each of size $x^{n-1}$, hence $n \cdot x^{n-1}$.
+This is the **power rule**. Bring the power down in front, then take one off the power.
 </Step>
 
-<Step title="The power rule">
-For any real number $n$:
+<StepCheck
+  id="the-power-rule#x-to-the-fourth-at-2"
+  title="Try the power rule"
+  prompt="slope ="
+  answer={32}
+  tolerance={0.5}
+  hint="Find the slope of $x^4$ for any $x$ first. Put the 2 in at the end."
+  why="The slope of $x^4$ is $4x^3$. At 2 that's $4 \times 8 = 32$."
+  mistakes={{
+    16: "That's $2^4$, the height. You want the slope.",
+    8: "That's $2^3$, so the power has dropped by one. The 4 still has to come down in front.",
+    64: "That's $4 \\cdot 2^4$. When the 4 comes down in front, the power drops to 3.",
+  }}
+>
+**What is the slope of $x^4$ at $x = 2$?**
+</StepCheck>
 
-$$
-\boxed{\;\frac{d}{dx}\,x^n \;=\; n\,x^{n-1}\;}
-$$
-
-That is one line. It handles every power you will ever take, positive or negative, integer or fraction or irrational.
+<Step title="Roots and reciprocals too">
+The growing-box picture needs $n$ to be a whole number. The rule doesn't. It works for negative powers and for fractions, so write the thing as a power and carry on as before:
 
 $$
 \begin{aligned}
-\frac{d}{dx}\,\frac{1}{x} \;=\; \frac{d}{dx}\,x^{-1} \;&=\; -1 \cdot x^{-2} \;=\; -\frac{1}{x^2} \\[3pt]
-\frac{d}{dx}\,\sqrt{x} \;=\; \frac{d}{dx}\,x^{1/2} \;&=\; \tfrac{1}{2}\,x^{-1/2} \;=\; \frac{1}{2\sqrt{x}}
+\frac{d}{dx}\sqrt{x} &= \frac{d}{dx}\,x^{1/2} = \tfrac{1}{2}\,x^{-1/2} = \frac{1}{2\sqrt{x}} \\[6pt]
+\frac{d}{dx}\,\frac{1}{x} &= \frac{d}{dx}\,x^{-1} = -x^{-2} = -\frac{1}{x^2}
 \end{aligned}
 $$
 
-No new tricks. The same shape, every time.
+You should be a little suspicious, since the picture doesn't cover these. So test one. At $x = 4$ the rule says the slope of $\sqrt{x}$ is $\frac{1}{4}$. A secant from 4 to 4.01 gives $(\sqrt{4.01} - 2) / 0.01 = 0.2498$. That's a check, and a full proof needs the chain rule, which you'll have in two lessons.
+</Step>
+
+<StepCheck
+  id="the-power-rule#x-to-the-minus-2-at-2"
+  title="A power in disguise"
+  prompt="slope ="
+  answer={-0.25}
+  tolerance={0.004}
+  hint="Write $\frac{1}{x^2}$ as a power of $x$ before you do anything else. Then be careful taking one off a negative number."
+  why="$\frac{1}{x^2}$ is $x^{-2}$, so its slope is $-2x^{-3}$. At 2 that's $-\frac{2}{8}$, or $-\frac{1}{4}$. It's negative because the curve is falling."
+  mistakes={{
+    "-1": "That's $-2x^{-1}$. One less than $-2$ is $-3$.",
+    "-0.5": "That's $-2x^{-2}$. The power still has to drop by one.",
+  }}
+>
+**What is the slope of $\frac{1}{x^2}$ at $x = 2$?**
+</StepCheck>
+
+<Step title="Numbers in front, and sums">
+Make a curve 5 times as tall and every rise is 5 times as big, while the runs stay as they were. So the slope is 5 times as big. A number in front comes along for the ride.
+
+Add two curves together and their rises add. So the slope of a sum is the sum of the slopes. Module 2 promised you that one, and it's the most obliging rule in calculus.
+
+A number on its own is a flat line, and its slope is 0.
+
+$$
+\frac{d}{dx}\bigl(2x^3 + 4x - 9\bigr) \;=\; 6x^2 + 4
+$$
+
+The $2x^3$ turns into $2 \cdot 3x^2$, the $4x$ turns into 4, and the $-9$ is gone. You can do that to any polynomial, one term at a time, as fast as you can write.
 </Step>
 
 <StepCheck
   id="the-power-rule#derivative-5-x-cubed-at-1"
-  title="Power, drilled"
-  prompt="d/dx [5x³] = "
+  title="A number in front"
+  prompt="slope ="
   answer={15}
-  tolerance={0.5}
-  hint="The constant 5 sits out. The power rule on x³ gives 3x². So 5·(3x²) = 15x². At x = 1 that is 15."
+  tolerance={0.2}
+  hint="Find the slope of $x^3$ and let the 5 come along."
+  why="The slope of $x^3$ is $3x^2$, so the slope of $5x^3$ is $15x^2$, and at 1 that's 15."
+  mistakes={{
+    3: "That's the slope of $x^3$ by itself. The 5 comes along.",
+    5: "That's how high the curve is at 1. You want its slope.",
+    8: "That's 5 + 3. The power comes down as a multiplier, so it's 5 × 3.",
+  }}
 >
-What is $\dfrac{d}{dx}\,\bigl(5x^3\bigr)$ at $x = 1$?
+**What is the slope of $5x^3$ at $x = 1$?**
 </StepCheck>
-
-<Step title="Constants and sums">
-Two rules so obvious they barely need a name. The derivative is **linear**: it slides through addition, and it slides past constant multipliers.
-
-$$
-\frac{d}{dx}\bigl[c\bigr] = 0 \qquad
-\frac{d}{dx}\bigl[c \cdot f(x)\bigr] = c \cdot f'(x) \qquad
-\frac{d}{dx}\bigl[f(x) + g(x)\bigr] = f'(x) + g'(x).
-$$
-
-In words: a constant has zero slope (it never changes), a scalar multiplier passes straight through, and the derivative of a sum is the sum of the derivatives.
-
-Combine those with the power rule and you can differentiate any polynomial *by inspection*:
-
-$$
-\frac{d}{dx}\bigl(3x^4 - 5x^2 + 7\bigr) \;=\; 12 x^3 - 10 x.
-$$
-
-The $7$ dies (it is a constant). Each remaining term loses one exponent and picks up the old exponent as a coefficient.
-</Step>
 
 <StepCheck
   id="the-power-rule#polynomial-derivative-at-1"
-  title="Polynomial, by inspection"
-  prompt="value = "
+  title="One term at a time"
+  prompt="$f'(1) =$"
   answer={2}
-  tolerance={0.1}
-  hint="Differentiate term by term: 12x³ − 10x. At x = 1 that is 12 − 10 = 2."
+  tolerance={0.05}
+  hint="Do the three terms separately. What is the slope of a number on its own?"
+  why="The slopes are $12x^3$, $-10x$ and 0. At 1 they add up to $12 - 10 = 2$."
+  mistakes={{
+    9: "You kept the 7. It lifts the whole curve without tilting it, so its slope is 0.",
+    5: "That's $f(1)$, the height. Take the slope of each term first, then put 1 in.",
+    22: "That's 12 + 10. The middle term has a minus sign, and its slope keeps it.",
+  }}
 >
-Differentiate $f(x) = 3x^4 - 5x^2 + 7$ term by term, then evaluate the derivative at $x = 1$.
-
-**What is $f'(1)$?**
+For $f(x) = 3x^4 - 5x^2 + 7$, **what is $f'(1)$?**
 </StepCheck>
 
-<Step title="Sine and cosine, derived from the unit circle">
-Two more derivatives, neither of which you can get from the power rule:
+<Step title="Why sine turns into cosine">
+Last lesson you watched the slope of sine draw a cosine. Here's the reason. The point below goes around the unit circle at a steady speed of 1, and the arrow shows which way it's heading.
+
+<TangentDemo client:visible path="circle" />
+
+After going a distance $t$ around the circle, the point is at $(\cos t, \sin t)$. That's how Module 3 defined them. The arrow is always at a right angle to the radius and exactly as long, so it's the radius after a quarter turn. In Module 2 you saw what a quarter turn does. It sends $(a, b)$ to $(-b, a)$.
+
+So the arrow is $(-\sin t, \cos t)$. Its sideways part is how fast $\cos t$ is changing, and its upward part is how fast $\sin t$ is changing. Read them off:
 
 $$
-\frac{d}{dx}\,\sin x \;=\; \cos x \qquad \frac{d}{dx}\,\cos x \;=\; -\sin x.
+\frac{d}{dt}\sin t = \cos t \qquad \frac{d}{dt}\cos t = -\sin t
 $$
 
-You already *saw* this in the previous lesson when you swept across $\sin x$ on the tracer and the slope-curve was $\cos x$. The geometric reason: $\sin$ and $\cos$ are the height and width of a point spinning on the unit circle. A tiny rotation $dt$ moves that point by $dt$ along the circle, perpendicular to its current direction. The change in height (i.e., in $\sin$) is $\cos(\text{angle}) \cdot dt$. The change in width (in $\cos$) is $-\sin(\text{angle}) \cdot dt$. The minus sign is *the same minus sign* you see in the formula.
-
-If you want the full geometric derivation, it lives in module 3. For now the two formulas are tools to use.
+All of this needs radians. In radians the angle and the distance around the circle are the same number, so the speed is exactly 1. In degrees every one of these slopes would pick up an ugly factor of $\pi/180$.
 </Step>
 
 <StepCheck
   id="the-power-rule#cosine-slope-at-zero"
-  title="The slope of cosine at the start"
-  prompt="d/dx [cos x] at x=0 = "
+  title="Cosine at the start"
+  prompt="slope ="
   answer={0}
-  tolerance={0.05}
-  hint="d/dx[cos x] = −sin x. At x = 0, sin(0) = 0, so the slope is 0. Cosine is at its peak; the tangent there is flat."
+  tolerance={0.02}
+  hint="At $t = 0$ the point on the circle is at $(1, 0)$, about to move straight up. How fast is it moving sideways?"
+  why="The slope of cosine is $-\sin x$, and $\sin 0$ is 0. Cosine is at the top of its hump there."
+  mistakes={{
+    1: "That's $\\cos 0$, the height. The slope of cosine is made of sine.",
+    "-1": "The minus sign is right, but the slope of cosine is $-\\sin x$. What is $\\sin 0$?",
+  }}
 >
-Use the rule above.
-
 **What is the slope of $\cos x$ at $x = 0$?**
 </StepCheck>
 
-<Step title="The exponential e is the function that is its own derivative">
-There is one function in mathematics whose derivative is *itself*:
+<Step title="A curve that is its own slope">
+The blue curve is $b^x$. The dashed red one is its slope at every $x$. Change the base until you can't tell them apart.
 
-$$
-\frac{d}{dx}\,e^x \;=\; e^x.
-$$
+<EEmerges client:visible show="itself" />
 
-That is the property that distinguishes $e \approx 2.71828\ldots$ from every other base. For any other base $b$,
-
-$$
-\frac{d}{dx}\,b^x \;=\; (\ln b) \cdot b^x.
-$$
-
-For $b = 2$, the multiplier $\ln 2 \approx 0.693$. For $b = 3$, $\ln 3 \approx 1.099$. There is exactly *one* base where the multiplier is exactly $1$, and the derivative becomes the function itself. That base is $e$.
-
-You can hunt for it by eye. Drag the base $b$ on the right panel below until the tangent at $x = 0$ has slope $1$. The left panel shows $(1 + 1/n)^n$ climbing to the same number from a completely different direction.
-
-<EEmerges client:visible />
-
-The two paths meet at $e$. That is not a coincidence. It is one constant earning its name from two definitions at once.
+With base 2 the slope is 0.693 times the height, and that's true everywhere along the curve. With base 3 it's 1.099 times the height. Somewhere in between is a base where the two are equal.
 </Step>
 
 <StepCheck
   id="the-power-rule#find-slope-one-base-e"
-  title="Find the slope-1 base"
-  prompt="b ≈ "
+  title="Which base?"
+  prompt="$b \approx$"
   answer={2.72}
-  tolerance={0.1}
-  hint="Drag the base b on the right panel until the slope readout locks at 1. The value where this happens is e ≈ 2.718."
+  tolerance={0.02}
+  hint="Base 2 gives a slope that's too small for its height, and base 3 gives one that's too big. Is it closer to 2 or to 3?"
+  why="At 2.72 or so the slope of $b^x$ equals its height, all the way along. You've met this number before."
+  mistakes={{
+    2: "At base 2 the slope is only 0.693 times the height. Go higher.",
+    3: "At base 3 the slope is 1.099 times the height. That's already too steep.",
+    1: "1 is the multiple you're aiming for. Which base gets you there?",
+  }}
 >
-On the widget above, drag $b$ on the right panel until the slope of $b^x$ at $x = 0$ equals exactly $1$.
+The slope of $b^x$ is always some fixed multiple of its height. For one base that multiple is exactly 1.
 
-**What value of $b$ makes this happen?** (Round to two decimals.)
+**Which base is it, to two decimals?**
 </StepCheck>
 
-<Step title="The logarithm">
-One more, also new:
+<Step title="It's e again">
+Take the secant slope of $b^x$ and pull a $b^x$ out of it:
 
 $$
-\frac{d}{dx}\,\ln x \;=\; \frac{1}{x}, \qquad x > 0.
+\frac{b^{x+h} - b^x}{h} \;=\; b^x \cdot \frac{b^h - 1}{h}
 $$
 
-The justification will be cleanest after we have the chain rule, but the intuition is short. The natural logarithm $\ln$ is the inverse of $e^x$. Inverses reflect across the line $y = x$, which swaps "input" and "output" everywhere. If $e^x$ at the point $(0, 1)$ has slope $1$, then $\ln$ at the reflected point $(1, 0)$ also has slope $1$. Repeat at $(\ln 2, 2)$ on the exponential — slope $2$ — and at the reflected point $(2, \ln 2)$ on the logarithm — slope $1/2$. The slopes are reciprocals of each other. At $x$, $\ln$ has slope $1/x$.
+There's no $x$ in the second part. So as $h$ shrinks it settles on one number for the whole curve, and the slope is that number times the height. That's why the multiple in the widget never cared where you were.
+
+At $x = 0$ the height is 1, so the number is also the slope at 0. In Module 4 you met $e$ as the base whose slope at 0 is 1. Put those together:
+
+$$
+\frac{d}{dx}\,e^x \;=\; e^x
+$$
+
+Wherever you are on that curve, it climbs exactly as fast as it is tall. Only $e^x$ and its multiples can do that, and it's why mathematicians put up with a base as awkward as 2.71828. For any other base the multiple is $\ln b$. The 0.693 you saw is $\ln 2$.
 </Step>
 
-<Step title="What you have">
-Seven differentiation rules. With these, you can take the derivative of every elementary function you will meet in this course *except* those built by multiplying functions together or composing them. Those two cases — products and compositions — get their own rules next.
+<Step title="And the slope of ln">
+$\ln x$ undoes $e^x$, so its graph is the graph of $e^x$ with the two axes swapped. Swapping the axes turns every rise into a run, so every slope gets flipped over.
+
+Follow one point through. Where $e^x$ is 2 high, its slope is 2. On the graph of $\ln x$ that point sits at $x = 2$, and its slope is $\frac{1}{2}$. Nothing was special about 2:
 
 $$
-\begin{aligned}
-\frac{d}{dx}[c] &= 0 & \frac{d}{dx}[x^n] &= n\,x^{n-1} \\[3pt]
-\frac{d}{dx}[\sin x] &= \cos x & \frac{d}{dx}[\cos x] &= -\sin x \\[3pt]
-\frac{d}{dx}[e^x] &= e^x & \frac{d}{dx}[\ln x] &= \frac{1}{x}
-\end{aligned}
+\frac{d}{dx}\ln x \;=\; \frac{1}{x}
 $$
 
-And the sum/scalar rules that glue them together. Most of the "differentiation" that runs inside a neural-network library is, ultimately, these seven formulas applied a trillion times.
+It's steep near 0 and gets flatter forever, without ever going level.
+</Step>
+
+<StepCheck
+  id="the-power-rule#ln-slope-at-4"
+  title="How steep is ln?"
+  prompt="slope ="
+  answer={0.25}
+  tolerance={0.004}
+  hint="Find the point on $e^x$ that is 4 high. What is its slope, and what happens to a slope when the axes swap?"
+  why="The slope of $\ln x$ is $\frac{1}{x}$, so at 4 it's $\frac{1}{4}$."
+  mistakes={{
+    1.386: "That's $\\ln 4$, the height. You want how steep it is there.",
+    4: "That's the slope of $e^x$ at the matching point. Swapping the axes flips it over.",
+  }}
+>
+**What is the slope of $\ln x$ at $x = 4$?**
+</StepCheck>
+
+<Step title="The ones to know by heart">
+| Function | Its slope |
+|---|---|
+| $x^n$ | $n\,x^{n-1}$ |
+| $\sin x$ | $\cos x$ |
+| $\cos x$ | $-\sin x$ |
+| $e^x$ | $e^x$ |
+| $\ln x$ | $1/x$ |
+
+Those five lines, plus sums and numbers in front, cover a surprising amount of this course.
+
+Two things are missing. You can't yet handle one function *times* another, or one function *inside* another. The next lesson does the first. The one after that does the second, and it's the reason this module exists.
 </Step>

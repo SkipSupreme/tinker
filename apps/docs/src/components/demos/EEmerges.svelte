@@ -1,336 +1,140 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, MovablePoint, Line, Point, Text } from 'svelte-mafs';
+  /**
+   * The number e, found three ways: where (1 + 1/n)^n settles, the base whose
+   * curve has slope 1 at x = 0, and the base whose curve is its own slope.
+   */
+  import { Coordinates, Line, Mafs, Plot, Point, Tex, Text } from 'svelte-mafs';
 
-  const E = Math.E;
-
-  // --- LEFT PANEL: the limit (1 + 1/n)^n ---
-  // slider value is a continuous log exponent 0..6, n = 10^exp
-  let logN = $state(0);
-
-  const n = $derived(Math.pow(10, logN));
-  const limitValue = $derived(Math.pow(1 + 1 / n, n));
-
-  // formatted n: integer-ish for clean readout
-  const nDisplay = $derived.by(() => {
-    if (n >= 1000) return Math.round(n).toLocaleString('en-US');
-    if (n >= 10) return Math.round(n).toString();
-    return n.toFixed(2).replace(/\.00$/, '');
-  });
-
-  // converged when n is large enough that the limit is close to e
-  const converged = $derived(Math.abs(limitValue - E) < 0.01);
-
-  // --- RIGHT PANEL: the slope-1 base ---
-  // learner drags b along a horizontal axis from 1 to 5
-  let b = $state(2);
-  let bY = $state(0);
-
-  function constrainB([x]: [number, number]): [number, number] {
-    const clamped = Math.min(5, Math.max(1, x));
-    return [clamped, 0];
+  interface Props {
+    show?: 'limit' | 'slope' | 'itself';
   }
+  const { show = 'slope' }: Props = $props();
 
-  const expBase = (x: number) => Math.pow(b, x);
-  const slope = $derived(Math.log(b)); // d/dx b^x at x=0 is ln(b)
+  // The limit. Round values of n, so 10,000 is a stop and not a lucky pixel.
+  const STOPS = [0, 1, 2, 3, 4, 5].flatMap((k) => [1, 2, 5].map((m) => m * 10 ** k)).concat(1e6);
+  const climb = (n: number) => (1 + 1 / n) ** n;
+  let stop = $state(0);
+  const n = $derived(STOPS[stop]);
+  const grouped = $derived(n.toLocaleString('en-US').replaceAll(',', '{,}'));
 
-  // tangent at x=0: passes through (0,1), slope = ln(b)
-  const RX_MIN = -2.2;
-  const RX_MAX = 2.2;
-  const tangentA = $derived<[number, number]>([RX_MIN, 1 + slope * RX_MIN]);
-  const tangentB = $derived<[number, number]>([RX_MAX, 1 + slope * RX_MAX]);
-
-  const slopeLocked = $derived(Math.abs(slope - 1) < 0.01);
-
-  // --- PAYOFF ---
-  const aha = $derived(converged && slopeLocked);
+  // The base. A slider this short can't hit e, so anything close counts.
+  let dragged = $state(2);
+  const b = $derived(Math.abs(dragged - Math.E) < 0.03 ? Math.E : dragged);
+  const slopeAt0 = $derived(Math.log(b));
+  /** Half the width of the tangent. It keeps its length as it tilts, and stays above the numbers for x. */
+  const arm = $derived(1.1 / Math.hypot(1, slopeAt0));
 </script>
 
-<div class="widget">
-  <div class="panels">
-    <!-- LEFT: the limit -->
-    <section class="panel">
-      <header class="panel-head">
-        <h3>the limit</h3>
-        <p class="formula">(1 + 1/n)<sup>n</sup></p>
-      </header>
-
-      <label class="slider-field">
-        <span class="slider-label">n = {nDisplay}</span>
-        <input
-          type="range"
-          min="0"
-          max="6"
-          step="0.01"
-          bind:value={logN}
-          aria-label="n on a logarithmic scale from 1 to one million"
-        />
-        <span class="slider-ends" aria-hidden="true">
-          <span>1</span>
-          <span>1,000,000</span>
-        </span>
-      </label>
-
-      <div class="stage">
-        <Mafs
-          width={520}
-          height={140}
-          viewBox={{ x: [2, 3], y: [-0.5, 0.5] }}
-          pan={false}
-          zoom={false}
-        >
-          <Coordinates.Cartesian yAxis={false} grid={false} />
-          <!-- e marker -->
-          <Line.Segment
-            point1={[E, -0.32]}
-            point2={[E, 0.32]}
-            color="var(--ink-teal)"
-            weight={2}
-            style={"dashed"}
-          />
-          <Text x={E} y={0.42} latex="e" size={13} color="var(--ink-teal)" />
-          <!-- the climbing value -->
-          <Point
-            x={Math.min(2.999, Math.max(2.001, limitValue))}
-            y={0}
-            color={converged ? 'var(--ink-teal)' : 'var(--ink-coral)'}
-          />
-        </Mafs>
-      </div>
-
-      <div class="readout" aria-live="polite">
-        <span class="key">value</span>
-        <span class="val" class:hit={converged}>{limitValue.toFixed(5)}</span>
-      </div>
-    </section>
-
-    <!-- RIGHT: the slope-1 base -->
-    <section class="panel">
-      <header class="panel-head">
-        <h3>the slope-1 base</h3>
-        <p class="formula">y = b<sup>x</sup></p>
-      </header>
-
-      <div class="stage">
-        <Mafs
-          width={520}
-          height={300}
-          viewBox={{ x: [RX_MIN, RX_MAX], y: [-0.6, 3.6] }}
-          pan={false}
-          zoom={false}
-        >
-          <Coordinates.Cartesian />
-          <Plot.OfX y={expBase} color="var(--ink-red)" weight={2.5} />
-          <!-- tangent at x = 0 -->
-          <Line.Segment
-            point1={tangentA}
-            point2={tangentB}
-            color="var(--ink-coral)"
-            weight={2}
-            opacity={0.9}
-          />
-          <Point x={0} y={1} color="var(--ink-coral)" />
-          <!-- b dragged along the x-axis -->
-          <MovablePoint
-            bind:x={b}
-            bind:y={bY}
-            constrain={constrainB}
-            color="var(--ink-sun)"
-            label="base b"
-          />
-          <Text
-            x={b}
-            y={-0.32}
-            latex={`b=${b.toFixed(3)}`}
-            size={13}
-            color="var(--ink-sun)"
-          />
-        </Mafs>
-      </div>
-
-      <div class="readout" aria-live="polite">
-        <span class="key">slope at x=0</span>
-        <span class="val slope" class:hit={slopeLocked}>
-          ln(b) = {slope.toFixed(4)}
-        </span>
-      </div>
-    </section>
-  </div>
-
-  {#if aha}
-    <div class="aha" aria-live="polite">
-      Same number. The base where the slope at 0 is exactly 1 is the same number
-      (1+1/n)<sup>n</sup> climbs to: e ~ 2.71828.
+{#if show === 'limit'}
+  <div class="widget">
+    <p class="try">Slide <Tex math="n" /> up and see where the dot settles.</p>
+    <label>
+      <Tex math={`n = ${grouped}`} />
+      <input type="range" min="0" max={STOPS.length - 1} step="1" bind:value={stop} aria-valuetext={String(n)} />
+    </label>
+    <div class="stage line">
+      <Mafs width={460} height={96} viewBox={{ x: [1.93, 3.07], y: [-0.65, 1.15] }} preserveAspectRatio={false} label="A number line from 2 to 3 with e marked">
+        <Coordinates.Cartesian yAxis={false} grid={false} />
+        <Line.Segment point1={[Math.E, -0.35]} point2={[Math.E, 0.5]} color="var(--ink-teal)" weight={2} />
+        <Text x={Math.E} y={0.8} latex="e" size={18} color="var(--ink-teal-text)" />
+        {#each STOPS.slice(0, stop) as past (past)}
+          <Point x={climb(past)} y={0} color="var(--ink-orange)" opacity={0.25} />
+        {/each}
+        <Point x={climb(n)} y={0} color="var(--ink-orange)" />
+      </Mafs>
     </div>
-  {/if}
-
-  <p class="hint">
-    drag n toward one million on the left, drag b until the slope locks at 1 on
-    the right
-  </p>
-</div>
+    <p class="answer" aria-live="polite">
+      <Tex math={`\\left(1 + \\tfrac{1}{${grouped}}\\right)^{${grouped}} = `} />
+      <strong>{climb(n).toFixed(5)}</strong>
+    </p>
+  </div>
+{:else}
+  <div class="widget beside">
+    <p class="try">
+      {#if show === 'itself'}
+        Change the base <Tex math="b" /> until the two curves are one.
+      {:else}
+        Change the base <Tex math="b" /> until the slope at <Tex math="x = 0" /> is 1.
+      {/if}
+    </p>
+    <div class="controls">
+      <label>
+        <Tex math={`b = ${b.toFixed(3)}`} />
+        <input type="range" min="1" max="5" step="0.01" bind:value={dragged} aria-valuetext={b.toFixed(3)} />
+      </label>
+      {#if show === 'itself'}
+        <ul>
+          <li><i class="sea"></i>height, <Tex math="b^x" /></li>
+          <li><i class="red"></i>slope at each <Tex math="x" /></li>
+        </ul>
+      {/if}
+      <p class="answer" aria-live="polite">
+        {#if show === 'itself'}
+          slope = <strong>{slopeAt0.toFixed(3)}</strong> × height
+        {:else}
+          slope at 0 = <strong>{slopeAt0.toFixed(3)}</strong>
+        {/if}
+      </p>
+    </div>
+    <!-- One unit is as wide as it is tall, so slope 1 looks like 45°. -->
+    <div class="stage">
+      <Mafs width={440} height={420} viewBox={{ x: [-2.2, 2.2], y: [-0.6, 3.6] }} label="The curve y = b to the x">
+        <Coordinates.Cartesian xAxis={false} yAxis={false} />
+        <Plot.OfX y={(x) => b ** x} color="var(--ink-sea)" weight={3} />
+        {#if show === 'itself'}
+          <Plot.OfX y={(x) => slopeAt0 * b ** x} color="var(--ink-red)" weight={3} style="dashed" />
+        {:else}
+          <Line.Segment point1={[-arm, 1 - arm * slopeAt0]} point2={[arm, 1 + arm * slopeAt0]} color="var(--ink-orange)" weight={2.5} />
+        {/if}
+        <Line.Segment point1={[-2.2, 0]} point2={[2.2, 0]} color="var(--mafs-fg)" weight={1} />
+        <Line.Segment point1={[0, -0.6]} point2={[0, 3.6]} color="var(--mafs-fg)" weight={1} />
+        {#each [-2, -1, 1, 2] as at (at)}<Text x={at} y={-0.2} latex={String(at)} size={14} />{/each}
+        <!-- Heights go at the edge, because every one of these curves runs through (0, 1). -->
+        {#each [1, 2, 3] as at (at)}<Text x={-2.06} y={at + 0.15} latex={String(at)} size={14} />{/each}
+        {#if show === 'slope'}<Point x={0} y={1} color="var(--ink-orange)" />{/if}
+      </Mafs>
+    </div>
+  </div>
+{/if}
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.8rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-
-  .panels {
-    display: flex;
-    gap: 1rem;
-    align-items: stretch;
-  }
-
-  .panel {
-    flex: 1 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-  }
-
-  .panel-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.6rem;
-  }
-
-  .panel-head h3 {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--site-fg);
-  }
-
-  .formula {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
-    color: var(--ink-red);
-  }
-
-  .formula sup {
-    font-size: 0.7em;
-  }
-
-  .slider-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .slider-label {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--site-fg);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.5;
     font-variant-numeric: tabular-nums;
   }
-
-  .slider-field input[type='range'] {
-    width: 100%;
-    accent-color: var(--ink-sun);
-    cursor: pointer;
-  }
-
-  .slider-ends {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    color: var(--site-fg-muted);
-  }
+  .controls { display: grid; gap: 0.75rem; align-content: start; }
+  p { margin: 0; }
+  .try { font-weight: 600; }
+  label { display: grid; gap: 0.25rem; }
+  input { width: 100%; }
 
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
   }
+  .stage :global(svg) { width: 100%; height: auto; }
+  .line :global(svg) { height: 96px; }
 
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
+  /* As tall as it gets, so the page below stays put as n grows. */
+  .answer { min-height: 2.25rem; }
+  .answer strong { font-size: 1.375rem; color: var(--ink-orange-text); }
+  ul { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+  li { margin: 0; }
+  i { display: inline-block; width: 1.5rem; margin-right: 0.6rem; border-top: 3px solid; vertical-align: middle; }
+  .sea { color: var(--ink-sea); }
+  .red { border-top-style: dashed; color: var(--ink-red); }
 
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    font-family: var(--font-mono);
-    padding-top: 0.35rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-  }
-
-  .key {
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--site-fg-muted);
-  }
-
-  .val {
-    font-size: 1.15rem;
-    font-weight: 600;
-    color: var(--ink-coral);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .val.slope {
-    font-size: 1.05rem;
-  }
-
-  .val.hit {
-    color: var(--ink-teal);
-  }
-
-  .aha {
-    background: color-mix(in srgb, var(--ink-teal) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ink-teal) 45%, transparent);
-    border-radius: 12px;
-    padding: 0.7rem 0.9rem;
-    font-family: var(--font-body);
-    font-size: 0.86rem;
-    line-height: 1.45;
-    color: var(--site-fg);
-  }
-
-  .aha sup {
-    font-size: 0.7em;
-  }
-
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .panels {
-      flex-direction: column;
-    }
-
-    .readout {
-      font-size: 0.9rem;
-    }
-
-    .hint {
-      font-size: 0.74rem;
-    }
+  @media (min-width: 700px) {
+    .beside { grid-template-columns: 1.3fr 1fr; grid-template-rows: auto 1fr; column-gap: 1.5rem; }
+    .beside .stage { grid-area: 1 / 1 / 3; }
   }
 </style>

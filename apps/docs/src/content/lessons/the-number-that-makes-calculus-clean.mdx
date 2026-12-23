@@ -1,166 +1,206 @@
 ---
-title: The number that makes calculus clean
+title: Where e comes from
 module: m4-precalc
-summary: Meet e two completely different ways and watch them land on the same number. Recap the natural log. Then zoom into a smooth curve until it becomes a straight line, the single picture the next module turns into the derivative.
-estimatedMinutes: 30
+summary: "Zoom in on a smooth curve and it turns into a straight line, so a curve has a slope at every point. One exponential is always exactly as steep as it is tall, and its base is the number e."
+estimatedMinutes: 17
 order: 4
 conceptsCovered:
   - number-e-two-ways
   - natural-log-recap
   - local-linearity
   - transformer-callback
+transformer: "Each of the 2,000 training steps treats the loss as if it were straight around the spot where the model is now, and goes a little way downhill. That's only true close by, so the steps have to be short. The learning rate never goes above 0.003."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import EEmerges from '../../components/demos/EEmerges.svelte';
 import ZoomToStraight from '../../components/demos/ZoomToStraight.svelte';
 
-<Step title="A number that climbs out of a limit">
-Back in m2 you were told, with a promissory note, that $e$ is "the base that makes the calculus clean." Time to cash that note.
+<Step title="Zoom in on a curve">
+<ZoomToStraight client:visible />
 
-Start with an expression that looks like it should be boring: $(1 + 1/n)^n$. Drive $n$ up the slider in the left panel.
+The spot that never gives in is the corner of $\lvert x \rvert$. Blow up a corner and you get the same corner.
 
-<EEmerges client:visible />
+Everywhere else, the curve turns into a straight line. On $x^2$ the gap starts out at 40% of the picture. Zoom in 10 times and it's 4%. Zoom in 10 times more and it's 0.4%, which is thinner than the line it's drawn with. Each time, the picture shows you a tenth of what it did before, but the gap is only a *hundredth* of what it was.
 
-At $n = 1$ it is just $2$. At $n = 10$ it is about $2.594$. At $n = 100$, about $2.705$. At $n = 1000$, about $2.717$. Push $n$ to a million and the dot has all but stopped moving, parked against a marker at roughly $2.71828$.
-
-This is a limit, exactly the kind from the last lesson. As $n$ runs off to infinity, $(1 + 1/n)^n$ does not blow up and does not collapse. It **settles**, onto one specific number.
+Curves that do this are called **smooth**. You're standing on one. The Earth is round, and from where you are it looks flat.
 </Step>
 
 <StepCheck
-  id="the-number-that-makes-calculus-clean#one-plus-inv-n-at-10000"
-  title="Read the climb"
-  prompt="(1 + 1/n)ⁿ ≈ "
-  answer={2.7181}
-  tolerance={0.001}
-  hint="Set the slider to n = 10000. The value (1 + 1/10000)^10000 is about 2.7181, already very close to e."
+  id="the-number-that-makes-calculus-clean#corner-of-abs-x-minus-2"
+  title="Find the corner"
+  prompt="at $x =$"
+  answer={2}
+  hint="$\lvert x \rvert$ has its corner where its inside is 0. Where is this inside 0?"
+  why="$x - 2$ is 0 when $x$ is 2, so that's where the corner went. The 1 on the outside lifts it, and leaves it a corner."
+  mistakes={{
+    0: "That's where the corner of $\\lvert x \\rvert$ is. The $-2$ on the inside has moved it.",
+    1: "The 1 is on the outside, so that's how high the corner is.",
+    '-2': "The inside works backwards. Which $x$ makes $x - 2$ equal to 0?",
+  }}
 >
-Set the left slider to $n = 10{,}000$.
-
-**What value does $(1 + 1/n)^n$ show?** (To four decimals.)
+Where on $y = \lvert x - 2 \rvert + 1$ can you zoom in forever and never see a straight line?
 </StepCheck>
 
-<Step title="That number is e">
-The number the climb settles on is **$e$**:
+<Step title="A curve has slopes after all">
+In module 2, a straight line was the only shape with a slope. A curve is steep in one place and flat in another, so one number can't cover all of it.
 
-$$
-e = \lim_{n\to\infty} \left(1 + \frac{1}{n}\right)^n \approx 2.71828
-$$
+Up close, though, a smooth curve is as good as a straight line, and a straight line has a slope. So a curve does have a slope, one for each point. It's the slope of the line you see when you zoom in there.
 
-It is irrational, like $\pi$, and it is not chosen by committee. It is *forced*: it is wherever that limit happens to land. So far, though, it just looks like a curiosity. Why would anyone build a transformer's softmax out of this particular number?
+That's what the squares in the lens are for. See how many the line goes up, and divide by how many it goes across. That gives you the slope by eye, and in module 5 you'll find out how to get it exactly.
 
-The answer is in the right panel.
-</Step>
-
-<Step title="The base whose slope is 1">
-The right panel draws $y = b^x$ and lets you drag the base $b$. Every one of these curves passes through $(0, 1)$, because $b^0 = 1$ for any base. What differs is how *steeply* each one leaves that point.
-
-<EEmerges client:visible />
-
-The widget draws the tangent line at $x = 0$, the straight line the curve is travelling along as it crosses the $y$-axis, and reports its slope. Drag $b$ and watch the slope readout:
-
-- Small base, say $b = 2$: the curve leaves $(0,1)$ at a gentle slope, less than 1.
-- Large base, say $b = 4$: it leaves steeply, slope more than 1.
-
-Somewhere between them is exactly one base where the curve crosses with slope **exactly 1**. The readout locks green right there. And the base where that happens is $e$.
+You'll need it for the next question. Go back to the lens and pick $\sin x$. Put the point at 0 and zoom in 100 times.
 </Step>
 
 <StepCheck
-  id="the-number-that-makes-calculus-clean#e-slope-at-zero"
-  title="The slope at zero"
-  prompt="slope = "
+  id="the-number-that-makes-calculus-clean#slope-of-sin-x-at-0"
+  title="Read off a slope"
+  prompt="slope ="
   answer={1}
-  tolerance={0.01}
-  hint="e is defined as the base whose curve y = e^x crosses x = 0 with slope exactly 1. That is the whole point of e."
+  hint="Very close to 0, $\sin x$ looks like a straight line. How far up does it go for every 1 across?"
+  why="Up close it runs along the line $y = x$, which goes up 1 for every 1 across."
+  mistakes={{
+    0: "That's how *high* the curve is at 0. The slope is how fast it climbs there.",
+    5: "If you counted 5 squares up, you went 5 across as well. The slope is one divided by the other.",
+  }}
 >
-Drag $b$ to $e$ in the right panel. The tangent to $y = e^x$ at $x = 0$ locks onto a clean value.
-
-**What is the slope of $y = e^x$ at $x = 0$?**
+What is the slope of $\sin x$ at $x = 0$?
 </StepCheck>
 
-<Step title="Why that makes calculus clean">
-Two definitions, $e$ as the limit of $(1+1/n)^n$ and $e$ as the slope-1 base, point at the same number. That is not a coincidence; it is two windows onto one object.
+<Step title="The base with slope 1">
+Now try it on exponentials. Every curve $b^x$ goes through $(0, 1)$, because $b^0$ is 1 for any base. They don't all cross that point at the same slope, though. The orange line is what you'd see if you zoomed in on it.
 
-And the slope-1 property is the whole reason $e$ matters. Because $e^x$ leaves every point travelling at a slope equal to its own height, $e^x$ turns out to be the one function that is **its own rate of change**. The next module proves that. For now, hold onto the headline: $e$ is not "about 2.7." It is the base that makes the calculus clean, and you have now seen, with your own hands, the property that earns it that title.
+<EEmerges client:visible show="slope" />
+
+Base 2 is a bit too flat, with a slope of 0.693. Base 3 is a bit too steep, with 1.099. The base in between that gets exactly 1 is called $e$, and it's about 2.71828. Like $\pi$, it has decimals that never end and never repeat.
 </Step>
 
-<Step title="The natural log, briefly">
-If $e^x$ is a function, it has an inverse: the function that undoes it. That inverse is the **natural logarithm**, $\ln x = \log_e x$.
-
-It is defined only for $x > 0$, because $e^x$ is always positive, so positive numbers are the only things $\ln$ can be handed back. It obeys every log law from m2, now with base $e$:
+<Step title="The same number, by multiplying">
+You can work $e$ out with nothing but multiplying. A slope of 1 means that a small step $h$ to the right of 0 takes you up by about $h$. The curve was 1 high, so $e^h$ is about $1 + h$. Make the step $\frac{1}{n}$ wide, then raise both sides to the power $n$:
 
 $$
-\ln(xy) = \ln x + \ln y, \qquad \ln(x^p) = p\,\ln x
-$$
-$$
-\ln 1 = 0, \qquad \ln e = 1, \qquad \ln(e^x) = x
+\begin{aligned}
+e^{1/n} &\approx 1 + \frac{1}{n} \\[4pt]
+e &\approx \left(1 + \frac{1}{n}\right)^n
+\end{aligned}
 $$
 
-That last one is just "the inverse undoes the function." Whatever power you raised $e$ to, $\ln$ reads it straight back off.
+The bigger $n$ is, the smaller the step, and the better this gets.
+
+<EEmerges client:visible show="limit" />
+
+So $e$ is a limit:
+
+$$
+e = \lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^n
+$$
+</Step>
+
+<StepChoice
+  id="the-number-that-makes-calculus-clean#why-not-one"
+  title="Why isn't it 1?"
+  single
+  hint="Do it by hand for $n = 1$ and $n = 2$. Two things change when $n$ goes up. What are they?"
+  why="As $n$ grows, $\frac{1}{n}$ gets smaller, and you multiply more times. The first pulls the answer down and the second pushes it up. Neither of them wins, and it settles in between."
+>
+$1 + \frac{1}{n}$ closes in on 1, and 1 to any power is 1. So why doesn't $\left(1 + \frac{1}{n}\right)^n$ close in on 1?
+
+<Choice why="At $n = 1$ it's 2, and from there it only ever goes up.">It does, once $n$ is big enough.</Choice>
+<Choice why="That's true, but it isn't the reason. $\left(1 + \frac{1}{n}\right)^2$ never gets there either, and that one does close in on 1.">$1 + \frac{1}{n}$ never quite gets to 1.</Choice>
+<Choice correct>The bit you add shrinks, but it gets multiplied in more and more times.</Choice>
+</StepChoice>
+
+<Step title="As steep as it is tall">
+So far you know the slope of $e^x$ at one point. It's 1 at $x = 0$. Now go to some other point, say 2, and take a small step $h$ from there:
+
+$$
+e^{2 + h} = e^2 \times e^h
+$$
+
+This is the trick from the end of lesson 1. Around 2, the curve is a copy of the piece around 0, stretched to $e^2$ times the height. A stretch like that makes every rise $e^2$ times as big and leaves the runs alone, so it multiplies the slope by $e^2$ too. The slope was 1. Now it's $e^2$.
+
+And $e^2$ is how high the curve is at 2. You could have picked any other point, and the same thing would have happened. Wherever you are on $e^x$, **the slope is the same number as the height**.
+
+Do this with $2^x$ and you get 0.693 times the height, because 0.693 is the slope it starts with at 0. Every exponential climbs in proportion to how tall it already is. $e$ is the base where you can leave out the extra number, and that's why nearly everybody uses it.
 </Step>
 
 <StepCheck
-  id="the-number-that-makes-calculus-clean#ln-of-one"
-  title="Log of one"
-  prompt="ln(1) = "
-  answer={0}
-  tolerance={0.01}
-  hint="ln asks: what power of e gives this number? e⁰ = 1, so ln(1) = 0."
+  id="the-number-that-makes-calculus-clean#slope-of-e-to-the-x-where-it-is-7-high"
+  title="Seven high"
+  prompt="slope ="
+  answer={7}
+  hint="You don't need to know which $x$ this is. What do you know about every point on this curve?"
+  why="On $e^x$ the slope is the height, at every point."
+  mistakes={{
+    1: "That's the slope at 0, where the curve is 1 high. Here it's 7 high.",
+    1.946: "That's $\\ln 7$, so you've found which $x$ it is. The question is how steep the curve is there.",
+  }}
 >
-$\ln x$ asks: to what power must you raise $e$ to get $x$?
-
-**What is $\ln(1)$?**
+At one point, the curve $y = e^x$ is 7 high. What is its slope there?
 </StepCheck>
+
+<StepCheck
+  id="the-number-that-makes-calculus-clean#slope-of-2-to-the-x-at-3"
+  title="Now with base 2"
+  prompt="slope ="
+  answer={5.54}
+  tolerance={0.02}
+  hint="How high is $2^x$ at 3? That's how much the piece around 0 has been stretched."
+  why="$2^3$ is 8, so the curve there is 8 times as steep as it is at 0, and $8 \times 0.693$ is about 5.54."
+  mistakes={{
+    8: "That's how high it is. On $e^x$ that would be the slope as well, but this curve started out with a slope of 0.693.",
+    2.079: "That's $3 \\times 0.693$. Each step to the right *doubles* the slope, and there are three of them.",
+    3.693: "That adds the slope at 0. A stretch multiplies it.",
+  }}
+>
+At 0, the slope of $2^x$ is about 0.693. What is its slope at 3?
+</StepCheck>
+
+<Step title="Where the 0.693 comes from">
+You met $\ln$ in module 2. It's the log with base $e$, so $\ln x$ asks which power of $e$ gives you $x$.
+
+Take 2. It's some power of $e$, and that power is called $\ln 2$. It's about 0.693. Put it in for the 2 and you get
+
+$$
+2^x \approx \left(e^{0.693}\right)^x = e^{0.693x}
+$$
+
+That's $e^x$ with a number on the inside, so $2^x$ is $e^x$ after a stretch across. It's in the same family. The stretch leaves every rise as it was and makes every run $\frac{1}{0.693}$ times as long. So the slope of 1 at 0 turns into 0.693.
+
+You could have started with any base. At 0, the slope of $b^x$ is $\ln b$.
+</Step>
 
 <StepCheck
   id="the-number-that-makes-calculus-clean#ln-of-e-cubed"
-  title="Log of a power"
-  prompt="ln(e³) = "
+  title="Undo an exponential"
+  prompt="$\ln(e^3) =$"
   answer={3}
-  tolerance={0.01}
-  hint="ln undoes e^x. ln(e³) asks what power of e gives e³. The answer is right there: 3."
+  hint="Say it as a question. Which power of $e$ gives you $e^3$?"
+  why="$\ln$ asks for the power, and the power is 3. $\ln$ and $e^x$ undo each other."
+  mistakes={{
+    20.09: "That's $e^3$. $\\ln$ asks which power you used to get it.",
+    1: "That's $\\ln e$. Here $e$ has been multiplied by itself.",
+  }}
 >
-$\ln$ is the inverse of $e^x$, so $\ln(e^x) = x$.
-
-**What is $\ln(e^3)$?**
+What is $\ln(e^3)$?
 </StepCheck>
-
-<Step title="The one picture under all of calculus">
-Now the idea this whole module has been building toward.
-
-Take any smooth curve. Pick a point on it. Zoom in. Then zoom in again. Then again.
-
-<ZoomToStraight client:visible />
-
-Drag the point onto $y = x^2$, then zoom: 10 times, 100 times, 1000 times. Watch what happens. The parabola, unmistakably curved at full view, flattens. By 1000x magnification it is indistinguishable from a straight line.
-
-This is **local linearity**. Up close, a smooth curve looks like a straight line. Every smooth function, everywhere, is secretly linear if you look closely enough. The curve has not changed; your window has, and at small enough scale curvature simply cannot be seen.
-
-(One caution the widget handles for you: it zooms both axes by the same factor. Stretch one axis more than the other and *any* curve flattens trivially. The flattening here is real.)
-</Step>
-
-<Step title="The line has a name, almost">
-That straight line the curve becomes has a slope. At a different point on the curve it would be a different line with a different slope.
-
-This module stops one step short on purpose. You have built the picture: zoom into a smooth curve and it becomes a line. The **next module** does the one remaining thing, it measures that line's slope and gives it a name: the **derivative**. Every parabola, every exponential, every sine has a derivative, and it is nothing more exotic than the slope of the line you just watched appear.
-</Step>
 
 <StepCheck
-  id="the-number-that-makes-calculus-clean#slope-x-squared-at-neg-one"
-  title="Zoom in somewhere else"
-  prompt="slope = "
-  answer={-2}
-  tolerance={0.05}
-  hint="Drag the point to x = −1 on y = x². At x = 1 the line had slope +2; at x = −1 the parabola tilts the other way, and by symmetry the line's slope is −2."
+  id="the-number-that-makes-calculus-clean#base-with-slope-2"
+  title="A steeper start"
+  prompt="$b \approx$"
+  answer={7.389}
+  tolerance={0.02}
+  hint="The slope at 0 is $\ln b$. What does $b$ have to be for that to come to 2?"
+  why="If $\ln b$ is 2, then $b$ is $e^2$, and $2.718 \times 2.718$ is about 7.39."
+  mistakes={{
+    5.437: "That's $2e$. Its log is only about 1.69, because doubling a number adds 0.693 to its log.",
+    4: "That's $2^2$. The base of $\\ln$ is $e$, so the power is on $e$.",
+    0.693: "That's $\\ln 2$, the slope when $b$ is 2. You want the base that has 2 for its slope.",
+  }}
 >
-Drag the point to $x = -1$ on $y = x^2$ and zoom in. The curve becomes a line again, but a differently tilted one.
-
-**What slope does that line have?** (At $x = 1$ it was $+2$; use the parabola's symmetry.)
+Which base $b$ gives a curve $b^x$ with a slope of 2 at $x = 0$?
 </StepCheck>
-
-<Step title="Where this shows up: the whole arc">
-You now hold both ends of a transformer's loss machinery. **Softmax**, the layer that turns raw scores into probabilities, is $e^x$ in a costume. **Cross-entropy**, the loss that scores the prediction, is $\ln$ in a costume. The two functions this lesson made you fluent in are the first and last things a transformer touches when it grades itself.
-
-And the picture you just made, zoom into a smooth curve until it looks straight, is the entire engine of how the network learns. The next module turns that line into the derivative. The module after that runs the derivative backward through every layer, and that backward pass is training. You have built the intuition; calculus is next.
-</Step>

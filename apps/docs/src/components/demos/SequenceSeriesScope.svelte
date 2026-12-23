@@ -1,436 +1,191 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Line, Point, Text, MovablePoint } from 'svelte-mafs';
+  /**
+   * What it means to add up a list that never ends.
+   *   halves  1 + 1/2 + 1/4 + ... as pieces of a rectangle with an area of 2
+   *   ratio   1 + r + r² + ... for any r: each step is a term, each dot is the total so far
+   */
+  import { Coordinates, Line, Mafs, Point, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
 
-  type SeqType = 'arithmetic' | 'geometric';
+  const { mode = 'ratio' }: { mode?: 'halves' | 'ratio' } = $props();
 
-  const N = 14;
-  const A1 = 1;
+  // --- halves
+  const MOST = 12;
+  let count = $state(2);
 
-  // --- state ---
-  let seqType = $state<SeqType>('geometric');
-
-  // parameter handle x-position on the little number-line strip.
-  // for arithmetic this is d (range -2..2); for geometric this is r (range -1.5..1.5).
-  let dParam = $state(0.6);
-  let rParam = $state(0.6);
-  // y of the handle is locked to 0; bind targets that we keep at 0.
-  let dY = $state(0);
-  let rY = $state(0);
-
-  const D_MIN = -2;
-  const D_MAX = 2;
-  const R_MIN = -1.5;
-  const R_MAX = 1.5;
-
-  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-  // constrain handles to their horizontal strip (y = 0, x clamped to range)
-  function constrainD([x]: [number, number]): [number, number] {
-    return [clamp(x, D_MIN, D_MAX), 0];
+  interface Piece {
+    corners: Vec2[];
+    middle: Vec2;
+    /** The shorter side, to tell whether a label fits. */
+    room: number;
   }
-  function constrainR([x]: [number, number]): [number, number] {
-    return [clamp(x, R_MIN, R_MAX), 0];
-  }
-
-  const d = $derived(clamp(dParam, D_MIN, D_MAX));
-  const r = $derived(clamp(rParam, R_MIN, R_MAX));
-
-  // --- the sequences ---
-  const terms = $derived.by<number[]>(() => {
-    const out: number[] = [];
-    for (let n = 1; n <= N; n++) {
-      if (seqType === 'arithmetic') {
-        out.push(A1 + (n - 1) * d);
-      } else {
-        out.push(A1 * Math.pow(r, n - 1));
-      }
+  /** Each piece takes half of what the ones before it left over. */
+  const PIECES: Piece[] = [];
+  {
+    let [x, y, wide, tall] = [0, 0, 2, 1];
+    for (let i = 0; i < MOST; i++) {
+      const across = wide >= tall;
+      const [w, h] = across ? [wide / 2, tall] : [wide, tall / 2];
+      PIECES.push({ corners: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], middle: [x + w / 2, y + h / 2], room: Math.min(w, h) });
+      if (across) [x, wide] = [x + w, wide - w];
+      else [y, tall] = [y + h, tall - h];
     }
+  }
+  const sizeOf = (i: number) => (i === 0 ? '1' : `\\tfrac{1}{${2 ** i}}`);
+  const halves = $derived.by(() => {
+    const all = Array.from({ length: count }, (_, i) => sizeOf(i));
+    return count > 5 ? [...all.slice(0, 4), '\\cdots', all[count - 1]] : all;
+  });
+  /** What is still empty is always as big as the last piece. */
+  const empty = $derived(2 ** (1 - count));
+
+  // --- ratio
+  const TERMS = 20;
+  let r = $state(0.5);
+  const totals = $derived.by(() => {
+    const out: number[] = [];
+    let total = 0;
+    for (let n = 0; n < TERMS; n++) out.push((total += r ** n));
     return out;
   });
+  const settles = $derived(Math.abs(r) < 1);
+  const limit = $derived(1 / (1 - r));
+  /** Up a step or down one at each term, then across to the next. */
+  const steps = $derived(totals.map((total, i) => ({ n: i + 1, from: totals[i - 1] ?? 0, to: total })));
 
-  const partials = $derived.by<number[]>(() => {
-    const out: number[] = [];
-    let run = 0;
-    for (const t of terms) {
-      run += t;
-      out.push(run);
-    }
-    return out;
+  /** Leaves room on the left for the numbers of the y axis, on a phone too. */
+  const across: Vec2 = [-3, TERMS + 0.8];
+  const percent = (n: number) => (100 * (n - across[0])) / (across[1] - across[0]);
+  const heights = $derived.by((): Vec2 => {
+    const lowest = Math.min(0, ...totals);
+    const highest = Math.max(1, ...totals, settles ? limit : 0);
+    const margin = 0.12 * (highest - lowest);
+    return [lowest - margin, highest + margin];
   });
 
-  // geometric infinite-sum limit (only meaningful for |r| < 1)
-  const converges = $derived(seqType === 'geometric' && Math.abs(r) < 1);
-  const limit = $derived(converges ? A1 / (1 - r) : NaN);
-
-  // --- y view ranges, auto-scaled with headroom ---
-  function rangeFor(values: number[]): [number, number] {
-    let lo = 0;
-    let hi = 0;
-    for (const v of values) {
-      if (Number.isFinite(v)) {
-        lo = Math.min(lo, v);
-        hi = Math.max(hi, v);
-      }
-    }
-    // hard cap so a blow-up does not flatten the plot to nothing
-    lo = Math.max(lo, -40);
-    hi = Math.min(hi, 40);
-    const span = Math.max(hi - lo, 2);
-    const pad = span * 0.18;
-    return [lo - pad, hi + pad];
-  }
-
-  const termsY = $derived.by<[number, number]>(() => {
-    const base = rangeFor(terms);
-    // keep the limit line in view too when relevant
-    if (converges && Number.isFinite(limit)) {
-      return rangeFor([...terms, limit]);
-    }
-    return base;
-  });
-
-  const partialsY = $derived.by<[number, number]>(() => {
-    if (converges && Number.isFinite(limit)) {
-      return rangeFor([...partials, limit]);
-    }
-    return rangeFor(partials);
-  });
-
-  // clamp a stem value into a visible range so points never escape the viewBox
-  function clampVal(v: number, range: [number, number]): number {
-    return clamp(v, range[0], range[1]);
-  }
-
-  // --- readout text ---
-  const fmt = (n: number) => (Number.isFinite(n) ? n.toFixed(2) : '-');
-
-  const formula = $derived(
-    seqType === 'arithmetic'
-      ? `a_n = a_1 + (n-1)d = 1 + (n-1)(${d.toFixed(2)})`
-      : `a_n = a_1 \\cdot r^{n-1} = 1 \\cdot (${r.toFixed(2)})^{n-1}`,
-  );
-
-  const sumFormula = $derived(
-    seqType === 'arithmetic'
-      ? `S_n = \\frac{n}{2}\\,(2a_1 + (n-1)d)`
-      : converges
-        ? `S_\\infty = \\frac{a_1}{1-r}`
-        : `S_n = a_1\\,\\frac{1-r^{n}}{1-r}`,
-  );
-
-  // verdict line about the partial sums
+  const show = (n: number, digits = 3) => String(Number(n.toFixed(digits))).replace('-', '−');
   const verdict = $derived.by(() => {
-    if (seqType === 'arithmetic') {
-      if (d === 0) return { kind: 'diverge', text: 'partial sums grow without bound (S_n = n)' };
-      return { kind: 'diverge', text: 'arithmetic partial sums always diverge' };
-    }
-    if (Math.abs(r) < 1) {
-      return {
-        kind: 'converge',
-        text: `converges to a/(1-r) = ${fmt(limit)}`,
-      };
-    }
-    if (r === 1) return { kind: 'diverge', text: 'r = 1: terms stay at 1, sum diverges' };
-    if (r === -1) return { kind: 'diverge', text: 'r = -1: sum oscillates, never settles' };
-    if (r > 1) return { kind: 'diverge', text: 'diverges: terms blow up' };
-    return { kind: 'diverge', text: 'diverges: terms swing wider and wider' };
+    if (settles) return `The totals settle on ${Math.abs(limit - Number(limit.toFixed(3))) < 1e-9 ? '' : 'about '}${show(limit)}.`;
+    if (r === 1) return 'The totals go up by 1 every time, past any number you pick.';
+    if (r > 1) return 'The totals grow faster and faster, past any number you pick.';
+    if (r === -1) return 'The totals flip between 1 and 0 forever.';
+    return 'The totals swing back and forth, wider every time.';
   });
-
-  // last partial sum, for the readout
-  const lastSum = $derived(partials[partials.length - 1] ?? 0);
 </script>
 
-<div class="widget">
-  <div class="controls">
-    <div class="seg" role="group" aria-label="sequence type">
-      <button
-        type="button"
-        class="toggle"
-        class:on={seqType === 'arithmetic'}
-        aria-pressed={seqType === 'arithmetic'}
-        onclick={() => (seqType = 'arithmetic')}
-      >
-        arithmetic
-      </button>
-      <button
-        type="button"
-        class="toggle"
-        class:on={seqType === 'geometric'}
-        aria-pressed={seqType === 'geometric'}
-        onclick={() => (seqType = 'geometric')}
-      >
-        geometric
-      </button>
-    </div>
-    <span class="param-tag">
-      a_1 = 1 ·
-      {#if seqType === 'arithmetic'}
-        d = {d.toFixed(2)}
-      {:else}
-        r = {r.toFixed(2)}
-      {/if}
-    </span>
-  </div>
-
-  <!-- parameter number-line strip -->
-  <div class="stage strip">
-    {#if seqType === 'arithmetic'}
-      <Mafs width={560} height={96} viewBox={{ x: [D_MIN - 0.3, D_MAX + 0.3], y: [-0.6, 0.6] }}>
-        <Coordinates.Cartesian grid={false} yAxis={false} />
-        <Text x={0} y={0.42} latex="\text{drag } d" size={12} color="var(--site-fg-muted)" />
-        <MovablePoint
-          bind:x={dParam}
-          bind:y={dY}
-          constrain={constrainD}
-          color="var(--ink-coral)"
-          radius={0.08}
-        />
+{#if mode === 'halves'}
+  <div class="widget">
+    <p class="try">Keep adding pieces, each half as big as the last. Does the rectangle ever fill up?</p>
+    <div class="stage">
+      <Mafs width={600} height={312} viewBox={{ x: [-0.04, 2.04], y: [-0.04, 1.04] }} label="A rectangle with an area of 2, filled piece by piece">
+        <Polygon points={[[0, 0], [2, 0], [2, 1], [0, 1]]} color="var(--site-fg-muted)" weight={2} />
+        {#each PIECES.slice(0, count) as { corners, middle, room }, i (i)}
+          <Polygon
+            points={corners}
+            color="var(--demo-stage)"
+            weight={1.5}
+            fillColor={i === count - 1 ? 'var(--ink-orange-text)' : 'var(--ink-sea-text)'}
+            fillOpacity={1}
+          />
+          {#if room >= 0.24}<Text x={middle[0]} y={middle[1]} latex={sizeOf(i)} size={room > 0.4 ? 26 : 18} color="var(--on-ink)" />{/if}
+        {/each}
       </Mafs>
-    {:else}
-      <Mafs width={560} height={96} viewBox={{ x: [R_MIN - 0.3, R_MAX + 0.3], y: [-0.6, 0.6] }}>
-        <Coordinates.Cartesian grid={false} yAxis={false} />
-        <!-- the |r| = 1 thresholds: crossing these is the key moment -->
-        <Line.Segment point1={[-1, -0.3]} point2={[-1, 0.3]} color="var(--ink-red)" weight={2} opacity={0.7} />
-        <Line.Segment point1={[1, -0.3]} point2={[1, 0.3]} color="var(--ink-red)" weight={2} opacity={0.7} />
-        <Text x={-1} y={0.44} latex="|r| = 1" size={11} color="var(--ink-red)" />
-        <Text x={1} y={0.44} latex="|r| = 1" size={11} color="var(--ink-red)" />
-        <MovablePoint
-          bind:x={rParam}
-          bind:y={rY}
-          constrain={constrainR}
-          color="var(--ink-coral)"
-          radius={0.08}
-        />
+    </div>
+    <label>
+      <span>{count} piece{count === 1 ? '' : 's'}</span>
+      <input type="range" min="1" max={MOST} step="1" bind:value={count} aria-label="Number of pieces" />
+    </label>
+    <p class="sum"><Tex math={halves.join(' + ')} /></p>
+    <dl aria-live="polite">
+      <div><dt>filled so far</dt><dd>{show(2 - empty, 5)}</dd></div>
+      <div><dt>still empty</dt><dd class="gap">{show(empty, 5)}</dd></div>
+    </dl>
+  </div>
+{:else}
+  <div class="widget">
+    <p class="try">Change <Tex math="r" />. Which values make the totals settle down, and where do they settle for 0.5, 0.8 and 0.9?</p>
+    <label>
+      <span><Tex math={`r = ${r}`} /></span>
+      <input type="range" min="-1.2" max="1.2" step="0.1" bind:value={() => r, (next) => (r = Math.round(next * 10) / 10)} aria-label="Ratio r" />
+    </label>
+    <ul>
+      <li><i class="riser"></i>one term</li>
+      <li><i class="dot"></i>the total so far</li>
+      <li class={{ gone: !settles }}><i class="line"></i>where they settle</li>
+    </ul>
+    <div class="stage chart">
+      <Mafs width={700} height={330} viewBox={{ x: across, y: heights }} preserveAspectRatio={false} label="The running total after each term">
+        <Coordinates.Cartesian xAxis={false} yAxis={false} />
+        {#if settles}
+          <Line.Segment point1={[0, limit]} point2={[TERMS + 0.8, limit]} color="var(--ink-teal)" weight={2.5} svg={{ 'stroke-dasharray': '7 5' }} />
+        {/if}
+        {#each steps as { n, from, to } (n)}
+          <Line.Segment point1={[n - 1, from]} point2={[n, from]} color="var(--site-fg-muted)" weight={1} />
+          <Line.Segment point1={[n, from]} point2={[n, to]} color="var(--ink-sea)" weight={4} />
+        {/each}
+        <Line.Segment point1={[across[0], 0]} point2={[across[1], 0]} color="var(--mafs-fg)" weight={1} />
+        <Coordinates.Cartesian grid={false} xAxis={false} />
+        {#each steps as { n, to } (n)}
+          <Point x={n} y={to} color="var(--ink-red)" />
+        {/each}
       </Mafs>
-    {/if}
-  </div>
-
-  <!-- TOP: sequence terms a_n -->
-  <div class="plot-label"><span class="dot sea"></span>terms a_n</div>
-  <div class="stage">
-    <Mafs width={560} height={210} viewBox={{ x: [0, N + 1], y: termsY }}>
-      <Coordinates.Cartesian />
-      {#each terms as value, i}
-        {@const n = i + 1}
-        {@const v = clampVal(value, termsY)}
-        <Line.Segment point1={[n, 0]} point2={[n, v]} color="var(--ink-sea)" weight={2} />
-        <Point x={n} y={v} color="var(--ink-sea)" />
-      {/each}
-    </Mafs>
-  </div>
-
-  <!-- BOTTOM: partial sums S_n -->
-  <div class="plot-label"><span class="dot red"></span>partial sums S_n</div>
-  <div class="stage">
-    <Mafs width={560} height={210} viewBox={{ x: [0, N + 1], y: partialsY }}>
-      <Coordinates.Cartesian />
-      {#if converges && Number.isFinite(limit)}
-        <!-- infinite-sum limit line -->
-        <Line.Segment
-          point1={[0, limit]}
-          point2={[N + 1, limit]}
-          color="var(--ink-teal)"
-          weight={2}
-          svg={{ 'stroke-dasharray': '6 5' }}
-        />
-        <Text
-          x={N - 2.4}
-          y={limit}
-          latex={`\\frac{a_1}{1-r}=${fmt(limit)}`}
-          size={12}
-          color="var(--ink-teal)"
-        />
-      {/if}
-      {#each partials as value, i}
-        {@const n = i + 1}
-        {@const v = clampVal(value, partialsY)}
-        <Line.Segment point1={[n, 0]} point2={[n, v]} color="var(--ink-red)" weight={2} />
-        <Point x={n} y={v} color="var(--ink-red)" />
-      {/each}
-    </Mafs>
-  </div>
-
-  <div class="readout" aria-live="polite">
-    <div class="line">
-      <span class="key">term rule</span>
-      <span class="val mono-sub">{formula}</span>
     </div>
-    <div class="line">
-      <span class="key">sum rule</span>
-      <span class="val mono-sub">{sumFormula}</span>
+    <!-- Under the chart, where no step can cross them. -->
+    <div class="ticks" aria-hidden="true">
+      {#each [5, 10, 15, 20] as n (n)}<span style:left="{percent(n)}%">{n}</span>{/each}
+      <p>number of terms</p>
     </div>
-    <div class="line">
-      <span class="key">S_{N}</span>
-      <span class="val">{fmt(lastSum)}</span>
-    </div>
-    <div class="line" class:verified={verdict.kind === 'converge'} class:warn={verdict.kind === 'diverge'}>
-      <span class="key">verdict</span>
-      <span class="val">{verdict.text}</span>
-    </div>
-    <p class="hint">drag the coral handle across the number line</p>
+    <p class="verdict" role="status">{verdict}</p>
   </div>
-</div>
+{/if}
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
-  .seg {
-    display: inline-flex;
-    gap: 0.3rem;
-  }
-
-  .toggle {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg);
-    background: var(--demo-stage);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 999px;
-    padding: 0.4rem 0.85rem;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .toggle.on,
-  .toggle[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--ink-sun) 22%, transparent);
-    border-color: var(--ink-sun);
-  }
-
-  .param-tag {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: var(--site-fg-muted);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.5;
     font-variant-numeric: tabular-nums;
   }
-
-  .plot-label {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    margin-bottom: -0.25rem;
-  }
-
-  .dot {
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 999px;
-    display: inline-block;
-  }
-  .dot.sea {
-    background: var(--ink-sea);
-  }
-  .dot.red {
-    background: var(--ink-red);
-  }
+  p { margin: 0; }
+  .try, .verdict { font-weight: 600; }
 
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    touch-action: none;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
     user-select: none;
     -webkit-user-select: none;
   }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .stage.strip {
-    margin-bottom: 0.1rem;
-  }
+  label { display: flex; align-items: center; gap: 1rem; }
+  label span { min-width: 5rem; }
+  input { flex: 1; }
 
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
+  .sum { font-size: 1.15rem; }
+  dl { display: flex; flex-wrap: wrap; gap: 0.5rem 2.5rem; margin: 0; }
+  dt { font-size: 0.9375rem; color: var(--site-fg-muted); }
+  dd { margin: 0; min-width: 7rem; font-size: 1.5rem; font-weight: 700; line-height: 1.25; color: var(--ink-sea-text); }
+  .gap { color: var(--site-fg); }
 
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
-    padding-top: 0.35rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-  }
+  ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  i { flex: none; }
+  .gone { visibility: hidden; }
+  .riser { width: 4px; height: 1.1rem; background: var(--ink-sea); }
+  .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--ink-red); }
+  .line { width: 1.5rem; border-top: 3px dashed var(--ink-teal); }
+  .ticks { position: relative; margin-top: -0.6rem; padding-top: 1.35rem; font-size: 0.875rem; color: var(--site-fg-muted); text-align: center; }
+  .ticks span { position: absolute; top: 0; transform: translateX(-50%); }
 
-  .line {
-    display: flex;
-    gap: 0.6rem;
-    align-items: baseline;
-  }
-
-  .key {
-    flex: 0 0 5.5rem;
-    color: var(--site-fg-muted);
-  }
-
-  .val {
-    flex: 1;
-  }
-
-  .mono-sub {
-    font-size: 0.78rem;
-  }
-
-  .line.verified .val {
-    color: var(--cta-hover);
-    font-weight: 600;
-  }
-
-  .line.warn .val {
-    color: var(--ink-red);
-    font-weight: 600;
-  }
-
-  .hint {
-    margin: 0.1rem 0 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .readout {
-      font-size: 0.74rem;
-    }
-
-    .toggle,
-    .param-tag {
-      font-size: 0.72rem;
-    }
-
-    .line {
-      flex-direction: column;
-      gap: 0.05rem;
-    }
-
-    .key {
-      flex: none;
-    }
+  /* The chart draws to whatever size it is given, so a phone gets a taller one. */
+  @media (max-width: 640px) {
+    .chart :global(svg) { height: 230px; }
+    .verdict { min-height: 3em; }
   }
 </style>

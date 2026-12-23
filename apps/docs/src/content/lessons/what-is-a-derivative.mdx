@@ -1,125 +1,194 @@
 ---
 title: What is a derivative?
 module: m5-calculus
-summary: A curve has a different slope at every point. Finding that slope means cheating with a secant, then taking the cheat to its limit.
-estimatedMinutes: 12
+summary: How steep is a curve at a single point? Measuring slope takes two points, so you borrow a second one and slide it home.
+estimatedMinutes: 17
 order: 1
 conceptsCovered:
   - slope-at-a-point
   - secant-line
   - limit-definition
-  - derivative-as-function
-  - power-rule-glimpsed
+  - slope-as-a-multiplier
+  - tangent-line
+transformer: "Nudge any one of the model's 206,016 parameters by a hair and the loss moves by a hair. The ratio of those two hairs is a derivative. Training finds all 206,016 of them, takes a small step downhill, and does it again, 2,000 times."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import SecantToTangent from '../../components/demos/SecantToTangent.svelte';
 import TangentDemo from '../../components/demos/TangentDemo.svelte';
 
-<Step title="Find the slope of this curve at the dot.">
+<Step title="Find the slope of this curve at P">
 No, really. Try.
 
-<SecantToTangent client:visible startH={1.4} hideReadouts />
+<SecantToTangent client:visible guess />
 
-You can't. Not with the rise-over-run trick you learned at twelve: that needs *two* points, and there's only one. The curve has a slope at the dot (your eye believes it; the dot is climbing) but the tool you have for measuring slope refuses to apply.
+You got a number, and your eye probably trusts it. Now prove it. In Module 2, slope was rise over run between *two* points, and here there's only one. Your eye can see that the curve is climbing at $P$, and the only tool you have for measuring a climb refuses to work.
 
-This is the whole problem. The rest of the lesson is one trick for getting around it. The trick starts with cheating.
+This whole lesson is one trick for getting around that. It starts with cheating.
 </Step>
 
-<Step title="Push h to zero. Watch what happens.">
-Same widget, slightly different. Now there are two points: $P$ on the curve, and a second point $Q$ a distance $h$ away. The line through them has a slope you *can* measure: rise over run, same as ever. Drag $h$ down.
+<Step title="Borrow a second point">
+Put a second point $Q$ on the curve. Now there's a line through both, and its slope is rise over run, same as ever. Drag $Q$ all the way down to $P$.
 
-<SecantToTangent client:visible enforceH={0} celebrateOnZero />
+<SecantToTangent client:visible celebrateOnZero />
 
-Slide $h$ all the way to $0$. The two points land on each other. The line collapses. The slope readout breaks.
+A line through two points of a curve is called a **secant**. The run, $h$, is how far $Q$ sits to the right of $P$, and it goes negative when $Q$ crosses over.
 
-That's the wall. We can't actually put both points on the same spot; that's $0 / 0$, which is undefined and a little rude. But notice what happens *just before* the wall: the slope readout settles on a number. It's heading somewhere specific.
+All was well until $Q$ landed. Then the rise was 0 and the run was 0, and the slope was $0/0$, which is undefined and a little rude.
+
+But look at what the slope was doing *just before* that. It was closing in on one number, and from the left it closes in on the same one. That's a limit, as in Module 4. It doesn't care what happens when you arrive, only where you were heading.
 
 We're going to live in that *just before*.
 </Step>
 
-<Step title="Name what you just did">
-That line you were dragging through two points on a curve: pick a fancy word for it. It's called a **secant line**. Its slope, for a function $f$ at a point $x$, looks like:
-
-$$
-\text{secant slope} \;=\; \frac{f(x + h) \;-\; f(x)}{h}.
-$$
-
-That's just rise over run. The rise is "how much $f$ changed" between $x$ and $x + h$. The run is $h$. Nothing new, only a name for the move you've been making with your finger.
-
-The trick is what we do with $h$ next.
-</Step>
-
 <StepCheck
   id="what-is-a-derivative#secant-to-tangent-x-squared-at-1"
-  title="Shrink the gap"
-  prompt="slope → "
+  title="Where was it heading?"
+  prompt="slope →"
   answer={2}
-  tolerance={0.2}
-  hint="Drag the h slider toward 0.01. Read the secant slope. Round to a whole number."
+  tolerance={0.04}
+  hint="Put $Q$ at $x = 1.1$ and find rise over run. Then put it at 0.9. The number you want is between those two."
+  why="With $Q$ 0.05 to the right of $P$ the slope is 2.05, and 0.05 to the left it is 1.95. Both sides close in on 2."
+  mistakes={{
+    3: "That's the slope with $Q$ far away, at $(2, 4)$. Bring it in close.",
+    0: "0 is the rise when $Q$ lands on $P$. The run is 0 there too, so there's no slope to read. Stop just short of $P$.",
+    1: "1 is how high $P$ is. The question is how steep the curve is there.",
+  }}
 >
-$P$ is at $(1, 1)$ on $y = x^2$. Drag $h$ down toward zero. The secant line gets shorter and shorter. Its slope settles.
+On the curve $y = x^2$, $P$ is the point $(1, 1)$. Another point $Q$ slides along the curve toward $P$.
 
-**What number does the slope settle on?**
+**What number does the slope of the line $PQ$ close in on?**
 </StepCheck>
 
-<Step title="That's the derivative.">
-You just found the slope of $y = x^2$ at the single point $x = 1$. It's $2$. You found it by *limiting*: watching where the secant slope was heading as $h$ shrank, without ever letting $h$ actually land on zero.
-
-The fancy name for "slope of a curve at one point" is the **derivative**. The trick you used is the *definition*:
+<Step title="Now prove it">
+A number read off a screen isn't a proof. So do what the widget does, with letters. $P$ is at $x = 1$ and $Q$ is at $x = 1 + h$, so their heights are $1$ and $(1 + h)^2$.
 
 $$
-f'(x) \;=\; \lim_{h \to 0} \; \frac{f(x + h) \;-\; f(x)}{h}.
+\begin{aligned}
+\frac{\text{rise}}{\text{run}} &= \frac{(1 + h)^2 - 1}{h} \\[6pt]
+&= \frac{2h + h^2}{h} = 2 + h
+\end{aligned}
 $$
 
-Read it left to right: the derivative of $f$ at $x$ is what the secant slope approaches as the second point slides into the first. We never actually divide by zero. We watch where things are *heading*. Limits are the polite name for that move.
+Check that against the widget. With $Q$ half a step away, $h$ is 0.5, the formula says 2.5, and so does the readout.
+
+Cancelling that $h$ is the entire trick, and it's legal because $h$ isn't 0 yet. All that's left to ask is where $2 + h$ goes as $h$ shrinks. It goes to 2.
+</Step>
+
+<Step title="That slope is the derivative">
+The slope of a curve at one point is called the **derivative** there. For a function $f$ it's written $f'$, said "f prime", and it is the limit you have already taken by hand:
+
+$$
+f'(x) \;=\; \lim_{h \to 0} \frac{f(x + h) - f(x)}{h}
+$$
+
+The top is the rise, the bottom is the run, and the limit slides $Q$ into $P$.
+
+Nothing in the algebra needed $P$ to be at 1. Put it at any $x$:
+
+$$
+\begin{aligned}
+\frac{(x + h)^2 - x^2}{h} &= \frac{2xh + h^2}{h} \\[6pt]
+&= 2x + h \;\longrightarrow\; 2x
+\end{aligned}
+$$
+
+So the slope of $x^2$ at $x$ is $2x$. That's every point on the curve, done in one go.
 </Step>
 
 <StepCheck
   id="what-is-a-derivative#x-squared-slope-at-3"
-  title="Without the slider this time."
-  prompt="f'(3) = "
+  title="Further up the same curve"
+  prompt="$f'(3) =$"
   answer={6}
-  tolerance={0.01}
-  hint="If you redid the slider trick at x=2 instead of x=1, you'd get 4. At x=3, you'd get 6. The pattern: f'(x) = 2x for f(x) = x²."
+  tolerance={0.05}
+  hint="You have a formula for the slope of $x^2$ at any $x$. Or skip the formula and take the secant from 3 to 3.01."
+  why="The slope of $x^2$ at $x$ is $2x$, and here $x$ is 3. The secant agrees. From 3 to 3.01 the curve climbs 0.0601, and $0.0601 / 0.01 = 6.01$."
+  mistakes={{
+    9: "That's $f(3)$, how high the curve is at 3. The question is how steep it is there.",
+    3: "That's $x$ itself. The slope of $x^2$ is twice that.",
+    2: "That's the slope at $x = 1$. The curve is a good deal steeper by the time it gets to 3.",
+  }}
 >
-You found $f'(1) = 2$ for $f(x) = x^2$ by sliding $h$ to zero.
-
-If you redid the trick at $x = 2$, you'd get $4$. At $x = 3$, you'd get $6$. There's a pattern, and you can probably already see it.
-
-**What is $f'(3)$ for $f(x) = x^2$?** No widget this time, just the pattern.
+For $f(x) = x^2$, **what is the slope at $x = 3$?**
 </StepCheck>
 
-<Step title="The derivative is a function.">
-This is the moment it stops being about *one slope at one point* and becomes the engine of calculus.
+<Step title="What a slope is good for">
+In Module 4 you zoomed in on a curve until it was as good as straight. That's what makes the derivative useful. For a small step $h$, the curve climbs by about the slope times $h$:
 
-The derivative isn't a number. It's a *function*, a new function $f'(x)$ that hands you back the slope at any $x$ you ask. For $f(x) = x^2$, the derivative function is $f'(x) = 2x$. For $f(x) = \sin(x)$, the derivative function is something you're about to discover.
+$$
+f(x + h) \;\approx\; f(x) + f'(x)\,h
+$$
 
-Drag the dot. The coral line is the tangent. The readout shows the slope wherever you are.
+Test it on $x^2$ at 3, where the slope is 6. A step of 0.01 should lift you by about $6 \times 0.01 = 0.06$. The true lift is $3.01^2 - 3^2 = 0.0601$. The estimate missed by one part in six hundred.
 
-<TangentDemo client:visible />
-
-What's the slope doing as you sweep across? Climbing where the sine is climbing, zero at the peaks and troughs, going negative on the way down. The curve the slope traces *is* $\cos(x)$. Sine and cosine hand off to each other through differentiation. This is the kind of identity that makes physicists cry tears of joy. Welcome to the club.
-</Step>
-
-<Step title="Try the same trick on a cubic">
-The limit trick does not care which curve you point it at.
-
-For $f(x) = x^3$, drag the secant near $x = 2$ and watch where the slope heads. You do not need the full power rule yet. You are pattern-hunting: $x^2$ turned into $2x$, so $x^3$ should turn into $3x^2$.
-
-<SecantToTangent client:visible fn="cubic" startP={2} />
+So read a derivative as a multiplier. It says how many times bigger the change in height is than the small step that caused it. Four lessons from now, the chain rule runs on nothing else.
 </Step>
 
 <StepCheck
-  id="what-is-a-derivative#x-cubed-slope-at-2"
-  title="One you haven't seen."
-  prompt="f'(2) = "
-  answer={12}
-  tolerance={0.5}
-  hint="Same trick. Imagine sliding h to zero on f(x) = x³ at x = 2. Or guess the pattern from f'(x) = 2x for x²: maybe f'(x) for x³ is 3x²?"
+  id="what-is-a-derivative#linear-estimate-at-1-1"
+  title="Predict without the formula"
+  prompt="$f(1.1) \approx$"
+  answer={2.05}
+  tolerance={0.004}
+  hint="The step is 0.1 wide. How much does a curve with slope 0.5 climb over a step that wide?"
+  why="A step of 0.1 at slope 0.5 climbs $0.5 \times 0.1 = 0.05$, and you started at 2. It's an estimate, because the curve may bend a little on the way."
+  mistakes={{
+    2.5: "That adds the whole slope, as if you had stepped a full 1 to the right. You stepped 0.1.",
+    2.1: "That adds the whole step. With slope 0.5 the curve climbs half as far as you step.",
+    0.05: "That's how much it climbs. It was already at 2.",
+  }}
 >
-You found $f'(x) = 2x$ for $x^2$ by limit-shrinking. For $x^3$, the same pattern-hunting move gives $f'(x) = 3x^2$.
+You know two things about some curve and nothing else. At $x = 1$ its height is $f(1) = 2$, and its slope there is $f'(1) = 0.5$.
 
-For $f(x) = x^3$, **what's the slope at $x = 2$?**
+**About how high is it at $x = 1.1$?**
+</StepCheck>
+
+<Step title="The line the secants were heading for">
+The line through a point with the curve's own slope is called the **tangent**. Drag the dot and the tangent comes along.
+
+<TangentDemo client:visible />
+
+At the top of the hump and the bottom of the dip, the tangent lies flat and the slope is 0. The steepest climb is at $x = 0$, where the slope is 1. On the way down it's negative.
+
+You may have learned that a tangent touches a curve once and stays on one side of it. That's true for circles. Put the dot at $x = 0$ and the tangent goes straight through the wave. Put it nearly anywhere else and the tangent runs into the wave again further along. None of that counts against it.
+</Step>
+
+<StepChoice
+  id="what-is-a-derivative#what-makes-a-tangent"
+  title="Which line is the tangent?"
+  single
+  hint="Picture a wave, with the point at a few different spots along it. Which of these is true every time?"
+  why="The point and the slope pin the line down. What the line does further along makes no difference."
+>
+**What makes a line the tangent to a curve at $P$?**
+
+<Choice why="The tangent to a wave usually meets the wave again somewhere else. Only what happens at $P$ matters.">It meets the curve at $P$ and nowhere else.</Choice>
+<Choice why="Where a wave climbs fastest, its tangent passes straight through it from one side to the other.">It stays on one side of the curve.</Choice>
+<Choice correct>It goes through $P$, and its slope is the derivative there.</Choice>
+<Choice why="That's a secant. The tangent is the line the secants close in on as the second point arrives.">It goes through $P$ and another point very close to $P$.</Choice>
+</StepChoice>
+
+<StepCheck
+  id="what-is-a-derivative#x-cubed-slope-at-2"
+  title="The same trick on a new curve"
+  prompt="$f'(2) =$"
+  answer={12}
+  tolerance={0.2}
+  hint="Stop with $Q$ a little to the right of $P$, then the same distance to the left. The slope you want is halfway between the two readings."
+  why="With letters, $(2 + h)^3 - 8 = 12h + 6h^2 + h^3$. Divide by $h$, let $h$ go to 0, and only the 12 is left."
+  mistakes={{
+    8: "That's the height at $x = 2$. You want the slope there.",
+    4: "That's the slope of $x^2$ at 2. This curve is steeper.",
+    12.3: "You're reading that with $Q$ still 0.05 away. From the left, the same distance away, you'd read 11.70. What's between them?",
+  }}
+>
+The trick doesn't care which curve you point it at. This one is $f(x) = x^3$, with $P$ at $x = 2$.
+
+<SecantToTangent client:visible curve="cubic" />
+
+**What is the slope of $x^3$ at $x = 2$?**
 </StepCheck>

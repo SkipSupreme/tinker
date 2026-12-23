@@ -1,8 +1,8 @@
 ---
-title: The zoo of functions, and one grammar
+title: The zoo of functions
 module: m4-precalc
-summary: There are about ten function shapes worth knowing on sight. Then there is a single shift, scale, and reflect grammar that bends any of them into the graph you need. Learn the grammar once and every parent function obeys it.
-estimatedMinutes: 30
+summary: "About ten curves turn up again and again, and four moves turn each of them into a whole family. You'll learn to spot the curves, and to read the moves off a formula."
+estimatedMinutes: 22
 order: 1
 conceptsCovered:
   - function-catalog
@@ -13,140 +13,192 @@ conceptsCovered:
   - horizontal-scale-reflect
   - transformation-order
   - wave-shaping-callback
+transformer: "Nine times on its way through your model, a step called LayerNorm gives each of 64 numbers its own stretch and its own shift, $a \\cdot x + v$. That's 1,152 numbers that only ever stretch and shift, and training sets every one of them."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ParentFnDeck from '../../components/demos/ParentFnDeck.svelte';
 import TransformationLab from '../../components/demos/TransformationLab.svelte';
 
-<Step title="A small zoo, not an infinite one">
-You have met functions one at a time across the last three modules: lines, parabolas, exponentials, logarithms, sine, cosine. It can feel like an endless bestiary.
-
-It is not. Almost every function you will graph in this course is one of about ten basic shapes, the **parent functions**, possibly bent a little. Learn the ten on sight and you have the whole zoo.
-
+<Step title="Ten shapes to know on sight">
 <ParentFnDeck client:visible />
 
-Flip through the deck. For each card, notice the same five questions getting answered:
+These ten are called **parent functions**. You've met nearly all of them already, one at a time. Move one or stretch it, and you get a new curve that you can still recognize. A parent and every curve you can make from it that way are a **family**.
 
-- **End behavior**: where does the curve go as $x$ runs far left and far right?
-- **Intercepts**: where does it cross the axes?
-- **Asymptotes**: is there a line the curve hugs but never touches?
-- **Periodicity**: does the shape repeat?
-- **Symmetry**: is it a mirror image across the $y$-axis (even), or does it spin onto itself through the origin (odd)?
-
-Those five questions are the vocabulary. You do not memorize graphs; you describe them.
+The names "even" and "odd" come from the exponents. $x^2$ and $x^4$ are their own mirror image, and 2 and 4 are even numbers. $x^1$ and $x^3$ look the same upside down, and 1 and 3 are odd. The names stuck, so now $\cos x$ is called even and $\sin x$ is called odd, without an exponent in sight.
 </Step>
 
-<StepCheck
-  id="the-zoo-of-functions#degree-of-x4-minus-2x2-plus-1"
-  title="Read the degree"
-  prompt="degree = "
-  answer={4}
-  tolerance={0.01}
-  hint="The degree of a polynomial is its highest power of x. In x⁴ − 2x² + 1 the highest power is 4."
+<StepChoice
+  id="the-zoo-of-functions#describe-x-to-the-fourth"
+  title="One more shape"
+  hint="What is $x^4$ when $x$ is 2? When it's $-2$? When it's 10?"
+  why="2 and $-2$ both give 16, and any pair like that comes out the same, so the left side mirrors the right. At 10 and at $-10$ it's already up to 10,000."
 >
-A polynomial's **degree** is its highest power of $x$, and the degree controls its end behavior.
+Which of these are true of $x^4$?
 
-**What is the degree of $x^4 - 2x^2 + 1$?**
-</StepCheck>
+<Choice correct>It's even.</Choice>
+<Choice why="Turn it upside down and both of its ends point down, so it doesn't look the same.">It's odd.</Choice>
+<Choice correct>Both of its ends point up.</Choice>
+<Choice why="It never settles down next to a line. The further it gets from 0, the faster it climbs.">It has an asymptote.</Choice>
+</StepChoice>
 
-<Step title="Outside and inside">
-Here is the move that turns ten shapes into all of them.
+<Step title="Numbers on the outside">
+<TransformationLab client:visible mode="outside" />
 
-Take any parent function $f$. You can change its graph in exactly two places:
+The blue curve is the parent, and the orange one is yours.
 
-- **Outside** the function: $a \cdot f(x) + v$. This happens *after* $f$ has fired. It moves the output.
-- **Inside** the function: $f(k \cdot x - \text{something})$. This happens *before* $f$ fires. It moves the input.
+$f(x)$ is how high the curve is at $x$. Add 2 to it, and every point goes up by 2. Multiply it by 2, and every point ends up twice as far from the $x$ axis. A point that's *on* the axis stays where it is, because twice 0 is 0. Multiply by a negative number, and the curve turns upside down as well.
 
-Outside changes are vertical, because the output is the $y$-value. Inside changes are horizontal, because the input is the $x$-value. That single split, outside versus inside, is the whole grammar.
-
-The full template is:
-
-$$
-g(x) = a \cdot f\big(k(x - h)\big) + v
-$$
-
-Four knobs: $h$ slides it sideways, $v$ slides it up and down, $a$ stretches it vertically, $k$ squeezes it horizontally.
+Both of these numbers are outside the brackets. They change what comes *out* of the function, and what comes out is a height. So all they can do is move points up and down.
 </Step>
 
-<Step title="Turn the knobs">
-Drive the four knobs yourself. The widget keeps the faint parent curve drawn so you can always see what moved.
+<Step title="Numbers on the inside">
+<TransformationLab client:visible mode="inside" />
 
-<TransformationLab client:visible />
+Most people guess wrong here. The plus sends the curve to the *left*.
 
-Start with the parent $x^2$. Drag the shift handle: the parabola slides, shape untouched. Drag the vertical stretch handle: it gets taller or, past zero, flips upside down. Drag the horizontal handle: it pinches inward.
+$\sqrt{x}$ starts where its inside is 0. The inside of $\sqrt{x + 2}$ is 0 when $x$ is $-2$, so that's where this one starts. Adding 2 on the inside makes everything happen 2 sooner.
 
-Watch the formula and the plain-English step list rewrite themselves as you drag. That synchronization, picture and symbols moving together, is the thing to internalize. The formula is not a separate fact to memorize; it is a readout of what your hands just did.
+Multiplying is backwards in the same way. In $f(2x)$ the inside has already reached 4 when $x$ is only at 2, so the whole curve fits into half the width.
+</Step>
+
+<Step title="Four moves">
+You've now made every move there is:
+
+| | Outside | Inside |
+|---|---|---|
+| **Shift** | $f(x) + 2$ goes up 2 | $f(x + 2)$ goes *left* 2 |
+| **Stretch** | $2 \cdot f(x)$ is twice as tall | $f(2x)$ is *half* as wide |
+
+The outside does what it says, and the inside does the opposite. It doesn't matter which curve you start with. Once you can read this table, you can read any family in the zoo.
 </Step>
 
 <StepCheck
   id="the-zoo-of-functions#shift-right-of-x-minus-3-squared"
-  title="Slide it sideways"
-  prompt="shift right = "
+  title="Read the shift"
+  prompt="right by"
   answer={3}
-  tolerance={0.01}
-  hint="g(x) = (x − 3)² + 5 is the parent x² with h = 3 and v = 5. The h value is the rightward shift."
+  hint="$x^2$ has its lowest point where its inside is 0. Where is this inside 0?"
+  why="$x - 3$ is 0 when $x$ is 3. So what the parent does at 0, this curve does at 3. The 5 is on the outside, and it lifts the curve."
+  mistakes={{
+    '-3': "That's the number in the brackets, but the inside works backwards. Which $x$ makes $x - 3$ equal to 0?",
+    5: "The 5 is on the outside, so it moves the curve up. The question is how far it went across.",
+  }}
 >
-Consider $g(x) = (x-3)^2 + 5$, the parent $x^2$ with its knobs set.
-
-**How many units to the right is this graph shifted?**
+$y = (x - 3)^2 + 5$ is $x^2$ after two shifts. How far to the right has it gone?
 </StepCheck>
 
-<Step title="Inside acts backward">
-One trap, and it catches everyone.
+<StepCheck
+  id="the-zoo-of-functions#lowest-point-of-3x-minus-6-squared"
+  title="Two numbers inside"
+  prompt="$x =$"
+  answer={2}
+  hint="A square is never below 0. What does the inside have to be for the square to *be* 0?"
+  why="$3x - 6$ is 0 when $x$ is 2. If you write the inside as $3(x - 2)$ you can read both moves off it. The curve is a third as wide, and then it goes right by 2."
+  mistakes={{
+    6: "That reads the 6 as the shift, but the $x$ next to it has been multiplied by 3. At $x = 6$ the inside is $18 - 6$, which is a long way from 0.",
+    0: "0 is how low the curve gets. Which $x$ takes it there?",
+  }}
+>
+At which $x$ does $y = (3x - 6)^2$ have its lowest point?
+</StepCheck>
 
-The graph of $f(x - 3)$ shifts **right** by 3, not left. The minus sign looks like it should pull the graph toward the negatives, but it does the opposite.
+<Step title="All four at once">
+<TransformationLab client:visible mode="match" />
 
-Here is why, with no hand-waving. The new graph at $x = 3$ shows the value $f(3 - 3) = f(0)$. So whatever the parent did at its origin now happens at $x = 3$. The origin moved right. Inside operations always run backward from what the sign suggests.
+With more than one move, the order matters. On the outside you can read it off the formula. The second curve was $-2\lvert x - 1 \rvert + 3$, and there you multiply before you add. So it gets stretched and flipped first, and lifted last.
 
-The same reversal hits the order of steps. Worked example: sketch $g(x) = -2(x-3)^2 + 5$.
+On the inside the order is backwards too, like everything else in there. $(3x - 6)^2$ goes right by 6 *first*. Then it's squeezed to a third of the width, and that's what brings the 6 down to 2.
+</Step>
 
-- Inside, $x - 3$: shift **right 3**.
-- Outside, the $-2$: stretch vertically by 2, then **reflect** across the $x$-axis.
-- Outside, the $+5$: shift **up 5**.
+<StepChoice
+  id="the-zoo-of-functions#shift-then-stretch-x-squared"
+  title="The other way round"
+  single
+  hint="Follow the lowest point of the curve. Where is it after the first move, and where is it after the second?"
+  why="The lowest point starts at a height of 0. The shift takes it to 1, and the stretch takes that to 3. The brackets make sure that the 1 gets stretched too."
+>
+Take $x^2$. Shift it up by 1, and *then* stretch it to 3 times as tall. Which formula is that?
 
-Outside operations apply in the normal order of operations. Inside operations apply in reverse. Get inside-versus-outside right and the rest follows.
+<Choice why="Here you multiply before you add, so this one was stretched first. Its lowest point is at a height of 1.">$3x^2 + 1$</Choice>
+<Choice correct>$3(x^2 + 1)$</Choice>
+<Choice why="Here the 1 is inside the square, so the curve went to the left instead of up.">$3(x + 1)^2$</Choice>
+</StepChoice>
+
+<Step title="Waves were doing this all along">
+The third curve was a wave. In module 3 a wave had an amplitude, a period and a phase, and now you can see what those are. The amplitude is how far it has been stretched up. The period comes from stretching it across, and the phase from shifting it across.
+
+None of that was ever special to waves. They're one more family.
 </Step>
 
 <StepCheck
   id="the-zoo-of-functions#period-of-sin-2x"
-  title="Period of a squeezed wave"
-  prompt="period = "
+  title="A narrower wave"
+  prompt="period ="
   answer={3.14159}
-  tolerance={0.01}
-  hint="Multiplying the input by k divides the period by k. Parent sin x has period 2π, so sin(2x) has period 2π / 2 = π ≈ 3.14159."
+  hint="The 2 is on the inside. Does that make the wave wider, or narrower?"
+  why="On the inside a 2 makes everything half as wide, and half of $2\pi$ is $\pi$."
+  mistakes={{
+    12.566: "That's $2\\pi \\times 2$, a wave that's twice as wide. The inside works the other way round.",
+    6.283: "That's the period of $\\sin x$. The 2 has done something to it.",
+  }}
 >
-The parent $\sin x$ repeats every $2\pi$. The inside multiplier in $\sin(2x)$ squeezes it horizontally by a factor of 2.
-
-**What is the period of $\sin(2x)$?** (As a decimal.)
+$\sin x$ takes $2\pi$ to go around once. What is the period of $\sin(2x)$?
 </StepCheck>
 
-<Step title="The wave was using this grammar all along">
-Switch the widget's parent to $\sin$.
+<StepCheck
+  id="the-zoo-of-functions#top-of-3sin-2x-minus-1"
+  title="How high does it get?"
+  prompt="The top is at"
+  answer={2}
+  hint="How high does $\sin$ get on its own? Then do what's on the outside, in order."
+  why="$\sin$ never gets above 1. Three times that is 3, and then the whole wave comes down by 1. The 2 is on the inside, so it doesn't change any heights."
+  mistakes={{
+    3: "That's where the stretch puts it. There's still a $-1$ on the outside.",
+    5: "That multiplies by the 2 as well. The 2 is on the inside, so it only makes the wave narrower.",
+    '-1': "That's the middle of the wave. How far above its middle does it go?",
+  }}
+>
+What is the highest that $y = 3\sin(2x) - 1$ ever gets?
+</StepCheck>
 
-<TransformationLab client:visible />
+<Step title="Two moves, one curve">
+<TransformationLab client:visible mode="twins" />
 
-Look at what the knobs become. The vertical stretch $a$ is the **amplitude** you met in m3. The horizontal squeeze $k$ is the **frequency**. The vertical shift $v$ is the **midline offset**.
+Slide $2^x$ to the left by 1, or stretch it to twice its height, and you get the same curve. That's the rule for exponents from module 2, drawn as a picture. $2^{x+1}$ is $2^x \times 2^1$.
 
-Module 3 taught you amplitude, frequency, and offset as trigonometry vocabulary. They were never trig-specific. They are just $a \cdot f(k x) + v$ with $f$ happening to be sine. One grammar, one widget, every parent function. The wave is not a special case; it is the same machine.
+It works for a shift of any size. However far you slide an exponential, there's a stretch that does the same job. Nothing else in the zoo can do that. Remember this one, because the last lesson of the module is built on it.
 </Step>
 
 <StepCheck
-  id="the-zoo-of-functions#midline-of-3sin-2x-minus-1"
-  title="Find the midline"
-  prompt="midline y = "
-  answer={-1}
-  tolerance={0.01}
-  hint="The vertical offset v sets the midline. In 3 sin(2x) − 1 the outside +(−1) drops the whole wave so it oscillates around y = −1."
+  id="the-zoo-of-functions#stretch-equal-to-shift-left-3"
+  title="A longer slide"
+  prompt="stretched by"
+  answer={8}
+  hint="After the slide it's $2^{x + 3}$. What do you know about adding in an exponent?"
+  why="$2^{x + 3}$ is $2^x \times 2^3$, so every height has been multiplied by 8."
+  mistakes={{
+    6: "That's $2 \\times 3$. Every step to the left doubles the height, and there are three of them.",
+    3: "3 is how far it went. What did each of those steps do to the height?",
+    0.125: "That's what you'd get if you slid it to the right.",
+  }}
 >
-Consider $y = 3\sin(2x) - 1$. The amplitude is 3, the period is $\pi$, and there is an outside shift.
-
-**The wave oscillates around the line $y = $ what?**
+Slide $2^x$ to the left by 3. How many times as tall is it now?
 </StepCheck>
 
-<Step title="Where this shows up">
-A transformer is built from layers, and almost every layer is a transformation in exactly this sense. A learned weight matrix is, geometrically, a stretch and a reflection applied to its input vector. The positional encodings that tell the model where each token sits are shifted sine waves, $\sin$ with the $h$ and $k$ knobs turned.
+<StepChoice
+  id="the-zoo-of-functions#root-from-a-description"
+  title="Write the formula"
+  single
+  hint="$\sqrt{x}$ starts at $(0, 0)$. How far across has this one gone, and how far up?"
+  why="Right by 2 goes on the inside, backwards, as $x - 2$. Up by 1 goes on the outside as it is."
+>
+A curve starts at $(2, 1)$ and runs off to the right, climbing more and more slowly. It's $\sqrt{x}$ after two shifts. Which formula is it?
 
-You just learned the grammar those layers speak. Next we leave smooth curves for a moment and watch what happens when you add infinitely many numbers together.
-</Step>
+<Choice why="The inside is 0 at $-2$, so this one starts at $(-2, 1)$.">$\sqrt{x + 2} + 1$</Choice>
+<Choice why="This one starts at $(1, 2)$. The number on the inside moves it across, and the one on the outside moves it up.">$\sqrt{x - 1} + 2$</Choice>
+<Choice correct>$\sqrt{x - 2} + 1$</Choice>
+</StepChoice>

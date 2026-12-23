@@ -1,269 +1,181 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Point, Line } from 'svelte-mafs';
-  import { burst } from '../../lib/confetti';
-  import { play } from '../../lib/sound';
-  import { vibrate } from '../../lib/xp';
-  import { TINKER_EVENT } from '../../lib/events';
+  /**
+   * A curve, a point P that stays put, and a line through P. The learner drags
+   * Q along the curve and reads the slope of the line PQ. With `guess` there is
+   * no Q, and they tilt the line by eye.
+   */
+  import { untrack } from 'svelte';
+  import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
 
   interface Props {
-    /** Hide the slope readout; used for the opening "you can't do this yet" hook. */
-    hideReadouts?: boolean;
-    /** Lower the slider floor (e.g. 0) so the user can drive h all the way to the wall. */
-    enforceH?: number;
-    /** Fire confetti + sound + tinker:celebrate the first time h hits 0. */
+    curve?: 'square' | 'cubic';
+    /** Only P and a line to tilt, for before anyone has said "secant". */
+    guess?: boolean;
+    /** Mark the first time Q lands on P. */
     celebrateOnZero?: boolean;
-    /** Initial value of h. */
-    startH?: number;
-    /** Where the fixed point P sits on the curve. */
-    startP?: number;
-    /** Which curve to show. */
-    fn?: 'square' | 'cubic';
+  }
+  const { curve = 'square', guess = false, celebrateOnZero = false }: Props = $props();
+
+  interface Curve {
+    math: string;
+    /** Where to write it, clear of the curve and the axes. */
+    mathAt: Vec2;
+    f: (x: number) => number;
+    /** Where P is, and where Q starts. */
+    p: number;
+    q: number;
+    /** How far Q can go. */
+    reach: Vec2;
+    x: Vec2;
+    y: Vec2;
+  }
+  const W = 440;
+  const H = 500;
+  const CURVES: Record<'square' | 'cubic', Curve> = {
+    // One unit is 100px both ways, so a slope looks as steep as it is.
+    square: { math: 'y = x^2', mathAt: [-0.85, 4.1], f: (x) => x * x, p: 1, q: 2, reach: [0.5, 2.05], x: [-1.35, 3.05], y: [-0.6, 4.4] },
+    cubic: { math: 'y = x^3', mathAt: [0.5, 22.5], f: (x) => x ** 3, p: 2, q: 2.6, reach: [1.2, 2.8], x: [-0.6, 3.2], y: [-2, 24] },
+  };
+
+  const c = $derived(CURVES[curve]);
+  const pAt = $derived<Vec2>([c.p, c.f(c.p)]);
+
+  // The one thing that moves: Q on the curve, or the free end of the tilting line.
+  let [x, y] = $state(untrack((): Vec2 => (guess ? [c.p + 1, pAt[1] + 0.8] : [c.q, c.f(c.q)])));
+
+  const run = $derived(x - pAt[0]);
+  const rise = $derived(y - pAt[1]);
+  const met = $derived(run === 0);
+
+  function follow([px, py]: Vec2): Vec2 {
+    if (guess) return [c.p + 1, Math.min(pAt[1] + 3.3, Math.max(pAt[1] - 0.5, py))];
+    const at = Math.min(c.reach[1], Math.max(c.reach[0], px));
+    // Easy to land on P with a thumb, and an arrow key still gets away again.
+    if (Math.abs(at - c.p) < 0.045) return pAt;
+    return [at, c.f(at)];
   }
 
-  let {
-    hideReadouts = false,
-    enforceH,
-    celebrateOnZero = false,
-    startH = 1,
-    startP = 1,
-    fn = 'square',
-  }: Props = $props();
+  // Chart units per px, for placing labels.
+  const ux = $derived((c.x[1] - c.x[0]) / W);
+  const uy = $derived((c.y[1] - c.y[0]) / H);
+  /** Which side of P the triangle is on. Every name goes on the outside of it. */
+  const side = $derived(run < 0 ? -1 : 1);
 
-  const f = (x: number) => (fn === 'cubic' ? x * x * x : x * x);
-  const fnExp = fn === 'cubic' ? '³' : '²';
+  const fmt = (n: number) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2).replace('-', '−');
 
-  const X0 = startP;
-  const Y0 = f(X0);
-
-  let h = $state(startH);
-  const x2 = $derived(X0 + h);
-  const y2 = $derived(f(x2));
-
-  // Secant slope between (X0, Y0) and (X0+h, f(X0+h)).
-  // When h is exactly 0 the slope is 0/0; we surface that as NaN and refuse
-  // to draw the secant line, which is the whole pedagogical point.
-  const slope = $derived(h === 0 ? Number.NaN : (y2 - Y0) / h);
-  const showSecant = $derived(Number.isFinite(slope));
-
-  // Extend the secant across the viewport so it reads as a *line*, not a segment.
-  const X_MIN = $derived(fn === 'cubic' ? 0.5 : -0.5);
-  const X_MAX = $derived(fn === 'cubic' ? 4 : 3);
-  const Y_MIN = $derived(fn === 'cubic' ? -1 : -0.5);
-  const Y_MAX = $derived(fn === 'cubic' ? 16 : 5);
-  const pA = $derived<[number, number]>([X_MIN, Y0 + slope * (X_MIN - X0)]);
-  const pB = $derived<[number, number]>([X_MAX, Y0 + slope * (X_MAX - X0)]);
-
-  const sliderMin = $derived(enforceH ?? 0.01);
-  const sliderMax = $derived(fn === 'cubic' ? 1 : 2);
-
-  const fmt = (n: number) =>
-    Number.isFinite(n) ? (n >= 0 ? '+' : '') + n.toFixed(3) : 'n/a';
-
-  // Discovery celebration: the first time the user drags h all the way to 0.
   let stage: HTMLDivElement;
-  let celebrated = $state(false);
+  let celebrated = false;
   $effect(() => {
-    if (!celebrateOnZero || celebrated) return;
-    if (h !== 0) return;
+    if (!celebrateOnZero || celebrated || !met) return;
     celebrated = true;
-    play('ding');
-    vibrate(20);
-    if (stage) burst(stage, { count: 14, spread: 1.4 });
-    window.dispatchEvent(
-      new CustomEvent(TINKER_EVENT.celebrate, { detail: { level: 'step' } }),
-    );
+    celebrateCorrect(stage);
   });
 </script>
 
 <div class="widget">
+  <div class="panel">
+    {#if guess}
+      <p class="try">Tilt the orange line until it runs along the curve at <Tex math="P" />.</p>
+      <dl aria-live="polite">
+        <div class="slope"><dt>slope of your line</dt><dd>{fmt(rise)}</dd></div>
+      </dl>
+    {:else}
+      <p class="try">Drag <Tex math="Q" /> down to <Tex math="P" />. Then come at it from the other side.</p>
+      <dl>
+        <div><dt>rise</dt><dd>{fmt(rise)}</dd></div>
+        <div><dt>run, <Tex math="h" /></dt><dd>{fmt(run)}</dd></div>
+        <div class="slope" aria-live="polite"><dt>slope</dt><dd>{met ? '0 ÷ 0' : fmt(rise / run)}</dd></div>
+      </dl>
+      <p class="note">{met ? "One point can't make a line." : 'Slope is rise ÷ run.'}</p>
+    {/if}
+  </div>
+
   <div class="stage" bind:this={stage}>
-    <Mafs width={560} height={360} viewBox={{ x: [X_MIN, X_MAX], y: [Y_MIN, Y_MAX] }}>
-      <Coordinates.Cartesian />
-      <Plot.OfX y={f} color="var(--ink-red)" weight={2.5} />
+    <Mafs
+      width={W}
+      height={H}
+      viewBox={{ x: c.x, y: c.y }}
+      preserveAspectRatio={false}
+      label={guess ? 'A curve, a point P on it, and a line through P' : 'A curve, two points P and Q on it, and the line through them'}
+    >
+      <Coordinates.Cartesian xAxis={false} yAxis={false} />
+      <Plot.OfX y={c.f} color="var(--ink-sea)" weight={2.5} />
+      <Text x={c.mathAt[0]} y={c.mathAt[1]} latex={c.math} size={16} color="var(--ink-sea-text)" />
 
-      {#if showSecant}
-        <!-- The secant, extended as a line. -->
-        <Line.Segment point1={pA} point2={pB} color="var(--ink-coral)" weight={2} opacity={0.9} />
-
-        <!-- Rise/run helper: dashed horizontal then vertical from P to Q. -->
-        <Line.Segment point1={[X0, Y0]} point2={[x2, Y0]} color="var(--ink-sea)"   weight={1.25} opacity={0.45} />
-        <Line.Segment point1={[x2, Y0]} point2={[x2, y2]} color="var(--ink-coral)" weight={1.25} opacity={0.45} />
+      {#if !met}
+        {#if !guess}
+          <Line.Segment point1={pAt} point2={[x, pAt[1]]} color="var(--site-fg-muted)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+          <Line.Segment point1={[x, pAt[1]]} point2={[x, y]} color="var(--site-fg-muted)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+          {#if Math.abs(run) > 40 * ux}
+            <Text x={pAt[0] + run / 2} y={pAt[1] - side * 16 * uy} latex="h" />
+          {/if}
+          {#if Math.abs(rise) > 40 * uy}
+            <Text x={x + side * 26 * ux} y={pAt[1] + rise / 2} latex={'\\text{rise}'} />
+          {/if}
+        {/if}
+        <Line.ThroughPoints point1={pAt} point2={[x, y]} color="var(--ink-orange)" weight={2.5} />
       {/if}
 
-      <Point x={X0} y={Y0} color="var(--ink-red)" />
-      {#if h !== 0}
-        <Point x={x2} y={y2} color="var(--ink-coral)" />
-      {/if}
+      <!-- After the curves, so the halo around each number keeps it readable. -->
+      <Coordinates.Cartesian grid={false} />
+      <Point x={pAt[0]} y={pAt[1]} color="var(--ink-sea)" />
+      <Text x={pAt[0] - side * 22 * ux} y={pAt[1] + side * 14 * uy} latex="P" size={16} />
+      {#if !guess}<Text x={x + 28 * ux} y={y} latex="Q" size={16} color="var(--ink-orange-text)" />{/if}
+      <MovablePoint
+        bind:x
+        bind:y
+        constrain={follow}
+        step={0.05}
+        color="var(--ink-orange)"
+        label={guess ? 'Tilt of the line' : 'Q, on the curve'}
+      />
     </Mafs>
   </div>
-
-  <div class="controls">
-    <label class="slider-row">
-      <span class="label">
-        <span class="name"><em>h</em></span>
-        <span class="value">{h.toFixed(3)}</span>
-      </span>
-      <input
-        type="range"
-        min={sliderMin}
-        max={sliderMax}
-        step="0.01"
-        bind:value={h}
-        aria-label="Distance h between the two points"
-      />
-    </label>
-    <button
-      type="button"
-      class="collapse"
-      onclick={() => { h = sliderMin; }}
-    >Shrink <em>h</em> → 0</button>
-  </div>
-
-  {#if !hideReadouts}
-    <dl class="readout" aria-live="polite">
-      <div class="row">
-        <dt>secant slope</dt>
-        <dd class="big">{fmt(slope)}</dd>
-      </div>
-      <div class="row sub">
-        <dt>≈ (f({X0.toFixed(0)} + h) − f({X0.toFixed(0)})) / h</dt>
-        <dd class="tiny">= (({(X0 + h).toFixed(2)}){fnExp} − {Y0.toFixed(0)}) / {h.toFixed(2)}</dd>
-      </div>
-    </dl>
-  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
+    display: grid;
+    gap: 1rem;
+    padding: clamp(0.9rem, 3vw, 1.25rem);
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-coral) 45%, transparent);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    font-size: 1rem;
+    line-height: 1.5;
   }
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .controls {
+  .try { margin: 0 0 0.75rem; font-weight: 600; }
+  dl {
     display: flex;
-    gap: 0.75rem;
-    align-items: center;
     flex-wrap: wrap;
-  }
-  .slider-row {
-    flex: 1 1 18rem;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.8rem;
-    align-items: center;
-  }
-  .label {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    min-width: 5rem;
-  }
-  .name em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 1.15rem;
-    font-weight: 600;
-    color: var(--ink-coral);
-  }
-  .value {
-    font-family: var(--font-mono);
+    align-items: end;
+    gap: 0.25rem 1.75rem;
+    margin: 0;
     font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-    font-size: 0.95rem;
   }
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--site-fg) 18%, transparent);
-    outline: none;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-    cursor: grab;
-  }
-  input[type="range"]::-moz-range-thumb {
-    width: 22px;
-    height: 22px;
-    border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    cursor: grab;
-  }
-  .collapse {
-    padding: 0.55rem 0.9rem;
-    border-radius: var(--radius-pill);
-    border: 1.5px solid var(--ink-coral);
-    color: var(--ink-coral);
-    background: transparent;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .collapse em { font-style: italic; font-family: var(--font-display); }
-  .collapse:hover {
-    background: color-mix(in srgb, var(--ink-coral) 10%, transparent);
-  }
+  dt { font-size: 0.875rem; color: var(--site-fg-muted); }
+  dd { margin: 0; font-size: 1.125rem; font-weight: 600; white-space: nowrap; }
+  .slope dd { font-size: 1.75rem; line-height: 1.2; font-weight: 700; color: var(--ink-orange-text); }
+  .note { margin: 0.5rem 0 0; font-size: 0.875rem; color: var(--site-fg-muted); }
 
-  .readout {
-    margin: 0;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    color: var(--site-fg);
+  @media (min-width: 700px) {
+    .widget { grid-template-columns: 1.4fr 1fr; align-items: center; gap: 1.5rem; }
+    .stage { order: -1; }
+    dl { display: grid; gap: 0.5rem; }
+    dl > div:not(.slope) { display: flex; justify-content: space-between; align-items: baseline; }
+    dt { font-size: 0.9375rem; }
+    .slope { padding-top: 0.5rem; border-top: 1px solid var(--site-border); }
+    .slope dd { font-size: 2.25rem; }
   }
-  .row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 1rem;
-  }
-  .row dt {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-  .row dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-  }
-  .row dd.big {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--ink-coral);
-  }
-  .row.sub { margin-top: 0.3rem; }
-  .row.sub dt, .row.sub dd { text-transform: none; letter-spacing: 0; font-size: 0.82rem; color: var(--site-fg-muted); }
-  .row.sub dd.tiny { font-size: 0.82rem; }
 </style>
