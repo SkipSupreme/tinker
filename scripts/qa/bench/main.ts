@@ -7,7 +7,7 @@ import '@site/styles/global.css';
 import '@site/styles/lesson.css';
 import { mount, type Component } from 'svelte';
 
-const components = import.meta.glob<{ default: Component }>('@site/components/{demos,brand,celebrate,lesson,course,auth}/*.svelte');
+const components = import.meta.glob<{ default: Component }>('@site/components/{demos,brand,celebrate,lesson,course,auth,m18}/*.svelte');
 const query = new URLSearchParams(location.search);
 const name = query.get('w');
 const path = Object.keys(components).find((p) => p.endsWith(`/${name}.svelte`));

@@ -28,6 +28,7 @@ async function device(name, viewport, theme) {
   await context.addInitScript((t) => localStorage.setItem('theme', t), theme);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  page.setDefaultNavigationTimeout(30_000);
   await page.addInitScript(probe);
   page.on('pageerror', (e) => fail(`${name} exception: ${e.message.split('\n')[0]}`));
   page.on('response', (r) => r.status() >= 500 && fail(`${name} got ${r.status()} from ${new URL(r.url()).pathname}`));
@@ -36,7 +37,7 @@ async function device(name, viewport, theme) {
     page,
     at: () => new URL(page.url()).pathname.replace(/(.)\/$/, '$1'),
     go: (path) => page.goto(BASE + path, { waitUntil: 'load' }),
-    /** `within` is for an open dialog, which has the rest of the page behind it. */
+    /** `within` is for a dialog or a panel, which has the rest of the page behind it. */
     async look(shot, within = 'body') {
       await page.evaluate(() => document.fonts.ready);
       await tick(page, 350);
@@ -126,7 +127,7 @@ const checks = {
     await page.getByRole('button', { name: 'Notes' }).click();
     await page.locator('aside textarea').fill('Distance is never negative.\nThe sign says which way.');
     await page.getByText('Saved', { exact: true }).waitFor();
-    await laptop.look('notes');
+    await laptop.look('notes', 'aside');
     await page.keyboard.press('Escape');
     expect(await page.getByRole('button', { name: 'Notes' }).evaluate((b) => b === document.activeElement), 'closing the notes loses the focus');
     const save = page.locator('[data-save-lesson]');

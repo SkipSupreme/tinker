@@ -38,6 +38,20 @@ window.__qa = (() => {
     return m ? { scale: Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), tilted: Math.abs(m.b) > 0.02 * Math.abs(m.a) } : { scale: 1, tilted: false };
   };
 
+  /** The part of r that isn't scrolled out of sight or cut off, or null. */
+  function inView(el, { left, top, right, bottom }) {
+    for (let at = el; at && at !== document.body; at = at.parentElement) {
+      const s = getComputedStyle(at);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const c = at.getBoundingClientRect();
+      left = Math.max(left, c.left);
+      top = Math.max(top, c.top);
+      right = Math.min(right, c.right);
+      bottom = Math.min(bottom, c.bottom);
+    }
+    return right - left > 1 && bottom - top > 1 ? new DOMRect(left, top, right - left, bottom - top) : null;
+  }
+
   function textBoxes(root) {
     const out = [];
     const seen = new Set();
@@ -65,7 +79,7 @@ window.__qa = (() => {
       const label = (katex ? (katex.querySelector('annotation')?.textContent ?? katex.textContent) : svgText ? svgText.textContent : text).trim().replace(/\s+/g, ' ').slice(0, 48);
       for (const r of rects) {
         if (r.width < 1 || r.height < 1) continue;
-        out.push({ owner, label, block: katex || svgText ? owner : blockOf(owner), r, tilted, fontPx: parseFloat(getComputedStyle(owner).fontSize) * scale });
+        out.push({ owner, label, block: katex || svgText ? owner : blockOf(owner), r, view: inView(owner, r), tilted, fontPx: parseFloat(getComputedStyle(owner).fontSize) * scale });
       }
     }
     return out;
@@ -73,10 +87,11 @@ window.__qa = (() => {
 
   // Line boxes carry empty space above and below the glyphs. Trim it, or
   // ordinary tight stacking reads as a collision.
-  const glyphs = ({ r }) => ({ left: r.left + 1, right: r.right - 1, top: r.top + r.height * 0.2, bottom: r.bottom - r.height * 0.2 });
+  const glyphs = ({ view: r }) => ({ left: r.left + 1, right: r.right - 1, top: r.top + r.height * 0.2, bottom: r.bottom - r.height * 0.2 });
 
-  function collisions(boxes) {
+  function collisions(all) {
     const out = [];
+    const boxes = all.filter((b) => b.view);
     const g = boxes.map(glyphs);
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
@@ -134,8 +149,8 @@ window.__qa = (() => {
   function lowContrast(boxes) {
     const out = [];
     const done = new Set();
-    for (const { owner, label, r, fontPx } of boxes) {
-      if (done.has(owner) || r.bottom < 0 || r.top > innerHeight || owner.closest('[disabled],[aria-disabled=true]')) continue;
+    for (const { owner, label, view: r, fontPx } of boxes) {
+      if (!r || done.has(owner) || r.top + r.height / 2 < 0 || r.top + r.height / 2 >= innerHeight || owner.closest('[disabled],[aria-disabled=true]')) continue;
       done.add(owner);
       const s = getComputedStyle(owner);
       const fg = rgba(owner instanceof SVGElement ? s.fill : s.color);
@@ -201,6 +216,12 @@ window.__qa = (() => {
       if (!shown(el) || el.disabled) continue;
       const box = (el.closest('label') ?? el).getBoundingClientRect();
       if (Math.min(box.width, box.height) < 30) out.push({ type: 'small-target', detail: `"${nameOf(el).trim().slice(0, 30)}" is ${Math.round(box.width)}x${Math.round(box.height)}px to tap` });
+    }
+    // A long formula scrolls sideways, but nothing on a phone says so, and the
+    // part you can't see is usually the answer.
+    for (const el of root.querySelectorAll('.katex-display')) {
+      const hidden = el.scrollWidth - el.clientWidth;
+      if (hidden > 1 && shown(el)) out.push({ type: 'formula-cut-off', detail: `"${el.querySelector('annotation').textContent.trim().slice(0, 48)}" has ${hidden}px past the edge` });
     }
     return out;
   }
