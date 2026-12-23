@@ -8,18 +8,21 @@
 
   let showHint = $state<StuckDetail['showHint']>(null);
   let offer: HTMLDivElement | undefined = $state();
+  /** Once is an answer for the whole lesson. The hint is still there under every question. */
+  let isDeclined = false;
   /** What had the focus before the offer got it. */
   let before: EventTarget | null = null;
 
   function dismiss() {
     const goBack = offer?.contains(document.activeElement);
     showHint = null;
+    isDeclined = true;
     if (goBack && before instanceof HTMLElement) before.focus({ preventScroll: true });
   }
 
   $effect(() => {
     const onStuck = (e: Event) => {
-      showHint = (e as CustomEvent<StuckDetail>).detail.showHint;
+      showHint = isDeclined ? null : (e as CustomEvent<StuckDetail>).detail.showHint;
       if (showHint) announce('There is a hint for this question, if you want it.');
     };
     window.addEventListener(TINKER_EVENT.stuck, onStuck);

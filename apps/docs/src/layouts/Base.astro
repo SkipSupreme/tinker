@@ -154,7 +154,7 @@ const fullTitle = title.startsWith('Tinker') ? title : `${title} · Tinker`;
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
-    <Nav><slot name="under-nav" slot="under" /></Nav>
+    <Nav><slot name="in-nav" slot="place" /><slot name="under-nav" slot="under" /></Nav>
     <main id="main" class={mainClass}>
       <slot />
     </main>

@@ -22,6 +22,95 @@
   transition: transform var(--motion-slow) var(--ease-out);
 }
 
+/* The list of steps in the bar. */
+.steps { position: relative; }
+.steps summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  list-style: none;
+  cursor: pointer;
+}
+.steps summary::-webkit-details-marker { display: none; }
+.steps summary::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: -0.25rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.steps[open] summary::after { margin-top: 0.25rem; transform: rotate(225deg); }
+.steps summary:hover,
+.steps[open] summary { background: var(--site-surface); }
+.steps > div {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  width: 24rem;
+  /* It hangs from the bar, and scrolling the page doesn't bring up what is below the window. */
+  max-height: calc(100dvh - var(--nav-height) - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem;
+  border: 1px solid var(--site-border);
+  border-radius: var(--radius-lg);
+  background: var(--demo-card);
+  box-shadow: var(--shadow-md);
+}
+.steps p { margin: 0; padding: 0.5rem 0.75rem; font-size: 0.9375rem; font-weight: 600; }
+.steps ol { margin: 0; padding: 0; list-style: none; }
+.steps li { margin: 0; }
+.steps li a {
+  display: flex;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-md);
+  color: var(--site-fg);
+  line-height: 1.5;
+  text-decoration: none;
+}
+.steps li a:hover { background: var(--site-surface); }
+.steps li a[aria-current] { font-weight: 600; }
+/* The same marks as on the course page. */
+.steps li a::before {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 0.3rem;
+  border: 2px solid var(--river-foam);
+  border-radius: 50%;
+}
+.steps li[data-state='open'] a::before { background: linear-gradient(90deg, var(--river) 50%, transparent 0); border-color: var(--river); }
+.steps li[data-state='done'] a::before { background: var(--river); border-color: var(--river); }
+.steps .button { margin-left: 0.75rem; }
+@media (forced-colors: active) {
+  .steps li a::before { forced-color-adjust: none; border-color: GrayText; }
+  .steps li[data-state='open'] a::before { background: linear-gradient(90deg, CanvasText 50%, transparent 0); border-color: CanvasText; }
+  .steps li[data-state='done'] a::before { background: CanvasText; border-color: CanvasText; }
+}
+/* On a phone the bar is full, and the list has a link to the course. */
+@media (max-width: 480px) {
+  .site-header:has(.steps) nav { display: none; }
+  .steps { position: static; }
+  .steps summary { padding-inline: 0.6rem; }
+  .steps > div { inset-inline: 0.5rem; width: auto; }
+}
+/* The smallest phones have room for one of the two, and every other page has the way to sign in. */
+@media (max-width: 350px) {
+  .site-header:has(.steps) .sign-in { display: none; }
+}
+
 .lesson-head {
   padding: clamp(2rem, 5vw, 3.5rem) 0 1.5rem;
   background: var(--band-river);
@@ -48,17 +137,7 @@
   font-size: 1.125rem;
   line-height: 1.55;
 }
-.lesson-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.25rem;
-  min-height: 48px;
-  margin: 1.25rem 0 0;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--site-fg-muted);
-}
+.lesson-resume { margin-top: 1.25rem; }
 .lesson-unkept { max-width: 60ch; margin: 0.75rem 0 0; }
 
 /* Steps */
@@ -119,10 +198,17 @@
   display: none;
 }
 .lesson.is-showing-all [data-step][data-state] { display: block; }
-[data-step][data-state='done'] :is(.step-next, .ask-help, .ask-note, .ask-line .button) { display: none; }
+[data-step][data-state='done']:not([data-again]) :is(.step-next, .ask-help, .ask-note, .ask-line .button) { display: none; }
+/* Trying one again ends with the answer, and there is nowhere to go on to. */
+[data-step][data-again] .step-next,
+[data-step]:not([data-state='done']) [data-try-again],
+[data-step][data-again] [data-try-again] { display: none; }
 
-/* The page scrolls to these when they have something to say. */
-[data-onward], [data-hint] { scroll-margin-block: 1rem; }
+/* Said once, where a lesson begins, and only to people with a keyboard. */
+.or-enter { display: none; font-size: 0.9375rem; color: var(--site-fg-muted); }
+@media (hover: hover) and (pointer: fine) {
+  [data-step]:first-of-type .or-enter { display: inline; }
+}
 
 /* Questions: a panel of their own, so it is plain whose turn it is. */
 [data-step]:is([data-check], [data-choice]),
@@ -163,6 +249,9 @@
   .ask .ask-sign { display: inline-flex; }
 }
 .ask-note { margin: 0; color: var(--site-fg-muted); }
+.ask-line + .ask-note { margin-top: 0.5rem; font-size: 0.9375rem; }
+/* The number pad of a phone has no letters. */
+@media (pointer: coarse) { [data-calculates] { display: none; } }
 .ask-feedback {
   margin: 0;
   font-weight: 600;
@@ -177,7 +266,8 @@
   border-radius: var(--radius-lg);
   background: var(--band-butter);
 }
-.ask-help { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: 0.25rem; }
+.ask-help,
+.ask-after { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: 0.25rem; }
 .ask-ratings { display: inline-flex; flex-wrap: wrap; gap: 0 1.25rem; }
 
 .option {
@@ -202,6 +292,7 @@
 .option:disabled[data-correct='false'] { color: var(--site-fg-muted); border-color: var(--site-border); }
 .option p { margin: 0; }
 .option-text { min-width: 0; }
+.option-note { display: block; margin-top: 0.25rem; font-size: 0.9375rem; color: var(--site-fg-muted); }
 .option-mark {
   flex: none;
   display: grid;
@@ -302,5 +393,5 @@
   .widget, [data-step]:is([data-check], [data-choice]), .astro-code, .katex-display, tr { break-inside: avoid; }
   /* Bars and shading are drawn with backgrounds, and a browser leaves those out unless it's told. */
   .widget { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .lesson-progress, .step-next, .ask-help, .ask-line .button, .lesson-tools, .lesson-nav, .finish :is(.button, .finish-link, .finish-account) { display: none !important; }
+  .steps, .lesson-resume, .step-next, .ask-help, .ask-after, .ask-line .button, .lesson-tools, .lesson-nav, .finish :is(.button, .finish-link, .finish-account) { display: none !important; }
 }

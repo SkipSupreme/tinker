@@ -5,6 +5,8 @@ import { gradeNumber } from '../lib/answer';
 interface Shared {
   lessonSlug: string;
   title: string | null;
+  /** The step that explains it, as it is called in the address of the lesson. */
+  explained: string | null;
   promptHTML: string;
   hint: string | null;
   why: string | null;
@@ -16,6 +18,7 @@ export interface NumberQuestion extends Shared {
   answer: number;
   tolerance: number;
   percent: boolean;
+  calculator: boolean;
   answerLabel: string;
   mistakes: { value: number; says: string }[];
 }

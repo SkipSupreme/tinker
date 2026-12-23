@@ -7,6 +7,7 @@ import NotesDrawer from '../components/lesson/NotesDrawer.svelte';
 import SrAnnouncer from '../components/lesson/SrAnnouncer.svelte';
 import StuckHint from '../components/lesson/StuckHint.svelte';
 import { aboutLesson } from '../lib/about';
+import allSteps from '../generated/steps.json';
 import type { Course, CourseLesson, CourseModule } from '../lib/course';
 import { renderInline } from '../lib/inline-markup';
 import { authLink } from '../lib/return-path';
@@ -29,6 +30,7 @@ const moduleEnd = lesson.number === module.lessons.length;
 const onward = after.slice(0, module.lessons.length - lesson.number + 1);
 const lastModule = after.every((l) => module.lessons.includes(l));
 const others = module.lessons.filter((l) => l !== lesson);
+const steps = (allSteps as Record<string, { id: string; title: string }[]>)[lesson.slug];
 ---
 
 <Base
@@ -38,6 +40,20 @@ const others = module.lessons.filter((l) => l !== lesson);
   fullWidth
 >
   <link slot="head" rel="preload" as="font" type="font/woff2" href={formulaFont} crossorigin />
+  <details slot="in-nav" class="steps" data-steps>
+    <summary><span data-step-counter>Step 1 of {steps.length}</span></summary>
+    <div>
+      <p><a href={module.href}>Module {module.number}, {module.title}</a></p>
+      <ol>
+        {steps.map((step) => (
+          <li>
+            <a href={`#${step.id}`}>{step.title}<span class="sr-only" data-state-words /></a>
+          </li>
+        ))}
+      </ol>
+      <button type="button" class="button quiet" data-show-all>Show every step</button>
+    </div>
+  </details>
   <div
     slot="under-nav"
     class="lesson-track"
@@ -52,7 +68,7 @@ const others = module.lessons.filter((l) => l !== lesson);
     <header class="lesson-head">
       <div class="lesson-shell">
         <p class="lesson-where">
-          <a href={module.href}>{module.title}</a>
+          <a href={module.href}>Module {module.number}, {module.title}</a>
           <span>Lesson {lesson.number} of {module.lessons.length}</span>
           <span>{lesson.minutes} min</span>
         </p>
@@ -62,10 +78,7 @@ const others = module.lessons.filter((l) => l !== lesson);
           <span class="key-idea-label">You wrote:</span>
           <span data-key-idea-text></span>
         </p>
-        <p class="lesson-progress">
-          <span data-step-counter></span>
-          <button type="button" class="button plain" data-resume hidden></button>
-        </p>
+        <button type="button" class="button plain lesson-resume" data-resume hidden></button>
         <p class="lesson-unkept" role="status" data-unkept hidden>
           This browser won't let Tinker save anything, so your place will be gone when you close the page. Blocked cookies are the usual reason.
         </p>
@@ -140,7 +153,6 @@ const others = module.lessons.filter((l) => l !== lesson);
         {next && <a href={next.href} rel="next"><span>Next</span>{next.title}</a>}
       </nav>
       <p class="lesson-tools">
-        <button type="button" class="button quiet" data-show-all>Show every step</button>
         <button type="button" class="button quiet" data-restart>Start this lesson over</button>
         <button type="button" class="button quiet" data-save-lesson hidden>Save this lesson</button>
       </p>

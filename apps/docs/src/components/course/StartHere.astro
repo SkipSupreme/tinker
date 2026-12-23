@@ -3,6 +3,7 @@
  * The way into the course. A new visitor gets the first lesson. Someone who has been
  * here before gets the lesson they were on, or the one the quiz picked if that's newer.
  */
+import steps from '../../generated/steps.json';
 import type { Course } from '../../lib/course';
 
 interface Props {
@@ -12,7 +13,7 @@ interface Props {
 }
 const { course, note } = Astro.props;
 const [first] = course.lessons;
-const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.title, m.id]));
+const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.title, m.id, l.minutes, steps[l.slug as keyof typeof steps].length]));
 ---
 
 <div class="start" data-start data-order={JSON.stringify(order)}>
@@ -27,12 +28,15 @@ const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.titl
   import { onSession } from '../../lib/auth-state';
   import { nextLesson, showProgress, type Progress } from '../../lib/my-progress';
 
+  /** Somebody who is back after longer than this starts at the top of the lesson, because the middle would be a cold start. */
+  const STILL_WARM_MS = 21 * 86_400_000;
+
   const all = [...document.querySelectorAll<HTMLElement>('[data-start]')];
   let progress: Progress;
   let hasAccount = false;
   function show(): void {
     for (const el of all) {
-      const order = (JSON.parse(el.dataset.order!) as [string, string, string][]).map(([slug, title, module]) => ({ slug, title, module }));
+      const order = (JSON.parse(el.dataset.order!) as [string, string, string, number, number][]).map(([slug, title, module, minutes, steps]) => ({ slug, title, module, minutes, steps }));
       const next = nextLesson(order, progress);
       const finished = order.filter((l) => progress.lessons.get(l.slug)?.finished).length;
       if (!next && finished === 0) continue;
@@ -40,13 +44,17 @@ const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.titl
       const other = el.querySelector<HTMLAnchorElement>('[data-start-other]')!;
       const note = el.querySelector('[data-start-note]')!;
       if (next) {
-        const { title } = order.find((l) => l.slug === next)!;
+        const { title, minutes, steps } = order.find((l) => l.slug === next)!;
         const isNew = !order.some((l) => progress.lessons.has(l.slug));
-        const isOpen = progress.lessons.has(next);
-        go.href = `/lessons/${next}/`;
-        go.textContent = isNew ? 'Start learning' : isOpen ? 'Continue' : 'Next lesson';
+        const record = progress.lessons.get(next);
+        const done = Math.min(record?.steps.length ?? 0, steps - 1);
+        // Straight to the step they were on.
+        go.href = `/lessons/${next}/${record && done > 0 && Date.now() - record.lastSeen < STILL_WARM_MS ? '#here' : ''}`;
+        go.textContent = isNew ? 'Start learning' : record ? 'Continue' : 'Next lesson';
+        const left = Math.max(1, Math.round((minutes * (steps - done)) / steps));
+        const time = left === 1 ? 'about a minute' : `about ${left} minutes`;
         // The title comes first, because some of them end in a question mark.
-        note.textContent = `"${title}" is ${isNew ? 'where the quiz says to start' : isOpen ? 'where you left off' : 'next'}.`;
+        note.textContent = `"${title}" is ${isNew ? 'where the quiz says to start' : done > 0 ? `where you left off, with ${time} to go` : record ? 'where you left off' : `next, ${time}`}.`;
         if (finished > 0) note.textContent += ` ${finished} of ${order.length} lessons finished.`;
       } else {
         go.href = hasAccount ? '/review/' : '/auth?mode=signup';

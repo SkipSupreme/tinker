@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMistake, flipSign, gradeNumber, readNumber } from './answer';
+import { findMistake, flipSign, gradeNumber, readNumber, resultOf } from './answer';
 
 describe('readNumber', () => {
   it.each([
@@ -49,7 +49,7 @@ describe('gradeNumber', () => {
     ['3/4', 0.75, 0, 'right'], ['75%', 0.75, 0, 'right'], ['0.750', 0.75, 0, 'right'], ['1,000', 1000, 0, 'right'], ['6/2', 3, 0, 'right'],
     ['1/3', 0.3333, 0.001, 'right'], ['pi/2', 1.5708, 0.001, 'right'], ['9%', 0.09, 0, 'right'],
     ['0.693', 0.693147, 0.0001, 'right'], ['0.69', 0.693147, 0.0001, 'rounded'], ['0.7', 0.693147, 0.0001, 'close'],
-    ['0.012', 0.01, 0.001, 'close'], ['-4', 4, 0, 'wrong-sign'], ['4/3', 0.75, 0, 'upside-down'], ['1.33', 0.75, 0, 'upside-down'], ['75', 0.75, 0, 'as-percent'],
+    ['0.012', 0.01, 0.001, 'close'], ['-4', 4, 0, 'wrong-sign'], ['4/3', 0.75, 0, 'upside-down'], ['1.33', 0.75, 0, 'upside-down'], ['75', 0.75, 0, 'as-percent'], ['98', 0.982, 0.005, 'as-percent'],
     ['500', 5, 0, 'wrong'],
     // An exact answer has no neighbors.
     ['4.01', 4, 0, 'close'], ['0.99', 1, 0, 'close'], ['4.00', 4, 0, 'right'], ['3', 4, 0, 'wrong'],
@@ -76,7 +76,7 @@ describe('gradeNumber', () => {
     expect(gradeNumber('3.00', { answer: 2.9957, tolerance: 0, mistakes: [1] })).toBe('right');
   });
 
-  it.each([['37.5', 'right'], ['37.5%', 'right'], ['75/2', 'right'], ['0.375', 'wrong'], ['3750%', 'wrong'], ['0.375%', 'wrong'], ['-37.5%', 'wrong-sign']])('%s is %s where 37.5%% is asked for', (raw, grade) => {
+  it.each([['37.5', 'right'], ['37.5%', 'right'], ['75/2', 'right'], ['0.375', 'shifted'], ['3750%', 'shifted'], ['0.375%', 'shifted'], ['-37.5%', 'wrong-sign']])('%s is %s where 37.5%% is asked for', (raw, grade) => {
     expect(gradeNumber(raw, { answer: 37.5, tolerance: 0, percent: true })).toBe(grade);
   });
 });
@@ -95,6 +95,92 @@ describe('findMistake', () => {
     ['4,328', 2.079, 0.01, [4.328], 4.328], ['2,773', 0.693, 0.001, [2.773], 2.773], ['4,328', 2.079, 0.01, [4328, 4.328], 4328],
   ])('%s for %d (within %d) among %j is %s', (raw, answer, tolerance, known, found) => {
     expect(findMistake(raw, { answer, tolerance }, known)).toBe(found);
+  });
+});
+
+describe('a box that calculates', () => {
+  const target = (answer: number, tolerance = 0.005) => ({ answer, tolerance, calculator: true });
+  it.each([
+    ['ln(65)', 4.174],
+    ['-ln(1/65)', 4.174],
+    ['-ln 0.13 - ln 0.05', 5.036],
+    ['-(ln(0.13) + ln(0.05) + ln(0.5) + ln(0.2)) / 4', 1.835],
+    ['99/(99 + 999)', 0.0902],
+    ['e^2 / (e^2 + e + 1)', 0.665],
+    ['exp(2)/(exp(2)+exp(1)+exp(0))', 0.665],
+    ['2^3 * 0.693', 5.544],
+    ['1.1**10', 2.594],
+    ['0.7^20 * 1000', 0.798],
+    ['tanh(0.5 + 0.2 × 0.1)', 0.4777],
+    ['5 cos(π/6)', 4.330],
+    ['5 * √3 / 2 + 0', 4.330],
+    ['0.02 * 24^(-1/2)', 0.00408],
+    ['log₂(6)', 2.585],
+    ['1.5/ln 2', 2.164],
+    ['3(4 + 5)', 27],
+    ['50% * 3', 1.5],
+    ['0,13 * 0,16 * 10', 0.208],
+    // As on paper and in Python.
+    ['-2^2', -4],
+    ['2^-1 + 0', 0.5],
+    ['2^3^2 + 0', 512],
+    ['1/2*3', 1.5],
+    ['8 - 3 - 2', 3],
+    ['ln 3^2', 2.197],
+    ['1e-3 * 2', 0.002],
+  ])('%s is %f', (typed, value) => {
+    expect(resultOf(typed, target(value))).toBeCloseTo(value, 3);
+    expect(gradeNumber(typed, target(value))).toBe('right');
+  });
+
+  it('takes log for either of the two things people mean by it', () => {
+    expect(gradeNumber('log(300)', target(2.477))).toBe('right');
+    expect(gradeNumber('log(300)', target(5.704))).toBe('right');
+    expect(resultOf('log(300)', target(2.477))).toBeCloseTo(2.477, 3);
+    // When neither is right, the one from the lessons and from Python.
+    expect(resultOf('log(300)', target(1))).toBeCloseTo(5.704, 3);
+  });
+
+  it.each(['ln(', 'ln()', '2 +', '* 3', '(2 + 3', '2 + 3)', 'ln(-1)', '1/0 + 1', 'sin', '3 bits', '2x', '1 2 + 3', 'x + 2'])('does not make anything of %s', (typed) => {
+    expect(resultOf(typed, target(1))).toBeNull();
+    expect(['unreadable', 'has-words']).toContain(gradeNumber(typed, target(1)));
+  });
+
+  it('has a reply for a mistake that somebody made on the way to the number', () => {
+    expect(findMistake('ln(0.13)', { ...target(2.04), mistakes: [-2.04] })).toBe(-2.04);
+  });
+
+  it('says nothing about a result when a number was typed', () => {
+    expect(resultOf('3/4', target(0.75))).toBeNull();
+  });
+
+  it('is only where the question has one', () => {
+    for (const typed of ['2 + 3 × 4', '2^3', 'ln(e)', '14 - 0']) expect(gradeNumber(typed, { answer: 14, tolerance: 0 })).toBe('calculation');
+  });
+});
+
+describe('the decimal point', () => {
+  it.each([
+    [0.42, '4.2'],
+    [0.42, '0.042'],
+    [12, '1.2'],
+    [1500, '15000'],
+    [0.0281, '0.28'],
+  ])('is in the wrong place when %f is typed as %s', (answer, typed) => {
+    expect(gradeNumber(typed, { answer, tolerance: 0 })).toBe('shifted');
+  });
+  it.each([
+    // A different number, and not a slip.
+    [3, '30'],
+    [1, '10'],
+    [100, '1000'],
+    [0.42, '-4.2'],
+    [0.42, '4.9'],
+  ])('is fine, and %f is no %s', (answer, typed) => {
+    expect(gradeNumber(typed, { answer, tolerance: 0 })).toBe('wrong');
+  });
+  it('is not what is wrong with a percentage', () => {
+    expect(gradeNumber('42', { answer: 0.42, tolerance: 0 })).toBe('as-percent');
   });
 });
 

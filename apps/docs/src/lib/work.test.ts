@@ -763,22 +763,30 @@ describe('what the site kept until December 2026', () => {
 
 describe('nextLesson', () => {
   const course = [
-    { slug: 'a', module: 'm1' },
-    { slug: 'b', module: 'm1' },
-    { slug: 'c', module: 'm2' },
-    { slug: 'd', module: 'm2' },
+    { slug: 'a', module: 'm1', steps: 3 },
+    { slug: 'b', module: 'm1', steps: 3 },
+    { slug: 'c', module: 'm2', steps: 3 },
+    { slug: 'd', module: 'm2', steps: 3 },
   ];
+  /** Opened, and nothing done in it unless it is finished. */
   const at = (lastSeen: number, finished = false): LessonRecord => ({ ...newRecord(lastSeen), finished: finished ? lastSeen : null });
+  const half = (lastSeen: number): LessonRecord => ({ ...at(lastSeen), steps: ['one'] });
   const quiz = (time: number) => ({ entry_module: 'm2', taken_at: new Date(time).toISOString() });
   it.each<[string, Record<string, LessonRecord>, ReturnType<typeof quiz> | null, string | null]>([
     ['nothing for somebody new', {}, null, null],
-    ['the one they were in', { a: at(1, true), b: at(5) }, null, 'b'],
+    ['the one they were in', { a: at(1, true), b: half(5) }, null, 'b'],
+    ['one they have only opened, when no other is half done', { a: at(1, true), c: at(5) }, null, 'c'],
+    ['the one that is half done, whatever they have looked at since', { b: half(1), a: at(5), d: at(6) }, null, 'b'],
+    ['the newest one, when several are half done', { a: half(1), c: half(5) }, null, 'c'],
+    ['a finished one that they are doing again', { a: { ...half(5), finished: 1, restarts: 1 } }, null, 'a'],
+    ['the one after a finished one that they have done again', { a: { ...at(5, true), restarts: 1, steps: ['one', 'two', 'three'] } }, null, 'b'],
     ['the one after a finished one', { a: at(1), b: at(5, true) }, null, 'c'],
     ['an earlier one when nothing is left after it', { b: at(1), d: at(5, true) }, null, 'a'],
     ['nothing when everything is finished', { a: at(1, true), b: at(1, true), c: at(1, true), d: at(1, true) }, null, null],
     ['where the quiz put them', {}, quiz(3), 'c'],
     ['where a newer quiz put them', { a: at(1) }, quiz(3), 'c'],
-    ['the lesson they opened after the quiz', { a: at(9) }, quiz(3), 'a'],
+    ['the lesson they worked on after the quiz', { a: half(9) }, quiz(3), 'a'],
+    ['where the quiz put them, whatever they have looked at since', { a: at(9) }, quiz(3), 'c'],
     ['a module that is gone', {}, { ...quiz(3), entry_module: 'm99' }, null],
   ])('gives %s', async (_name, lessons, placement, expected) => {
     const { nextLesson } = await browser.open();

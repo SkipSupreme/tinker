@@ -11,11 +11,14 @@
  *   </StepCheck>
  *
  * lib/answer.ts reads the number, and lists the ways to write one: 0.75, 3/4, .75, 75%.
- * If the answer is an approximation, say how good one has to be with `tolerance`.
+ * If the answer is an approximation, say how good one has to be with `tolerance`. The
+ * box calculates then as well, so that nobody has to look for a calculator. Where the
+ * calculation is what the question is about, switch that off with calculator={false}.
  * hint, why and mistakes can use $math$, `code`, *emphasis* and **bold**.
  */
 import { LONGEST_ANSWER, readNumber } from '../../lib/answer';
 import { renderInline } from '../../lib/inline-markup';
+import { anchorOf } from '../../lib/lesson/anchor';
 import QuestionEnd from './QuestionEnd.astro';
 
 interface Props {
@@ -26,6 +29,8 @@ interface Props {
   tolerance?: number;
   /** The answer is a percentage: 37.5 stands for 37.5%. */
   percent?: boolean;
+  /** The box takes "ln(2) / 3" and works it out. On wherever there is a tolerance. */
+  calculator?: boolean;
   /** What goes in front of the box, such as "slope =". */
   prompt?: string;
   /** Points at the next move without giving the answer. */
@@ -37,11 +42,22 @@ interface Props {
   /** The strings are already HTML, as they are on the review page. */
   html?: boolean;
 }
-const { id, title, answer, tolerance = 0, percent = false, prompt = 'Answer', hint, why, mistakes = {}, html = false } = Astro.props;
+const { id, title, answer, tolerance = 0, percent = false, calculator = tolerance > 0, prompt = 'Answer', hint, why, mistakes = {}, html = false } = Astro.props;
 const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<section data-step role="group" aria-label={title ?? 'Question'} data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance} data-percent={percent}>
+<section
+  id={html ? undefined : anchorOf({ id })}
+  data-step
+  role="group"
+  aria-label={title ?? 'Question'}
+  data-step-id={id}
+  data-check
+  data-answer={answer}
+  data-tolerance={tolerance}
+  data-percent={percent}
+  data-calculator={calculator}
+>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
@@ -65,6 +81,7 @@ const render = (text: string) => (html ? text : renderInline(text));
       <button type="button" class="button plain ask-sign" aria-label="Change the sign" data-sign>±</button>
       <button class="button go" data-check-button>Check</button>
     </div>
+    {calculator && <p class="ask-note" data-calculates>You can type a calculation, such as ln(2) / 3.</p>}
     <QuestionEnd hint={hint} why={why} html={html} />
     {Object.entries(mistakes).map(([typed, says]) => <template data-mistake={readNumber(typed)?.value} set:html={render(says)} />)}
   </form>

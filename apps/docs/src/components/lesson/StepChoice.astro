@@ -14,6 +14,7 @@
  *
  * Without `single`, the learner has to pick every correct option and no others.
  */
+import { anchorOf } from '../../lib/lesson/anchor';
 import QuestionEnd from './QuestionEnd.astro';
 
 interface Props {
@@ -31,7 +32,7 @@ interface Props {
 const { id, title, single = false, hint, why, html = false } = Astro.props;
 ---
 
-<section data-step role="group" aria-label={title ?? 'Question'} data-step-id={id} data-choice data-single={String(single)}>
+<section id={html ? undefined : anchorOf({ id })} data-step role="group" aria-label={title ?? 'Question'} data-step-id={id} data-choice data-single={String(single)}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />

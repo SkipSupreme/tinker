@@ -5,6 +5,8 @@ import StartHere from '../../components/course/StartHere.astro';
 import { aboutCourse } from '../../lib/about';
 import { duration, loadCourse } from '../../lib/course';
 
+import steps from '../../generated/steps.json';
+
 const course = await loadCourse();
 const { arcs, modules, lessons } = course;
 const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
@@ -33,6 +35,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     <input id="find" class="textbox" type="search" placeholder="softmax, slope, dot product" autocomplete="off" enterkeyhint="search" data-find-box />
     <p role="status" data-found></p>
   </div>
+  <ol class="lessons hits" data-hits hidden></ol>
 
   <div class="map" data-map>
     <div class="river" aria-hidden="true"></div>
@@ -57,9 +60,9 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
                 </span>
                 <span class="chevron" aria-hidden="true" />
               </summary>
-              <ol>
+              <ol class="lessons">
                 {m.lessons.map((l) => (
-                  <li data-lesson={l.slug} data-words={[l.title, l.summary, m.title, ...l.concepts].join(' ').toLowerCase()}>
+                  <li data-lesson={l.slug} data-steps={steps[l.slug as keyof typeof steps].length} data-concepts={l.concepts.join(', ')}>
                     <a href={l.href}>
                       <span class="tick" aria-hidden="true" />
                       <span class="lesson-words">
@@ -84,6 +87,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
 <script>
   import peek from '../../assets/otter/peek.webp';
   import { onSession } from '../../lib/auth-state';
+  import { findLessons, type SearchedLesson, type SearchedStep } from '../../lib/find-lessons';
   import { showDue } from '../../lib/lesson/account';
   import { nextLesson, showProgress } from '../../lib/my-progress';
   import { hasOwnStorage } from '../../lib/safari';
@@ -111,7 +115,8 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   /* Progress, and the otter at the module the learner is in. */
   const otter = Object.assign(new Image(), { src: peek.src, alt: '', className: 'otter', width: peek.width, height: peek.height });
   modules[0].querySelector('[data-stone]')!.appendChild(otter);
-  const order = lessons.map((el) => ({ slug: el.dataset.lesson!, module: el.closest<HTMLElement>('[data-module]')!.dataset.module! }));
+  const moduleOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-module]')!;
+  const order = lessons.map((el) => ({ slug: el.dataset.lesson!, module: moduleOf(el).dataset.module!, steps: Number(el.dataset.steps) }));
   showProgress((progress) => {
     for (const el of lessons) {
       const at = progress.lessons.get(el.dataset.lesson!);
@@ -125,6 +130,8 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
       m.toggleAttribute('data-finished', done === inside.length);
       m.querySelector('[data-done]')!.textContent = done === 0 ? '' : done === inside.length ? 'Finished' : `${done} finished`;
     }
+    // The marks in a list of hits are copies.
+    if (document.querySelector('[data-hits] li')) search();
     const next = nextLesson(order, progress);
     const here = next && modules.find((m) => m.dataset.module === order.find((l) => l.slug === next)!.module);
     if (!here) return;
@@ -137,31 +144,53 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     onSession((user) => (document.querySelector<HTMLElement>('[data-installed]')!.hidden = user !== null || items('lesson').length > 0));
   }
 
-  /* Search. Every word typed has to turn up somewhere in the lesson. */
+  /* Search. The hits stand under each other, without the map around them. */
   const box = document.querySelector<HTMLInputElement>('[data-find-box]')!;
   const found = document.querySelector<HTMLElement>('[data-found]')!;
-  let openBefore: Set<HTMLDetailsElement> | null = null;
-  function search(): void {
-    const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const searching = words.length > 0;
-    if (searching) leaveOpen = true;
-    if (searching) openBefore ??= new Set(modules.filter((m) => m.open));
-    let hits = 0;
-    for (const el of lessons) {
-      const hit = words.every((w) => el.dataset.words!.includes(w));
-      el.hidden = !hit;
-      if (hit) hits += 1;
-    }
-    for (const m of modules) {
-      m.hidden = !m.querySelector('[data-lesson]:not([hidden])');
-      if (searching) m.open = !m.hidden;
-      else if (openBefore) m.open = openBefore.has(m);
-    }
-    for (const arc of map.querySelectorAll<HTMLElement>('[data-arc]')) arc.hidden = !arc.querySelector('[data-module]:not([hidden])');
-    if (!searching) openBefore = null;
-    map.hidden = hits === 0;
-    found.textContent = !searching ? '' : hits === 0 ? 'No lesson matches that. Try fewer words.' : hits === 1 ? 'One lesson' : `${hits} lessons`;
+  const hitList = document.querySelector<HTMLElement>('[data-hits]')!;
+  const text = (el: Element, part: string) => el.querySelector(part)!.textContent!.trim();
+  const rows = new Map(lessons.map((el) => [el.dataset.lesson!, el]));
+  let index = new Map<string, SearchedLesson>(
+    lessons.map((el) => [
+      el.dataset.lesson!,
+      { title: text(el, '.lesson-title'), summary: text(el, '.lesson-about'), module: text(moduleOf(el), 'h3'), concepts: el.dataset.concepts!.split(', '), steps: [] },
+    ]),
+  );
+  let isComplete = false;
+  /** What every step says is only for people who search. Until it's here, or if it can't come, titles and summaries have to do. */
+  async function loadSteps(): Promise<void> {
+    if (isComplete) return;
+    isComplete = true;
+    const { default: all } = (await import('../../generated/steps.json')) as { default: Record<string, SearchedStep[]> };
+    index = new Map([...index].map(([slug, lesson]) => [slug, { ...lesson, steps: all[slug] ?? [] }]));
+    search();
   }
+
+  function search(): void {
+    const typed = box.value.trim();
+    const hits = findLessons(index, typed);
+    const isSearching = typed !== '';
+    map.hidden = isSearching;
+    hitList.hidden = hits.length === 0;
+    hitList.replaceChildren(
+      ...hits.map(({ slug, step }) => {
+        const row = rows.get(slug)!;
+        const hit = row.cloneNode(true) as HTMLElement;
+        const where = document.createElement('p');
+        where.textContent = `${text(moduleOf(row), '[data-stone]')}. ${text(moduleOf(row), 'h3')}${step ? ', in ' : ''}`;
+        if (step) where.appendChild(Object.assign(document.createElement('a'), { href: `/lessons/${slug}/#${step.id}`, textContent: step.title }));
+        hit.appendChild(where);
+        return hit;
+      }),
+    );
+    found.textContent = !isSearching ? '' : hits.length === 0 ? 'No lesson has that in it. Try another word for it.' : hits.length === 1 ? 'One lesson' : `${hits.length} lessons`;
+    // For the way back from a lesson, and for a link to a search.
+    const address = new URL(location.href);
+    if (isSearching) address.searchParams.set('q', typed);
+    else address.searchParams.delete('q');
+    if (address.href !== location.href) history.replaceState(null, '', address);
+  }
+  box.addEventListener('focus', () => void loadSteps().catch(() => {}));
   box.addEventListener('input', search);
   box.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !box.value) return;
@@ -169,8 +198,11 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     box.value = '';
     search();
   });
-  // The browser may have put an earlier search back in the box.
-  if (box.value) search();
+  box.value = new URL(location.href).searchParams.get('q') ?? box.value;
+  if (box.value) {
+    search();
+    void loadSteps().catch(() => {});
+  }
 </script>
 
 <style>
@@ -214,6 +246,8 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     cursor: pointer;
   }
   .find p { margin: 0; color: var(--site-fg-muted); }
+  .hits { max-width: 46rem; }
+  .hits :global(p) { margin: -0.5rem 0 0.9rem calc(1.4rem + 0.75rem); font-size: 0.9375rem; color: var(--site-fg-muted); }
 
   /* The river runs down the left, and each module is a stone in it. */
   .map {
@@ -310,14 +344,15 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     font-weight: 600;
   }
 
-  .module ol {
-    margin: 0 0 1.25rem calc(var(--stone) + var(--gap));
+  .lessons {
+    margin: 0;
     padding: 0;
     list-style: none;
     border-top: 1px solid var(--site-border);
   }
-  .module li { margin: 0; border-bottom: 1px solid var(--site-border); }
-  .module li a {
+  .module .lessons { margin: 0 0 1.25rem calc(var(--stone) + var(--gap)); }
+  .lessons li { margin: 0; border-bottom: 1px solid var(--site-border); }
+  .lessons li > a {
     display: grid;
     grid-template-columns: 1.4rem minmax(0, 1fr) auto;
     gap: 0 0.75rem;
@@ -326,7 +361,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     text-decoration: none;
   }
   .lesson-title { display: block; font-weight: 600; }
-  .module li a:hover .lesson-title { text-decoration: underline; text-underline-offset: 3px; }
+  .lessons li > a:hover .lesson-title { text-decoration: underline; text-underline-offset: 3px; }
   .lesson-about { display: block; max-width: 62ch; font-size: 0.95rem; color: var(--site-fg-muted); }
   .lesson-size { font-size: 0.9rem; color: var(--site-fg-muted); white-space: nowrap; }
   .tick {

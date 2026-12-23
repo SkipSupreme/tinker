@@ -1,6 +1,6 @@
 /**
- * Reads the questions out of lesson files with the MDX parser the site itself
- * uses, checks them, and renders them for the review page.
+ * Reads the steps and the questions out of lesson files with the MDX parser the
+ * site itself uses, checks them, and renders the questions for the review page.
  */
 import rehypeKatex from 'rehype-katex';
 import rehypeStringify from 'rehype-stringify';
@@ -14,6 +14,7 @@ import { unified } from 'unified';
 import { findMistake, gradeNumber, readNumber } from '../src/lib/answer.ts';
 import { renderInline } from '../src/lib/inline-markup.ts';
 import { keepTogether } from '../src/lib/keep-together.ts';
+import { anchorOf } from '../src/lib/lesson/anchor.ts';
 import { nameFormulas } from '../src/lib/speak.ts';
 
 const ID = /^([a-z][a-z0-9-]*)#([A-Za-z0-9-]+)$/;
@@ -108,7 +109,20 @@ export const widgetsIn = (content) =>
 
 const inline = (text) => (text === undefined ? null : renderInline(text));
 
-const targetOf = ({ answer, tolerance = 0, percent = false }) => ({ answer, tolerance, percent });
+const targetOf = ({ answer, tolerance = 0, percent = false, calculator = tolerance > 0 }) => ({ answer, tolerance, percent, calculator });
+
+/** Nodes with words that run on, and everything else is a block of its own. */
+const RUNS_ON = new Set(['paragraph', 'heading', 'tableCell', 'strong', 'emphasis', 'link']);
+/** What a piece of a lesson says, without formulas and widgets. */
+const textOf = (node) => (node.type === 'text' || node.type === 'inlineCode' ? node.value : (node.children ?? []).map(textOf).join(RUNS_ON.has(node.type) ? '' : ' '));
+/** The words a step introduces, which lessons print in bold. A whole sentence in bold is something else. */
+const termsIn = (nodes) =>
+  nodes
+    .filter((n) => n.type === 'strong' && !n.children.some((c) => c.type === 'inlineMath'))
+    .map((n) => textOf(n).replace(/\s+/g, ' ').trim().replace(/[.,:]$/, ''))
+    .filter((term) => term.length <= 40 && !term.endsWith('?'));
+/** The names in its code, such as nn.Linear and zero_grad. */
+const codeIn = (nodes) => [...new Set(nodes.filter((n) => n.type === 'inlineCode' || n.type === 'code').flatMap((n) => n.value.match(/[a-z_][\w.]*\w\w/gi) ?? []))];
 
 /** What is wrong with a question, or nothing. Yields one message per problem. */
 function* problems(tag, props, choices) {
@@ -117,7 +131,7 @@ function* problems(tag, props, choices) {
   }
   for (const [name, value] of [props, ...choices.map((c) => c.props)].flatMap(Object.entries)) {
     // single="false" is a string, and the page would take it for yes.
-    if (['single', 'correct', 'percent'].includes(name) && typeof value !== 'boolean') yield `${name} is either there or not, so write it without a value`;
+    if (['single', 'correct', 'percent', 'calculator'].includes(name) && typeof value !== 'boolean') yield `${name} is either there or not, so write it without a value`;
   }
   // The three kinds of help that DESIGN.md asks for.
   if (props.hint === undefined) yield 'has no hint';
@@ -151,12 +165,14 @@ function* problems(tag, props, choices) {
 }
 
 /**
- * Every question in the given files, ready for the review page.
+ * Every question in the given files, ready for the review page, and the steps of
+ * every lesson with the words that the search looks for.
  * @param {{ filename: string, content: string }[]} files
- * @returns {{ questions: Record<string, object>, errors: string[] }}
+ * @returns {{ questions: Record<string, object>, steps: Record<string, object[]>, errors: string[] }}
  */
 export function readQuestions(files) {
   const questions = {};
+  const steps = {};
   const firstSeen = new Map();
   const errors = [];
 
@@ -171,6 +187,10 @@ export function readQuestions(files) {
     }
 
     const titles = new Set();
+    const anchors = new Set();
+    /** The last step that wasn't a question. */
+    let explained = null;
+    steps[slug] = [];
     for (const node of walk(tree)) {
       if (!isComponent(node) || !['Step', 'StepCheck', 'StepChoice'].includes(node.name)) continue;
       const where = `${filename}:${node.position.start.line}`;
@@ -180,8 +200,14 @@ export function readQuestions(files) {
         // What a learner has done is kept under the title of the step.
         if (titles.has(props.title)) fail(`there is already a step called "${props.title}"`);
         else if (props.title) titles.add(props.title);
+        const anchor = anchorOf(props);
+        const said = [...walk(node)];
+        steps[slug].push({ id: anchor, title: props.title, terms: termsIn(said), code: codeIn(said) });
         if (node.name === 'Step') {
           if (!props.title) fail('<Step> has no title');
+          else if (anchors.has(anchor)) fail(`there is already a step at #${anchor}`);
+          anchors.add(anchor);
+          explained = anchor;
           continue;
         }
         const { id } = props;
@@ -195,7 +221,9 @@ export function readQuestions(files) {
         if (firstSeen.has(id)) fail(`id "${id}" is already used at ${firstSeen.get(id)}`);
         firstSeen.set(id, where);
 
-        const inside = [...walk(node)].slice(1).filter(isComponent);
+        if (anchors.has(anchor)) fail(`there is already a step at #${anchor}`);
+        anchors.add(anchor);
+        const inside = said.slice(1).filter(isComponent);
         const choices = inside
           .filter((n) => n.name === 'Choice')
           .map((n) => ({ props: readProps(n), html: render(n) }));
@@ -204,6 +232,8 @@ export function readQuestions(files) {
         const shared = {
           lessonSlug: slug,
           title: props.title ?? null,
+          /** Where to read it again. */
+          explained,
           promptHTML: render(node),
           hint: inline(props.hint),
           why: inline(props.why),
@@ -230,5 +260,5 @@ export function readQuestions(files) {
       }
     }
   }
-  return { questions, errors };
+  return { questions, steps, errors };
 }

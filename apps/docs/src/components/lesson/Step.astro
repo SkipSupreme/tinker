@@ -1,16 +1,23 @@
 ---
+/**
+ * One step of a lesson. Its title is its name in the learner's record and in the
+ * address of the page, so a new title is a new step.
+ */
+import { anchorOf } from '../../lib/lesson/anchor';
+
 interface Props {
-  title?: string;
+  title: string;
 }
 const { title } = Astro.props;
 ---
 
-<section data-step role="group" aria-label={title}>
-  {title && <h2 class="step-title">{title}</h2>}
+<section id={anchorOf({ title })} data-step role="group" aria-label={title}>
+  <h2 class="step-title">{title}</h2>
   <div class="step-body">
     <slot />
   </div>
   <div class="step-next">
     <button type="button" class="button go" data-continue>Continue</button>
+    <span class="or-enter">or press Enter</span>
   </div>
 </section>

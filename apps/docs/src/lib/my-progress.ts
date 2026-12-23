@@ -19,14 +19,37 @@ export function showProgress(show: (progress: Progress) => void): void {
   onSession(() => void restore());
 }
 
-/** What to open next: the lesson they were in last, or the one after it. Null for somebody new, and when there is nothing left. */
-export function nextLesson(course: readonly { slug: string; module: string }[], { lessons, placement }: Progress): string | null {
-  const seen = (slug: string) => lessons.get(slug)?.lastSeen ?? -1;
-  const last = course.reduce((a, b, i) => (seen(b.slug) > seen(course[a].slug) ? i : a), 0);
-  const start = course.findIndex((l) => l.module === placement?.entry_module);
-  // The quiz counts until they have opened a lesson after it.
-  const from = placement && start >= 0 && Date.parse(placement.taken_at) > seen(course[last].slug) ? start : seen(course[last].slug) >= 0 ? last : -1;
-  if (from < 0) return null;
-  const todo = (l: { slug: string }) => !lessons.get(l.slug)?.finished;
+/** A lesson as far as finding the way needs it. */
+export interface Stop {
+  slug: string;
+  module: string;
+  /** How many steps it has. */
+  steps: number;
+}
+
+/** They are in the middle of it, for the first time or once more. */
+const isHalfDone = (r: LessonRecord, steps: number) => r.steps.length > 0 && r.steps.length < steps && (r.finished === null || r.restarts > 0);
+
+/**
+ * What to open next: the lesson they are in the middle of, or the first one after it
+ * that isn't done. Null for somebody new, and when there is nothing left. Doing a step
+ * is what moves somebody's place. A look at a lesson only counts when they haven't left
+ * another one half done, and it doesn't undo what the quiz said.
+ */
+export function nextLesson(course: readonly Stop[], { lessons, placement }: Progress): string | null {
+  const seen = course.flatMap((stop, at) => {
+    const record = lessons.get(stop.slug);
+    return record ? [{ at, stop, record, hasBegun: record.steps.length > 0 || record.finished !== null }] : [];
+  });
+  type Seen = (typeof seen)[number];
+  const newest = (some: readonly Seen[]) => some.reduce<Seen | null>((a, b) => (a && a.record.lastSeen >= b.record.lastSeen ? a : b), null);
+  const last = newest(seen.filter((s) => s.hasBegun));
+  const start = course.findIndex((stop) => stop.module === placement?.entry_module);
+  const quizIsNews = placement && start >= 0 && Date.parse(placement.taken_at) > (last?.record.lastSeen ?? -1);
+  // Finished before, so looking for what is left would miss it.
+  if (last && !quizIsNews && last.record.finished !== null && isHalfDone(last.record, last.stop.steps)) return last.stop.slug;
+  const from = quizIsNews ? start : last?.record.finished === null ? last.at : newest(seen)?.at;
+  if (from === undefined) return null;
+  const todo = (stop: Stop) => !lessons.get(stop.slug)?.finished;
   return (course.slice(from).find(todo) ?? course.find(todo))?.slug ?? null;
 }

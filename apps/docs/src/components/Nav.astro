@@ -19,6 +19,8 @@ const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') 
       <img src={peek.src} width={peek.width} height={peek.height} alt="" class="brand-mark" />
       <span class="wordmark">Tinker</span>
     </a>
+    {/* Where they are, on a page with a place in it. */}
+    <slot name="place" />
 
     <div class="spacer"></div>
 
@@ -72,6 +74,7 @@ const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') 
     display: inline-flex;
     align-items: center;
     align-self: stretch;
+    flex-shrink: 0;
     gap: 0.5rem;
     color: var(--site-fg);
     text-decoration: none;

@@ -44,13 +44,27 @@ test.describe('course', () => {
   test('finds a lesson by what is in it', async ({ page }) => {
     await page.goto('/lessons');
     const box = page.getByLabel('Find a lesson');
+    const hits = page.locator('[data-hits] li');
     await box.fill('dot product');
-    await expect(page.locator('[data-lesson="dot-products"]')).toBeVisible();
-    await expect(page.locator('[data-lesson="quantities-live-on-a-line"]')).toBeHidden();
+    await expect(hits.first()).toHaveAttribute('data-lesson', 'dot-products');
+    await expect(page.locator('[data-map]')).toBeHidden();
     await box.fill('zebra crossing');
-    await expect(page.getByText('No lesson matches that. Try fewer words.')).toBeVisible();
+    await expect(page.getByText('No lesson has that in it.')).toBeVisible();
     await box.press('Escape');
     await expect(page.locator('[data-module]').first()).toBeVisible();
+    await expect(hits).toHaveCount(0);
+  });
+
+  test('finds the step that explains a word, and keeps the search for the way back', async ({ page }) => {
+    await page.goto('/lessons');
+    await page.getByLabel('Find a lesson').fill('Logits');
+    const step = page.locator('[data-hits] p a').first();
+    await expect(step).toHaveText('Where the chances come from');
+    await step.click();
+    await expect(page.locator('#where-the-chances-come-from')).toBeInViewport();
+    await page.goBack();
+    await expect(page.getByLabel('Find a lesson')).toHaveValue('Logits');
+    await expect(step).toBeVisible();
   });
 
   test('a link to a module opens it', async ({ page }) => {

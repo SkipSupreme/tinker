@@ -155,7 +155,7 @@ Sound answers an action and never plays on load. It is on by default, off by def
 Mastery comes first: what you can do now, and what is ready to review. A module is finished when its lessons are finished. A skill counts as retained while its predicted recall is 90% or better.
 
 - Progress works without an account, and moves into one when you create it.
-- Lessons remember the step you were on.
+- Lessons remember the step you were on, and "Continue" opens it. Only doing a step moves your place. Looking something up in another lesson doesn't, and it doesn't undo what the quiz said either.
 - Nothing expires, and there is no streak, league, badge or leaderboard. Adults studying at night do not need another thing to fall behind on.
 - No flames.
 - Finishing something is a moment. Leaving is not. Close a lesson halfway, turn off emails or stop for a year, and nothing asks why.
@@ -171,11 +171,15 @@ Most lessons take 10 to 20 minutes, and none takes more than half an hour. A les
 
 The last step says where the idea shows up in the transformer they will train.
 
-**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. So is `0,75`, because half the world writes a comma there, which makes `1,835` right for 1.835 as well as for 1835. Accept nothing else. Only an answer that has to be rounded gets a `tolerance`, and only a question that asks for a percentage gets `percent`, which reads 37.5 as 37.5%. Every question carries three kinds of help:
+The bar says "Step 4 of 13", and a press on it opens the list of steps. Every step has an address, `/lessons/vectors/#adding-arrows`, and an address opens its step for anybody, whether they have got that far or not. A step's title is its name there and in the learner's record, so change one only for a reason. Enter presses the green button of the step you are on, and a digit goes into its box.
+
+**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. So is `0,75`, because half the world writes a comma there, which makes `1,835` right for 1.835 as well as for 1835. Accept nothing else. Only an answer that has to be rounded gets a `tolerance`, and only a question that asks for a percentage gets `percent`, which reads 37.5 as 37.5%. A box with a tolerance calculates, so `-ln(0.13)` is an answer and nobody has to look for a calculator. Where the calculation is the question ("Without a calculator, what is log 300?") switch it off with `calculator={false}`. Every question carries three kinds of help:
 
 - `hint` points at the next move. It never gives the answer away.
 - `mistakes`, or `why` on a wrong choice, answers one particular wrong answer. It says what the learner did, then turns them around.
 - `why` comes after the right answer and says what makes it right.
+
+"Show me the answer" is there after three different wrong tries, or as soon as the hint is open. The same wrong answer twice is one try. Afterward a learner can ask what is wrong with the other options, and can try the question again. That second try counts for nothing, because an answer given minutes later says little about what will still be there in a month.
 
 A question keeps its `id` for life, because people's review schedules hang on it. Ask something different and it gets a new one.
 

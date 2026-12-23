@@ -12,6 +12,7 @@ describe('reading questions', () => {
     expect(only(CHECK)).toEqual({
       lessonSlug: 'slopes',
       title: 'Try it',
+      explained: null,
       promptHTML: '<p>What is the slope?</p>',
       hint: 'Rise over run.',
       why: 'It goes up 3 for every 1 across.',
@@ -20,9 +21,32 @@ describe('reading questions', () => {
       answer: 3,
       tolerance: 0,
       percent: false,
+      calculator: false,
       answerLabel: 'Answer',
       mistakes: [{ value: 1 / 3, says: 'Upside down.' }],
     });
+  });
+
+  it('knows the steps of a lesson, their words and their addresses', () => {
+    const { steps, questions, errors } = readQuestions([
+      lesson('<Step title="What\'s a **slope**, in `np.diff`?">\n**Rise** over run, or $\\frac{a}{b}$. **What is it here?** Try `np.diff(y)`.\n</Step>\n\n<Step title="Steeper">\nx\n</Step>\n\n' + CHECK),
+    ]);
+    expect(errors).toEqual([]);
+    expect(steps.slopes).toEqual([
+      { id: 'whats-a-slope-in-npdiff', title: "What's a **slope**, in `np.diff`?", terms: ['Rise'], code: ['np.diff'] },
+      { id: 'steeper', title: 'Steeper', terms: [], code: [] },
+      { id: 'one', title: 'Try it', terms: [], code: [] },
+    ]);
+    expect(questions['slopes#one']).toMatchObject({ explained: 'steeper' });
+  });
+
+  it('refuses two steps at the same address', () => {
+    expect(errorsIn(`<Step title="One">\nx\n</Step>\n\n${CHECK}`)).toEqual(['slopes.mdx:5 - there is already a step at #one']);
+  });
+
+  it('gives a box that calculates to answers that have to be rounded, unless the author says no', () => {
+    const calculates = (more: string) => only(CHECK.replace('answer={3}', `answer={3} ${more}`)).calculator;
+    expect([calculates(''), calculates('tolerance={0.1}'), calculates('tolerance={0.1} calculator={false}'), calculates('calculator')]).toEqual([false, true, false, true]);
   });
 
   it('reads negative answers, known mistakes and explanations', () => {

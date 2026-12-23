@@ -28,6 +28,10 @@ const render = (text: string) => (html ? text : renderInline(text));
   {hint && <button type="button" class="button quiet" data-hint-button>Give me a hint</button>}
   <button type="button" class="button quiet" data-give-up hidden>Show me the answer</button>
 </div>
+<div class="ask-after">
+  <button type="button" class="button quiet" aria-expanded="false" data-others hidden></button>
+  <button type="button" class="button quiet" data-try-again>Try it again</button>
+</div>
 <div class="step-next" data-next hidden>
   <button type="button" class="button go" data-onward>Continue</button>
   <span class="ask-ratings" data-ratings hidden>

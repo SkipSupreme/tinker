@@ -6,11 +6,13 @@ import { startedOver, stepsDone, withStep, type LessonRecord } from '../lesson-r
 import { showProgress } from '../my-progress';
 import { glideTo } from '../scroll';
 import { play } from '../sound';
-import { isKept } from '../storage';
+import { isKept, readStored, store } from '../storage';
+import { LS_KEY } from '../storage-keys';
 import { flush } from '../sync';
 import { addAnswer, lessonPage, read } from '../work';
 import { mountKeyIdea, mountSaveLesson, showDue } from './account';
 import { loadFormulaFonts } from './formula-fonts';
+import { listenForKeys } from './keyboard';
 import { startQuestion, type Question } from './questions';
 
 const STUCK_AFTER_MS = 60_000;
@@ -20,6 +22,8 @@ const BUSY = ['input', 'keydown', 'pointerdown'];
 const COUNTS_AS_A_VISIT_MS = 2_000;
 /** What is on the screen loads first. */
 const LOOK_AHEAD_AFTER_MS = 1_000;
+/** The address that "Continue" on the course page leads to. */
+const HERE = '#here';
 
 /** What a step is called in the learner's record. With its place instead, adding one would move everybody's bookmark. */
 const nameOf = (step: HTMLElement): string => step.dataset.stepId?.split('#')[1] ?? step.querySelector('.step-title')!.textContent!.trim();
@@ -39,7 +43,10 @@ export function startLesson(root: HTMLElement): void {
   const onward = [...finishCard.querySelectorAll<HTMLElement>('[data-next-up]')];
   const leftOver = find('left-over');
   const track = find('lesson-track');
+  /** The list of steps in the bar, with where they are on the button that opens it. */
+  const list = find<HTMLDetailsElement>('steps');
   const counter = find('step-counter');
+  const entries = [...list.querySelectorAll('li')];
   const resume = find('resume');
   const showAll = find('show-all');
   const unkept = find('unkept');
@@ -54,6 +61,8 @@ export function startLesson(root: HTMLElement): void {
   /** Null until the server has said. */
   let signedIn: boolean | null = null;
   let lookAhead = 0;
+  /** When the page last went somewhere by itself. */
+  let movedAt = -Infinity;
 
   const isFinished = (lesson: string) => !!read('lesson', lesson)?.data.finished;
   const nextUp = () => onward.find((el) => !inModule.includes(el.dataset.nextUp!) || !isFinished(el.dataset.nextUp!))!;
@@ -83,13 +92,19 @@ export function startLesson(root: HTMLElement): void {
     const finished = at === -1;
     const count = done.filter(Boolean).length;
     steps.forEach((step, i) => (step.dataset.state = done[i] ? 'done' : i === at ? 'open' : 'later'));
+    entries.forEach((entry, i) => {
+      entry.dataset.state = steps[i].dataset.state;
+      entry.querySelector('a')!.ariaCurrent = i === at ? 'step' : null;
+      entry.querySelector('[data-state-words]')!.textContent = done[i] ? ', done' : '';
+    });
     root.classList.toggle('is-finished', finished);
-    counter.textContent = finished ? `All ${steps.length} steps done` : `Step ${at + 1} of ${steps.length}`;
+    counter.textContent = finished ? `${steps.length} of ${steps.length} steps` : `Step ${at + 1} of ${steps.length}`;
     track.style.setProperty('--done', String(count / steps.length));
     track.setAttribute('aria-valuenow', String(count));
     resume.hidden = at < 1;
     resume.textContent = `Pick up at step ${at + 1}`;
     showAll.hidden = finished;
+    if (goesHere && at > 0) goHere();
     unkept.hidden = isKept() || signedIn !== false;
     const moduleDone = inModule.every(isFinished);
     finishCard.dataset.level = moduleDone ? 'module' : 'lesson';
@@ -116,8 +131,35 @@ export function startLesson(root: HTMLElement): void {
   }
 
   function show(el: HTMLElement, block: ScrollLogicalPosition) {
+    movedAt = performance.now();
     glideTo(el, block);
     el.focus({ preventScroll: true });
+  }
+  /** Without a glide, for a page that has only just opened. */
+  function openAt(step: HTMLElement) {
+    step.scrollIntoView({ block: 'start', behavior: 'instant' });
+    step.focus({ preventScroll: true });
+  }
+
+  /** They pressed Continue on the course page. The account can take a moment to say how far they were, and by then they may have started to read. */
+  let goesHere = location.hash === HERE;
+  function goHere() {
+    goesHere = false;
+    // After whatever is being drawn now, or the step isn't there yet.
+    queueMicrotask(() => openAt(steps[open()]));
+  }
+  if (goesHere) history.replaceState(null, '', location.pathname + location.search);
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) addEventListener(type, () => (goesHere = false), { once: true, passive: true });
+
+  function showEvery(on: boolean) {
+    root.classList.toggle('is-showing-all', on);
+    showAll.textContent = on ? 'Show one step at a time' : 'Show every step';
+  }
+  /** The step that the address names. If they haven't got there yet, the others come out with it. */
+  function atAddress(): HTMLElement | undefined {
+    const step = steps.find((s) => `#${s.id}` === location.hash);
+    if (step?.dataset.state === 'later') showEvery(true);
+    return step;
   }
 
   function moveOn(from: number) {
@@ -164,9 +206,32 @@ export function startLesson(root: HTMLElement): void {
 
   resume.addEventListener('click', () => show(steps[open()], 'start'));
 
+  showEvery(readStored(LS_KEY.everyStep) === '1');
   showAll.addEventListener('click', () => {
-    const on = root.classList.toggle('is-showing-all');
-    showAll.textContent = on ? 'Show one step at a time' : 'Show every step';
+    const on = !root.classList.contains('is-showing-all');
+    // It stays that way in the next lesson.
+    store(LS_KEY.everyStep, on ? '1' : null);
+    showEvery(on);
+  });
+
+  list.addEventListener('click', (e) => {
+    const to = (e.target as Element).closest('a')?.hash;
+    if (!to?.startsWith('#') || !steps.some((s) => `#${s.id}` === to)) return;
+    list.open = false;
+    // The address is the same as before, so the browser won't say that it has changed.
+    if (to === location.hash) show(atAddress()!, 'start');
+  });
+  const isOutside = (target: EventTarget | null) => !(target instanceof Node && list.contains(target));
+  document.addEventListener('pointerdown', (e) => list.open && isOutside(e.target) && (list.open = false));
+  list.addEventListener('focusout', (e) => e.relatedTarget && isOutside(e.relatedTarget) && (list.open = false));
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !list.open) return;
+    list.open = false;
+    list.querySelector('summary')!.focus();
+  });
+  window.addEventListener('hashchange', () => {
+    const step = atAddress();
+    if (step) show(step, 'start');
   });
 
   // It takes two presses, so a stray one costs nothing. Going anywhere else in between takes the first one back.
@@ -204,6 +269,9 @@ export function startLesson(root: HTMLElement): void {
     wasFinished = finished;
   });
   offerHelpLater();
+  const named = atAddress();
+  if (named) openAt(named);
+  listenForKeys(root, () => movedAt);
 
   const allDone = root.querySelector<HTMLAnchorElement>('[data-all-done]');
   onSession((user) => {
@@ -214,14 +282,14 @@ export function startLesson(root: HTMLElement): void {
     render();
   });
 
-  // A tab that opened in the background isn't a visit.
+  // A tab that opened in the background isn't a visit. And another look at a lesson says nothing about where they are in the course.
   let seenFor = 0;
   const clock = window.setInterval(() => {
     if (document.hidden) return;
     seenFor += 250;
     if (seenFor < COUNTS_AS_A_VISIT_MS) return;
     clearInterval(clock);
-    save();
+    if (!mine.now()) save();
   }, 250);
 
   mountKeyIdea(root);

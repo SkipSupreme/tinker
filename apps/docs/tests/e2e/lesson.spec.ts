@@ -9,7 +9,14 @@ const [MODULE_END, REST] = ['variables-expressions-equations', ['quantities-live
 const step = (page: Page, n: number) => page.locator('[data-step]').nth(n - 1);
 const next = (page: Page, n: number) => step(page, n).locator('[data-continue]').click();
 const counter = (page: Page) => page.locator('[data-step-counter]');
-const everyStep = (page: Page) => page.getByRole('button', { name: 'Show every step' }).click();
+/** The lesson's script has run. Until then the page only looks ready. */
+const started = (page: Page) => expect(step(page, 1)).toHaveAttribute('data-state', /./);
+const openList = (page: Page) => page.locator('[data-steps] summary').click();
+async function everyStep(page: Page): Promise<void> {
+  await openList(page);
+  await page.getByRole('button', { name: 'Show every step' }).click();
+  await page.keyboard.press('Escape');
+}
 /** The files these come in. */
 const [PLAYER, WIDGET] = [/\/Lesson\.astro[._?].*script/, /\/LnPlacementGrad\.(svelte|[^/]*\.js)/];
 
@@ -29,8 +36,7 @@ const finish = (page: Page, slugs: string[], record: Partial<LessonRecord> = {})
   );
 /** Everything in the open lesson is done but the first step. */
 async function doAllButTheFirst(page: Page, slug: string): Promise<void> {
-  // Before the script has run, the end of the page may not be there yet.
-  await expect(counter(page)).toContainText('Step 1 of');
+  await started(page);
   const steps = await page.locator('[data-step]').evaluateAll((all) => all.slice(1).map((s) => (s as HTMLElement).dataset.stepId?.split('#')[1] ?? s.querySelector('.step-title')!.textContent!.trim()));
   await finish(page, [slug], { finished: null, steps });
   await page.reload();
@@ -76,6 +82,113 @@ test('starting over clears the lesson for good, and what was typed in it', async
   await expect(counter(page)).toContainText('Step 1 of');
   await next(page, 1);
   await expect(step(page, 2).locator('[data-input]')).toHaveValue('');
+});
+
+test('the list in the bar leads to any step, and marks the ones that are done', async ({ page }) => {
+  await page.goto(LESSON);
+  await next(page, 1);
+  await openList(page);
+  const entry = (n: number) => page.locator('[data-steps] li').nth(n - 1);
+  await expect(entry(1).getByRole('link')).toHaveAccessibleName(/, done$/);
+  await expect(entry(2).getByRole('link')).toHaveAttribute('aria-current', 'step');
+  // One they haven't reached yet.
+  await entry(5).getByRole('link').click();
+  await expect(step(page, 5)).toBeInViewport();
+  await expect(step(page, 5)).toBeFocused();
+  await expect(page.locator('[data-steps] ol')).toBeHidden();
+  await expect(counter(page)).toContainText('Step 2 of');
+  await page.goBack();
+  await openList(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-steps] summary')).toBeFocused();
+});
+
+test('an address with a step in it opens that step', async ({ page }) => {
+  await page.goto(LESSON);
+  const id = await step(page, 4).getAttribute('id');
+  await page.goto('/lessons/');
+  await page.goto(`${LESSON}#${id}`);
+  await expect(step(page, 4)).toBeInViewport();
+  await expect(step(page, 4)).toBeFocused();
+  await expect(counter(page)).toContainText('Step 1 of');
+});
+
+test('Continue on the course page leads to the step they were on', async ({ page }) => {
+  await page.goto(LESSON);
+  await next(page, 1);
+  await expect(counter(page)).toContainText('Step 2 of');
+  await page.goto('/lessons/');
+  await page.locator('[data-start-go]').click();
+  await expect(step(page, 2)).toBeFocused();
+  await expect(step(page, 2)).toBeInViewport();
+  // Or a reload would jump there again.
+  expect(new URL(page.url()).hash).toBe('');
+});
+
+test('a lesson works with Enter and the number keys', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no keys');
+  await page.goto(LESSON);
+  await expect(step(page, 1).getByText('or press Enter')).toBeVisible();
+  await started(page);
+  // Enter only presses a button that they can see.
+  await step(page, 1).locator('[data-continue]').scrollIntoViewIfNeeded();
+  await page.keyboard.press('Enter');
+  await expect(counter(page)).toContainText('Step 2 of');
+  // The second press of two was meant for the step before.
+  await page.keyboard.press('Enter');
+  const box = step(page, 2).locator('[data-input]');
+  await expect(box).not.toBeFocused();
+  await page.waitForTimeout(450);
+  await page.keyboard.type('-4');
+  await expect(box).toHaveValue('-4');
+  await page.keyboard.press('Enter');
+  await expect(step(page, 2).locator('[data-onward]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(counter(page)).toContainText('Step 3 of');
+});
+
+test('the box calculates where an answer has to be rounded, and only there', async ({ page }) => {
+  await page.goto('/lessons/press-start/');
+  await everyStep(page);
+  const rounded = page.locator('[id="loss-as-equal-choices"]');
+  await rounded.locator('[data-input]').fill('exp(1.79)');
+  await rounded.locator('[data-check-button]').click();
+  await expect(rounded.locator('[data-feedback]')).toHaveText('Right. It comes to 5.989.');
+  await page.goto(LESSON);
+  await next(page, 1);
+  await step(page, 2).locator('[data-input]').fill('-2 - 2');
+  await step(page, 2).locator('[data-check-button]').click();
+  await expect(step(page, 2).locator('[data-feedback]')).toHaveText("That's a calculation. What does it come to?");
+});
+
+test('an answered question says what is wrong with the others, and can be tried again without a trace', async ({ page }) => {
+  await page.goto('/lessons/drawing-samples/');
+  await everyStep(page);
+  const question = page.locator('[data-choice][data-single="true"]').first();
+  const record = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => /:(lesson|answer):/.test(k)).sort()));
+  const check = question.locator('[data-check-button]');
+  await question.locator('[data-correct="true"]').click();
+  await check.click();
+  const wrong = await question.locator('[data-correct="false"]').count();
+  await question.getByRole('button', { name: /^Why not the other/ }).click();
+  await expect(question.locator('.option-note')).toHaveCount(wrong);
+  await question.getByRole('button', { name: 'Hide the notes' }).click();
+  await expect(question.locator('.option-note')).toHaveCount(0);
+  await question.locator('[data-onward]').click();
+  await expect(question).toHaveAttribute('data-state', 'done');
+
+  const before = await record();
+  await question.getByRole('button', { name: 'Try it again' }).click();
+  await expect(question.locator('[data-correct="true"]')).not.toBeChecked();
+  await question.locator('[data-correct="false"]').first().click();
+  await check.click();
+  await expect(question.locator('[data-feedback]')).not.toBeEmpty();
+  await question.locator('[data-correct="true"]').click();
+  await check.click();
+  await expect(question.locator('[data-feedback]')).toHaveText('Right.');
+  await expect(question.locator('[data-onward]')).toBeHidden();
+  await expect(question.getByRole('button', { name: 'Try it again' })).toBeFocused();
+  expect(await record()).toBe(before);
 });
 
 test('a screen reader hears which options were right, and nobody else sees it', async ({ page }) => {
@@ -243,6 +356,10 @@ test.describe('the offer of a hint', () => {
     await page.keyboard.press('Enter');
     await expect(offer(page)).toBeHidden();
     await expect(box).toBeFocused();
+    // Asked once, answered once.
+    await page.keyboard.press('Shift');
+    await page.clock.runFor(130_000);
+    await expect(offer(page)).toBeHidden();
   });
 
   test('waits until they are back', async ({ page }) => {
@@ -303,7 +420,7 @@ test('an early tap on a button that this lesson no longer has does nothing', asy
   await page.goto(LESSON, { waitUntil: 'commit' });
   await step(page, 1).locator('[data-continue]').click();
   go();
-  await expect(counter(page)).toContainText('steps done');
+  await expect(counter(page)).toHaveText(/^(\d+) of \1 steps$/);
   await page.waitForTimeout(500);
   await expect(page.locator('[data-finish]')).not.toBeFocused();
   await expect(page.locator('[data-finish]')).not.toBeInViewport();

@@ -1,9 +1,9 @@
 /** The two kinds of question. Lessons and the review page both use these. */
-import { findMistake, flipSign, gradeNumber, type Grade, type Target } from '../answer';
+import { findMistake, flipSign, gradeNumber, resultOf, type Grade, type Target } from '../answer';
 import { isAuthed } from '../auth-state';
-import { celebrateCorrect, shake } from '../celebrate';
+import { announce, celebrateCorrect, shake } from '../celebrate';
 import { radioAfter } from '../radios';
-import { glideTo } from '../scroll';
+import { glideIntoSight } from '../scroll';
 import { play } from '../sound';
 import type { Rating } from '../work';
 
@@ -16,10 +16,13 @@ const DIAGNOSIS: Record<Exclude<Grade, 'right'>, string> = {
   'wrong-sign': 'Right size, wrong sign.',
   'upside-down': "That's one over the answer. Which way up should it be?",
   'as-percent': "That's 100 times too big. If you meant a percentage, put a % behind it.",
+  shifted: 'Those are the right digits. Check where the decimal point goes.',
   wrong: 'Not that. Have another go.',
   'has-words': 'Only the number, please, with nothing behind it.',
+  calculation: "That's a calculation. What does it come to?",
   unreadable: "That doesn't read as a number. Something like 0.75, 3/4 or -2 works.",
 };
+const TRIED_BEFORE = "That one again? It's still not right.";
 
 let named = 0;
 const idOf = (el?: HTMLElement | null): string => (el ? (el.id ||= `asked-${++named}`) : '');
@@ -35,7 +38,7 @@ export interface Result {
 export interface Question {
   /** Back to unanswered. */
   reset(): void;
-  /** Shows the right answer without asking, for a lesson finished earlier. */
+  /** Shows the right answer without asking, for a lesson finished earlier. Leaves somebody alone who is trying it again. */
   settle(): void;
   /** Opens the hint. Null when there is none, or it is no longer needed. */
   hint(): (() => void) | null;
@@ -68,10 +71,14 @@ interface Kind {
   /** Puts the right answer in place and says it. */
   reveal(): string;
   shakes: HTMLElement;
+  /** What an answer is typed into, or the first thing to pick. */
+  first: HTMLElement;
+  /** What is wrong with each wrong option, where there is a note about it. */
+  notes?: { label: string; show(on: boolean): void };
 }
 
-/** Everything the two kinds share: feedback, the hint, giving up, moving on. */
-function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, triesBeforeAnswer = 3, afterAMiss = 'hard' }: QuestionOptions) {
+/** Everything the two kinds share: feedback, the hint, giving up, moving on, trying it again. */
+function ask(step: HTMLElement, area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, triesBeforeAnswer = 3, afterAMiss = 'hard' }: QuestionOptions) {
   const find = <T extends HTMLElement>(name: string) => area.querySelector<T>(`[data-${name}]`);
   const check = find<HTMLButtonElement>('check-button')!;
   /** Read out whenever it changes: what we say to the answer, and why that is right. */
@@ -84,19 +91,42 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
   const hint = find('hint');
   const hintButton = find('hint-button');
   const why = find('why');
-  let tries = 0;
-  /** The last wrong answer. Checking it again isn't another try. */
-  let last: string | null = null;
+  const others = find('others')!;
+  const tryAgain = find('try-again')!;
+  /** The wrong answers so far. One of them once more isn't another try. */
+  const tried = new Set<string>();
   let settled = false;
+  /** They have done this one, and want to see whether they still can. That leaves no trace. */
+  let practicing = false;
   let result: Result = { answer: '', rating: 'again' };
 
   const say = (tone: '' | 'good' | 'bad', html: string) => {
     feedback.dataset.tone = tone;
     feedback.innerHTML = html;
   };
+  const show = (state: 'asking' | 'settled') => {
+    settled = state === 'settled';
+    kind.lock(settled);
+    check.hidden = settled;
+    next.hidden = !settled;
+    const hintIsOpen = !!hint && !hint.hidden;
+    // Someone who has read the hint has done what they can.
+    giveUp.hidden = settled || (tried.size < triesBeforeAnswer && !hintIsOpen);
+    if (hintButton) hintButton.hidden = settled || hintIsOpen;
+    if (why) why.hidden = !settled;
+    if (why && hint && settled) hint.hidden = true;
+    others.hidden = !settled || !kind.notes;
+    if (!settled) showNotes(false);
+  };
+  function showNotes(on: boolean): void {
+    if (!kind.notes) return;
+    kind.notes.show(on);
+    others.ariaExpanded = String(on);
+    others.textContent = on ? 'Hide the notes' : kind.notes.label;
+  }
   const showHint = () => {
     if (hint) hint.hidden = false;
-    if (hintButton) hintButton.hidden = true;
+    show('asking');
     onActivity();
   };
   /** They asked for it, so the page goes there, and reading it out twice would be once too many. */
@@ -104,27 +134,36 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     find('hint-place')?.setAttribute('aria-live', 'off');
     showHint();
     hint?.focus({ preventScroll: true });
-    if (hint) glideTo(hint, 'nearest');
+    if (hint) glideIntoSight(hint);
   };
-  const show = (state: 'asking' | 'settled') => {
-    settled = state === 'settled';
-    kind.lock(settled);
-    check.hidden = settled;
-    next.hidden = !settled;
-    giveUp.hidden = settled || tries < triesBeforeAnswer;
-    if (hintButton) hintButton.hidden = settled || !hint!.hidden;
-    if (why) why.hidden = !settled;
-    if (why && hint && settled) hint.hidden = true;
+  const practice = (on: boolean) => {
+    practicing = on;
+    step.toggleAttribute('data-again', on);
   };
   const finish = () => {
     show('settled');
+    if (practicing) {
+      practice(false);
+      tryAgain.focus({ preventScroll: true });
+      glideIntoSight(said);
+      return;
+    }
     ratings.hidden = true;
     // Only an account has reviews to schedule.
     if (result.rating !== 'again') void isAuthed().then((yes) => (ratings.hidden = !yes));
     // A long explanation can push it off the screen.
     onward.focus({ preventScroll: true });
-    glideTo(onward, 'nearest');
+    glideIntoSight(onward);
     onActivity();
+  };
+  const reset = () => {
+    tried.clear();
+    if (hint) hint.hidden = true;
+    find('hint-place')?.setAttribute('aria-live', 'polite');
+    said.removeAttribute('aria-live');
+    kind.clear();
+    say('', '');
+    show('asking');
   };
 
   onward.addEventListener('click', () => onDone(result));
@@ -133,6 +172,17 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     if (rating) onDone({ ...result, rating: rating as Rating });
   });
   hintButton?.addEventListener('click', goToHint);
+  others.addEventListener('click', () => {
+    const on = others.ariaExpanded !== 'true';
+    showNotes(on);
+    if (on) announce('Each of the others has a note now.');
+  });
+  tryAgain.addEventListener('click', () => {
+    practice(true);
+    reset();
+    kind.first.focus({ preventScroll: true });
+    glideIntoSight(kind.first);
+  });
   giveUp.addEventListener('click', () => {
     result = { answer: '', rating: 'again' };
     say('', kind.reveal());
@@ -143,19 +193,21 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     if (settled) return;
     const { right, says, counts = true } = kind.check();
     if (right) {
-      result = { answer: kind.read(), rating: tries > 0 ? afterAMiss : 'good' };
+      result = { answer: kind.read(), rating: tried.size > 0 ? afterAMiss : 'good' };
       say('good', says);
       celebrateCorrect(check);
       finish();
       return;
     }
-    say(counts ? 'bad' : '', says);
-    if (!counts) return;
-    if (kind.read() !== last) tries += 1;
-    last = kind.read();
+    const isRepeat = tried.has(kind.read());
+    // A reply that says what went wrong is worth reading twice.
+    say(counts ? 'bad' : '', isRepeat && says === DIAGNOSIS.wrong ? TRIED_BEFORE : says);
+    if (!counts) return glideIntoSight(feedback);
+    tried.add(kind.read());
     shake(kind.shakes);
-    if (tries >= TRIES_BEFORE_HINT) showHint();
+    if (tried.size >= TRIES_BEFORE_HINT) showHint();
     show('asking');
+    glideIntoSight(hint && !hint.hidden ? hint : feedback);
     onActivity();
   }
 
@@ -167,17 +219,11 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     changed: () => !settled && say('', ''),
     question: {
       reset() {
-        tries = 0;
-        last = null;
-        if (hint) hint.hidden = true;
-        find('hint-place')?.setAttribute('aria-live', 'polite');
-        said.removeAttribute('aria-live');
-        kind.clear();
-        say('', '');
-        show('asking');
+        practice(false);
+        reset();
       },
       settle() {
-        if (settled) return;
+        if (settled || practicing) return;
         // Or a lesson that was finished earlier would read all of them out when it opens.
         said.setAttribute('aria-live', 'off');
         say('', '');
@@ -196,24 +242,36 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   // The question can have a widget in it, with a form of its own.
   const form = step.querySelector<HTMLFormElement>('form.ask')!;
   const input = form.querySelector<HTMLInputElement>('[data-input]')!;
-  input.setAttribute('aria-describedby', idOf(questionIn(step)));
+  input.setAttribute('aria-describedby', `${idOf(questionIn(step))} ${idOf(form.querySelector<HTMLElement>('[data-calculates]'))}`.trim());
   const sign = form.querySelector<HTMLButtonElement>('[data-sign]')!;
   const replies = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
   const answer = Number(step.dataset.answer);
-  const target: Target = { answer, tolerance: Number(step.dataset.tolerance), percent: step.dataset.percent === 'true', mistakes: [...replies.keys()] };
+  const target: Target = {
+    answer,
+    tolerance: Number(step.dataset.tolerance),
+    percent: step.dataset.percent === 'true',
+    calculator: step.dataset.calculator === 'true',
+    mistakes: [...replies.keys()],
+  };
   /** 124000000 is hard to read. The box takes the commas back. */
   const written = Math.abs(answer) >= 10_000 ? answer.toLocaleString('en-US') : String(answer);
+  /** What a calculation came to, so that they can see where they are. */
+  const result = () => {
+    const value = resultOf(input.value, target);
+    return value === null ? '' : ` It comes to ${Number(value.toPrecision(4)).toLocaleString('en-US', { maximumSignificantDigits: 4 })}.`;
+  };
 
   const { submit, changed, isSettled, question } = ask(
+    step,
     form,
     {
       check() {
         if (!input.value.trim()) return { right: false, says: 'Type a number first.', counts: false };
         const grade = gradeNumber(input.value, target);
-        if (grade === 'right') return { right: true, says: 'Right.' };
-        if (grade === 'unreadable' || grade === 'has-words') return { right: false, says: DIAGNOSIS[grade], counts: false };
+        if (grade === 'right') return { right: true, says: `Right.${result()}` };
+        if (grade === 'unreadable' || grade === 'has-words' || grade === 'calculation') return { right: false, says: DIAGNOSIS[grade], counts: false };
         const mistake = findMistake(input.value, target);
-        return { right: false, says: replies.get(mistake ?? NaN) ?? DIAGNOSIS[grade], counts: grade !== 'rounded' };
+        return { right: false, says: (replies.get(mistake ?? NaN) ?? DIAGNOSIS[grade]) + result(), counts: grade !== 'rounded' };
       },
       read: () => input.value,
       lock: (locked) => (input.disabled = sign.hidden = locked),
@@ -223,6 +281,7 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
         return `It's ${written}.`;
       },
       shakes: input,
+      first: input,
     },
     options,
   );
@@ -269,7 +328,19 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
     });
   const check = step.querySelector<HTMLButtonElement>('[data-check-button]')!;
 
+  const noted = choices.filter((c) => !isRight(c) && c.querySelector('template'));
+  const showNotes = (on: boolean) => {
+    step.querySelectorAll('.option-note').forEach((note) => note.remove());
+    if (!on) return;
+    for (const c of noted) {
+      const note = Object.assign(document.createElement('span'), { className: 'option-note', innerHTML: c.querySelector('template')!.innerHTML });
+      c.querySelector('.option-text')!.appendChild(note);
+    }
+    glideIntoSight(noted[0]);
+  };
+
   const { submit, changed, question } = ask(
+    step,
     step.querySelector<HTMLElement>('.ask')!,
     {
       check() {
@@ -304,6 +375,8 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
         return `${right.length > 1 ? 'These are the ones.' : "It's this one."}<span class="sr-only"> ${right.join(', ')}</span>`;
       },
       shakes: check,
+      first: choices[0],
+      ...(noted.length > 0 && { notes: { label: noted.length === 1 ? 'Why not the other one?' : 'Why not the others?', show: showNotes } }),
     },
     options,
   );

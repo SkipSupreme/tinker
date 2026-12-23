@@ -44,7 +44,7 @@ const later = waiting.length - questions.length;
         questions.map((q) => (
           <div data-card hidden>
             <p class="from">
-              From <a href={q.lesson.href}>{q.lesson.title}</a>
+              From <a href={q.explained ? `${q.lesson.href}#${q.explained}` : q.lesson.href}>{q.lesson.title}</a>
             </p>
             {q.widget && <p class="from">The lesson has a picture you can play with, if you need it.</p>}
             {q.answerType === 'check' ? (
@@ -54,6 +54,7 @@ const later = waiting.length - questions.length;
                 answer={q.answer}
                 tolerance={q.tolerance}
                 percent={q.percent}
+                calculator={q.calculator}
                 prompt={q.answerLabel}
                 hint={q.hint}
                 why={q.why}

@@ -4,8 +4,9 @@
  *
  * It accepts 0.75, .75, 0,75, 3/4, (3/4), 1 1/2, 75%, 1,000, 1 000, -2, 1e-3,
  * 5×10^-3, 5*10**-3, 124M, 1.5 million, π/2, √3/2 and e². "x = 3" and "≈ 3" are 3.
- * It does no arithmetic: typing the question back ("2 + 3 × 4", or "2^3") is not
- * an answer to it. Units are not accepted either, because 3 bits and 3 nats are
+ * Where the answer is an approximation it is a calculator too, so "-ln(0.13)" and
+ * "99/(99 + 999)" will do. Everywhere else typing the question back ("2 + 3 × 4")
+ * is not an answer to it. Units are not accepted, because 3 bits and 3 nats are
  * different answers, but the reply says that the number alone will do.
  */
 export interface TypedNumber {
@@ -54,6 +55,8 @@ interface Habits {
   marks: '1,234.5' | '1.234,5';
   /** 3/4π is three quarters of π to some, and 3 over 4π to others. */
   slash: 'whole term' | 'next number';
+  /** Base e in this course and in most code, and base 10 on a calculator. Only calculations have one. */
+  log?: 'e' | '10';
 }
 const HABITS: readonly Habits[] = [
   { marks: '1,234.5', slash: 'whole term' },
@@ -61,6 +64,8 @@ const HABITS: readonly Habits[] = [
   { marks: '1.234,5', slash: 'whole term' },
   { marks: '1.234,5', slash: 'next number' },
 ];
+
+const CALCULATING: readonly Habits[] = HABITS.filter((h) => h.slash === 'whole term').flatMap((h) => [{ ...h, log: 'e' }, { ...h, log: '10' }]);
 
 class Scanner {
   readonly text: string;
@@ -274,11 +279,90 @@ function read(text: string, habits: Habits): TypedNumber | null {
   return { value, percent, decimals: number.decimals === null ? null : number.decimals + (percent ? 2 : 0) };
 }
 
+/** The longest name first, or log2 would be a log and a 2. */
+const FUNCTIONS: Record<string, (x: number, habits: Habits) => number> = {
+  log10: Math.log10,
+  log2: Math.log2,
+  log: (x, { log }) => (log === '10' ? Math.log10(x) : Math.log(x)),
+  ln: Math.log,
+  exp: Math.exp,
+  sqrt: Math.sqrt,
+  '√': Math.sqrt,
+  tanh: Math.tanh,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+};
+
+/**
+ * Calculations, read as Python and a calculator read them: powers first, then × and /
+ * from left to right, then + and -. So -2^2 is -4, and 1/2*3 is 1.5.
+ */
+function total(s: Scanner): number | null {
+  let value = productOf(s);
+  for (let sign: string | null; value !== null && (sign = s.take('+', '-')); ) {
+    const next = productOf(s);
+    value = next === null ? null : sign === '+' ? value + next : value - next;
+  }
+  return value;
+}
+function productOf(s: Scanner): number | null {
+  let value = power(s);
+  while (value !== null) {
+    const sign = s.take('×', '*', '·', 'x', '/');
+    // 2ln(3) and 3(4 + 5) are products as well.
+    if (!sign && !/^ *[(√\p{L}]/u.test(s.text.slice(s.at))) return value;
+    const next = power(s);
+    value = next === null ? null : sign === '/' ? value / next : value * next;
+  }
+  return null;
+}
+function power(s: Scanner): number | null {
+  const minus = s.take('-', '+') === '-';
+  let value = piece(s);
+  if (value !== null && s.take('^', '**')) {
+    const by = power(s);
+    value = by === null ? null : value ** by;
+  }
+  return value !== null && minus ? -value : value;
+}
+/** A number, π, a pair of brackets, or a function of one of these. */
+function piece(s: Scanner): number | null {
+  const name = s.take(...Object.keys(FUNCTIONS));
+  if (name) {
+    // Without brackets, ln 3^2 is the logarithm of 9.
+    const x = name === '√' || /^ *\(/.test(s.text.slice(s.at)) ? piece(s) : power(s);
+    return x === null ? null : FUNCTIONS[name](x, s.habits);
+  }
+  if (s.take('(')) {
+    const inside = total(s);
+    return s.take(')') ? inside : null;
+  }
+  const constant = s.take(...Object.keys(CONSTANTS));
+  if (constant) return CONSTANTS[constant];
+  let value = digitsAndMarks(s)?.value ?? null;
+  if (value !== null && /^e[-+]?\d/i.test(s.text.slice(s.at, s.at + 3))) {
+    s.at++;
+    value *= 10 ** exponent(s)!;
+  }
+  return value !== null && s.take('%') ? value / 100 : value;
+}
+
 /** Every number this could be, the likeliest first. */
 function readings(raw: string): TypedNumber[] {
   if (raw.length > LONGEST_ANSWER) return [];
   const text = normalize(raw);
   return HABITS.flatMap((habits) => read(text, habits) ?? []);
+}
+/** Everything it could come to, when it is a calculation and not a number. */
+function results(raw: string): TypedNumber[] {
+  if (raw.length > LONGEST_ANSWER || readings(raw).length > 0) return [];
+  const text = normalize(raw);
+  return CALCULATING.flatMap((habits) => {
+    const s = new Scanner(text, habits);
+    const value = total(s);
+    return value !== null && s.done() && Number.isFinite(value) ? [{ value, percent: false, decimals: null }] : [];
+  });
 }
 /** 3 bits, 45° and 2x start with a number. */
 function hasWordsBehindIt(raw: string): boolean {
@@ -295,6 +379,8 @@ export interface Target {
   tolerance: number;
   /** The question asks for a percentage, so `answer` is 37.5 where 37.5% is meant. */
   percent?: boolean;
+  /** The box calculates. */
+  calculator?: boolean;
   /** Wrong answers the author has a reply for. */
   mistakes?: readonly number[];
 }
@@ -308,8 +394,12 @@ export type Grade =
   | 'upside-down'
   | 'as-percent'
   | 'wrong'
+  /** The right digits, and the point is in the wrong place. */
+  | 'shifted'
   /** A number with something behind it, such as a unit. */
   | 'has-words'
+  /** Something that still has to be worked out, where the box doesn't do that. */
+  | 'calculation'
   | 'unreadable';
 
 /** What was typed, in the units of the question. */
@@ -333,13 +423,17 @@ function grade(typed: TypedNumber, target: Target): Grade {
   if (equal(part.value, answer, tolerance) || digits >= 3) return 'right';
   if (digits === 2) return 'rounded';
   /** It is this other number, or a fair rounding of it. Next to 1, a number and one over it are nearly the same. */
-  const isReally = (other: number) =>
+  const isReally = (other: number, scale = 1) =>
     Math.abs(part.value - other) < Math.abs(part.value - answer) &&
-    (equal(part.value, other, Math.min(tolerance, Math.abs(other) / 20)) || digitsRight(part, other) >= 2);
+    (equal(part.value, other, Math.min(tolerance * scale, Math.abs(other) / 20)) || digitsRight(part, other) >= 2);
   if (answer !== 0) {
     if (isReally(-answer)) return 'wrong-sign';
     if (Math.abs(answer) !== 1 && isReally(1 / answer)) return 'upside-down';
-    if (Math.abs(answer) <= 1 && !typed.percent && !target.percent && isReally(answer * 100)) return 'as-percent';
+    if (Math.abs(answer) <= 1 && !typed.percent && !target.percent && isReally(answer * 100, 100)) return 'as-percent';
+    const places = Math.round(Math.log10(Math.abs(part.value / answer)));
+    // 30 for 3 is a different number and not a slip of the point. And in 0.75% for 0.75 it's the sign that's wrong.
+    const canSlip = Number(answer.toPrecision(1)) !== Number(answer.toPrecision(2)) && (!typed.percent || target.percent);
+    if (canSlip && places !== 0 && Math.abs(places) <= 6 && isReally(answer * 10 ** places, 10 ** places)) return 'shifted';
   }
   // Counting one too many has nothing to do with rounding.
   const isCount = tolerance < 1 && Number.isInteger(answer) && Number.isInteger(part.value);
@@ -348,12 +442,21 @@ function grade(typed: TypedNumber, target: Target): Grade {
 }
 
 /** What there is most to say about comes first. */
-const BEST_FIRST = ['right', 'rounded', 'close', 'wrong-sign', 'upside-down', 'as-percent', 'wrong'] as const;
+const BEST_FIRST = ['right', 'rounded', 'close', 'wrong-sign', 'upside-down', 'as-percent', 'shifted', 'wrong'] as const;
+
+/** What the box makes of it. */
+const readingsFor = (raw: string, { calculator }: Target): TypedNumber[] => [...readings(raw), ...(calculator ? results(raw) : [])];
 
 /** The best that can be said about any reading of it, so nobody is worse off for their decimal comma. */
 export function gradeNumber(raw: string, target: Target): Grade {
-  const grades = readings(raw).map((typed) => grade(typed, target));
-  return BEST_FIRST.find((g) => grades.includes(g)) ?? (hasWordsBehindIt(raw) ? 'has-words' : 'unreadable');
+  const grades = readingsFor(raw, target).map((typed) => grade(typed, target));
+  return BEST_FIRST.find((g) => grades.includes(g)) ?? (hasWordsBehindIt(raw) ? 'has-words' : results(raw).length > 0 ? 'calculation' : 'unreadable');
+}
+/** What a calculation comes to, in the reading that got the grade. Null when a number was typed. */
+export function resultOf(raw: string, target: Target): number | null {
+  const all = target.calculator ? results(raw) : [];
+  const best = gradeNumber(raw, target);
+  return (all.find((typed) => grade(typed, target) === best) ?? null)?.value ?? null;
 }
 
 /**
@@ -361,7 +464,7 @@ export function gradeNumber(raw: string, target: Target): Grade {
  * takes a near miss of the answer for one.
  */
 export function findMistake(raw: string, target: Target, known: readonly number[] = target.mistakes ?? []): number | null {
-  for (const typed of readings(raw)) {
+  for (const typed of readingsFor(raw, target)) {
     const part = inUnitsOf(typed, target);
     const off = (from: number) => Math.abs(part.value - from);
     const matches = known.filter((mistake) => {

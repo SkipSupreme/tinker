@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Checks every question in the lessons and writes them to
- * src/generated/step-prompts.json, which the review page and the answer
- * endpoint read. Runs before every build and stops it if a question is broken.
+ * Checks every step and question in the lessons. Writes the questions to
+ * src/generated/step-prompts.json, for the review page and the answer endpoint,
+ * and the steps to src/generated/steps.json, for the list in the bar and the
+ * search. Runs before every build and stops it if something is broken.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -10,14 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { readQuestions } from './questions.mjs';
 
 const lessons = new URL('../src/content/lessons/', import.meta.url);
-const outFile = new URL('../src/generated/step-prompts.json', import.meta.url);
+const out = new URL('../src/generated/', import.meta.url);
 
 const files = readdirSync(lessons)
   .filter((name) => name.endsWith('.mdx'))
   .sort()
   .map((filename) => ({ filename, content: readFileSync(new URL(filename, lessons), 'utf8') }));
 
-const { questions, errors } = readQuestions(files);
+const { questions, steps, errors } = readQuestions(files);
 
 if (errors.length > 0) {
   console.error(errors.join('\n'));
@@ -25,6 +26,9 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-mkdirSync(fileURLToPath(new URL('.', outFile)), { recursive: true });
-writeFileSync(outFile, JSON.stringify(questions, null, 2) + '\n');
+mkdirSync(fileURLToPath(out), { recursive: true });
+writeFileSync(new URL('step-prompts.json', out), JSON.stringify(questions, null, 2) + '\n');
+// One step to a line, so that a change to a lesson shows up as one.
+const lines = Object.entries(steps).map(([slug, all]) => `${JSON.stringify(slug)}: [\n${all.map((s) => `  ${JSON.stringify(s)}`).join(',\n')}\n]`);
+writeFileSync(new URL('steps.json', out), `{\n${lines.join(',\n')}\n}\n`);
 console.log(`${Object.keys(questions).length} questions in ${files.length} lessons`);

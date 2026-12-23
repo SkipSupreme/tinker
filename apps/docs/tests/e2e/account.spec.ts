@@ -47,7 +47,7 @@ test('a lesson finished on another device opens finished, with the way to the re
   server.lessons[SLUG] = finished;
   server.due = 3;
   await page.goto(LESSON);
-  await expect(counter(page)).toContainText('steps done');
+  await expect(counter(page)).toHaveText(/^(\d+) of \1 steps$/);
   await expect(page.getByRole('link', { name: '3 questions are ready to review' })).toBeVisible();
 });
 
@@ -88,12 +88,14 @@ test('search results stay open when the account answers late', async ({ page }) 
   const go = hold('/api/me/state');
   await page.goto('/lessons');
   await page.getByLabel('Find a lesson').fill('softmax');
-  const hit = page.locator('[data-lesson]:visible').first();
-  await expect(hit).toBeVisible();
-  const found = await page.locator('[data-lesson]:visible').count();
+  const hits = page.locator('[data-hits] li');
+  // The words of every step arrive a moment after the titles.
+  await expect(hits.locator('p a').first()).toBeVisible();
+  const found = await hits.count();
   go();
-  await expect(page.locator(`[data-lesson="${SLUG}"]`)).toHaveAttribute('data-progress', 'finished');
-  expect(await page.locator('[data-lesson]:visible').count()).toBe(found);
+  await expect(page.locator(`[data-map] [data-lesson="${SLUG}"]`)).toHaveAttribute('data-progress', 'finished');
+  await expect(hits.first()).toBeVisible();
+  expect(await hits.count()).toBe(found);
 });
 
 test('the start button goes where the quiz said, until a lesson is opened', async ({ page }) => {
