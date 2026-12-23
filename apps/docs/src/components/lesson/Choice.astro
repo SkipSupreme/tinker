@@ -1,23 +1,19 @@
 ---
-/**
- * One option inside a <StepChoice>. Add the `correct` prop to mark it as
- * part of the answer set. Renders a toggle button; selection and grading
- * are wired by the `data-choice` branch of initLesson in Lesson.astro.
- */
+/** One option in a <StepChoice>. */
+import { renderInline } from '../../lib/inline-markup';
+
 interface Props {
-  /** Marks this option as part of the correct answer set. */
   correct?: boolean;
+  /** For a wrong option: what someone who picked it has mixed up. */
+  why?: string | null;
+  /** `why` is already HTML, as it is on the review page. */
+  html?: boolean;
 }
-const { correct = false } = Astro.props;
+const { correct = false, why, html = false } = Astro.props;
 ---
 
-<button
-  type="button"
-  class="choice-option"
-  data-choice-option
-  data-correct={correct ? 'true' : 'false'}
-  aria-pressed="false"
->
-  <span class="choice-mark" aria-hidden="true"></span>
-  <span class="choice-text"><slot /></span>
+<button type="button" class="option" data-choice-option data-correct={String(correct)} aria-pressed="false">
+  <span class="option-mark" aria-hidden="true"></span>
+  <span class="option-text"><slot /></span>
+  {why && <template set:html={html ? why : renderInline(why)} />}
 </button>

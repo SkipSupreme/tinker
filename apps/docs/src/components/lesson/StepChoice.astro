@@ -1,45 +1,46 @@
 ---
 /**
- * A multiple-choice answer gate. Works like <StepCheck>, but the learner
- * picks from <Choice> options instead of typing a number.
+ * A question with options to pick from.
  *
- *   <StepChoice title="..." hint="...">
- *     <p>Question prose, may contain $math$.</p>
- *     <Choice>a wrong option</Choice>
- *     <Choice correct>a right option</Choice>
+ *   <StepChoice id="slopes#which-is-steeper" title="Your turn" single
+ *     hint="Compare how far up each one goes for one step across."
+ *     why="Both cross the same distance, and the second climbs twice as far."
+ *   >
+ *   Which line is steeper?
+ *
+ *   <Choice why="It starts higher, which is not the same as climbing faster.">$y = x + 5$</Choice>
+ *   <Choice correct>$y = 2x$</Choice>
  *   </StepChoice>
  *
- * Grading: the learner must select exactly the set of `correct` options,
- * no more and no less. Select-all-that-apply by default; pass `single`
- * for one-answer questions (picking an option then clears the others).
- * Wiring lives in src/layouts/Lesson.astro (the `data-choice` branch of
- * initLesson), parallel to the `data-check` StepCheck branch.
+ * Without `single`, the learner has to pick every correct option and no others.
  */
+import QuestionEnd from './QuestionEnd.astro';
+
 interface Props {
   id: string;
   title?: string;
-  /** One-answer mode: selecting an option clears the others. Default: multi. */
+  /** Exactly one option is right, and picking one clears the others. */
   single?: boolean;
-  /** Optional hint, revealed after two wrong attempts. */
-  hint?: string;
+  /** Points at the next move without giving the answer. */
+  hint?: string | null;
+  /** Shown once it is answered: what makes that the answer. */
+  why?: string | null;
+  /** The strings are already HTML, as they are on the review page. */
+  html?: boolean;
 }
-const { id, title, single = false, hint } = Astro.props;
+const { id, title, single = false, hint, why, html = false } = Astro.props;
 ---
 
-<section
-  class="step step-choice"
-  data-step
-  data-step-id={id}
-  data-choice
-  data-single={single ? 'true' : undefined}
->
+<section class="step" data-step data-step-id={id} data-choice data-single={String(single)}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
   </div>
-  <div class="choice-block" data-choice-block>
-    <button type="button" class="continue-btn" data-choice-submit>Check</button>
-    <p class="choice-feedback" data-choice-feedback aria-live="polite"></p>
-    {hint && <p class="check-hint" data-choice-hint hidden>{hint}</p>}
+  <div class="ask">
+    <div class="ask-line">
+      <button type="button" class="button go" data-check-button>Check</button>
+      {!single && <span class="ask-note">More than one can be right.</span>}
+    </div>
+    <QuestionEnd hint={hint} why={why} html={html} />
   </div>
 </section>

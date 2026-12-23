@@ -1,0 +1,28 @@
+---
+/** What sits under both kinds of question. lib/lesson/questions.ts drives it. */
+import { renderInline } from '../../lib/inline-markup';
+
+interface Props {
+  hint?: string | null;
+  why?: string | null;
+  /** The strings are already HTML, as they are on the review page. */
+  html?: boolean;
+}
+const { hint, why, html = false } = Astro.props;
+const render = (text: string) => (html ? text : renderInline(text));
+---
+
+<p class="ask-feedback" data-feedback role="status"></p>
+{why && <p class="ask-why" data-why hidden set:html={render(why)} />}
+{hint && <p class="ask-hint" data-hint hidden set:html={render(hint)} />}
+<div class="ask-help">
+  {hint && <button type="button" class="button quiet" data-hint-button>Give me a hint</button>}
+  <button type="button" class="button quiet" data-give-up hidden>Show me the answer</button>
+</div>
+<div class="step-next" data-next hidden>
+  <button type="button" class="button go" data-onward>Continue</button>
+  <span class="ask-ratings" data-ratings hidden>
+    <button type="button" class="button quiet" data-rating="again">Ask me again soon</button>
+    <button type="button" class="button quiet" data-rating="easy">I know this one</button>
+  </span>
+</div>

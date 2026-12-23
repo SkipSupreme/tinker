@@ -1,208 +1,152 @@
 <script lang="ts">
-  let { lessonSlug } = $props<{ lessonSlug: string }>();
+  /** The learner's own notes on this lesson. They save as you type. */
+  import { onMount, tick } from 'svelte';
+  import { isAuthed } from '../../lib/auth-state';
 
-  // Notes are authed-only. Pages are prerendered so the server can't gate
-  // mount; probe the session endpoint before showing the notes control.
-  let authed = $state(false);
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  // Abort the in-flight save when a newer keystroke triggers another save.
-  // Without this a slow request can land AFTER a fresher one and overwrite
-  // the user's latest text with stale content.
-  let inFlightSave: AbortController | null = null;
+  const { lessonSlug }: { lessonSlug: string } = $props();
+  const url = $derived(`/api/notes/${encodeURIComponent(lessonSlug)}`);
+  const SAVE_AFTER_MS = 800;
 
-  $effect(() => {
-    let cancelled = false;
-    fetch('/api/auth/get-session', { credentials: 'same-origin' })
-      .then((res) => {
-        if (!res.ok) return null;
-        return res.json() as Promise<{ user?: unknown } | null>;
-      })
-      .then((data) => {
-        if (!cancelled) authed = !!data?.user;
-      })
-      .catch(() => {
-        if (!cancelled) authed = false;
-      });
-    return () => {
-      cancelled = true;
-      if (saveTimer) clearTimeout(saveTimer);
-      if (inFlightSave) inFlightSave.abort();
-    };
-  });
-
+  let signedIn = $state(false);
   let open = $state(false);
-  let body = $state('');
-  let status = $state<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle');
-  let errorContext = $state<'load' | 'save' | null>(null);
-  let lastSavedAt = $state<Date | null>(null);
+  let text = $state('');
+  let status = $state<'closed' | 'loading' | 'ready' | 'unsaved' | 'saved' | 'load-failed' | 'save-failed'>('closed');
+  let button: HTMLButtonElement | undefined = $state();
+  let box: HTMLTextAreaElement | undefined = $state();
+  let timer = 0;
+  let sending: AbortController | null = null;
+
+  onMount(() => {
+    void isAuthed().then((yes) => (signedIn = yes));
+    // Leaving with the last few words still waiting: send them on the way out.
+    const leave = () => document.visibilityState === 'hidden' && status === 'unsaved' && void save(true);
+    document.addEventListener('visibilitychange', leave);
+    return () => document.removeEventListener('visibilitychange', leave);
+  });
 
   async function load() {
     status = 'loading';
-    errorContext = null;
     try {
-      const res = await fetch('/api/notes/' + encodeURIComponent(lessonSlug), {
-        credentials: 'same-origin',
-      });
-      if (!res.ok) throw new Error('load failed');
-      const data = (await res.json()) as { body: string; updatedAt: string | null };
-      body = data.body;
-      lastSavedAt = data.updatedAt ? new Date(data.updatedAt) : null;
-      status = 'idle';
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(String(res.status));
+      text = ((await res.json()) as { body: string }).body;
+      status = 'ready';
+      await tick();
+      box?.focus();
     } catch {
-      status = 'error';
-      errorContext = 'load';
+      status = 'load-failed';
     }
   }
 
-  async function save() {
-    if (inFlightSave) inFlightSave.abort();
-    const controller = new AbortController();
-    inFlightSave = controller;
-    status = 'saving';
-    errorContext = null;
+  async function save(leaving = false) {
+    clearTimeout(timer);
+    // An older save that arrives late must not overwrite this one.
+    sending?.abort();
+    const mine = (sending = new AbortController());
     try {
-      const res = await fetch('/api/notes/' + encodeURIComponent(lessonSlug), {
+      const res = await fetch(url, {
         method: 'PUT',
         credentials: 'same-origin',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ body }),
-        signal: controller.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: text }),
+        signal: leaving ? undefined : mine.signal,
+        keepalive: leaving,
       });
-      if (!res.ok) throw new Error('save failed');
-      const data = (await res.json()) as { updatedAt: string };
-      // Only update if this is still the most recent save in flight.
-      if (inFlightSave === controller) {
-        lastSavedAt = new Date(data.updatedAt);
-        status = 'saved';
-        inFlightSave = null;
-      }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') return; // superseded by newer save
-      if (inFlightSave === controller) {
-        status = 'error';
-        errorContext = 'save';
-        inFlightSave = null;
-      }
+      if (!res.ok) throw new Error(String(res.status));
+      if (sending === mine) status = 'saved';
+    } catch {
+      if (sending === mine) status = 'save-failed';
     }
   }
 
-  function onInput(ev: Event) {
-    body = (ev.currentTarget as HTMLTextAreaElement).value;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 1500);
+  function typed() {
+    status = 'unsaved';
+    clearTimeout(timer);
+    timer = window.setTimeout(save, SAVE_AFTER_MS);
   }
 
-  function toggle() {
-    open = !open;
-    if (open && status === 'idle' && !lastSavedAt) load();
+  function show() {
+    open = true;
+    if (status === 'closed' || status === 'load-failed') void load();
+    else void tick().then(() => box?.focus());
+  }
+  function hide() {
+    open = false;
+    if (status === 'unsaved') void save();
+    void tick().then(() => button?.focus());
   }
 </script>
 
-{#if authed}
-  <button class="notes-toggle" type="button" onclick={toggle} aria-expanded={open}>
-    📝 Notes
-  </button>
+{#if signedIn && !open}
+  <button type="button" class="pill" bind:this={button} onclick={show}>Notes</button>
 {/if}
 
 {#if open}
-  <aside class="notes-drawer" aria-label="Notes">
+  <aside aria-label="Your notes on this lesson" onkeydown={(e) => e.key === 'Escape' && hide()} role="presentation">
     <header>
-      <h3>Notes for this lesson</h3>
-      <button type="button" onclick={() => (open = false)} aria-label="Close notes">×</button>
+      <h2>Your notes</h2>
+      <button type="button" class="button quiet" onclick={hide}>Close</button>
     </header>
     <textarea
-      placeholder="Your private notes for this lesson…"
-      value={body}
-      oninput={onInput}
-      disabled={status === 'loading'}
+      bind:this={box}
+      bind:value={text}
+      oninput={typed}
+      disabled={status === 'loading' || status === 'load-failed'}
+      maxlength="20000"
+      aria-label="Notes"
+      placeholder="Only you can see these."
     ></textarea>
-    <footer>
-      {#if status === 'loading'}
-        <span class="status">Loading…</span>
-      {:else if status === 'saving'}
-        <span class="status">Saving…</span>
-      {:else if status === 'saved' && lastSavedAt}
-        <span class="status">Saved {lastSavedAt.toLocaleTimeString()}</span>
-      {:else if status === 'error'}
-        <span class="status err">
-          {errorContext === 'load' ? "Couldn't load notes." : "Couldn't save."}
-          <button onclick={errorContext === 'load' ? load : save}>Retry</button>
-        </span>
-      {:else if lastSavedAt}
-        <span class="status">Last saved {lastSavedAt.toLocaleString()}</span>
-      {/if}
-    </footer>
+    <p role="status">
+      {#if status === 'loading'}Getting your notes
+      {:else if status === 'saved'}Saved
+      {:else if status === 'load-failed'}Couldn't get your notes. <button type="button" class="button quiet" onclick={load}>Try again</button>
+      {:else if status === 'save-failed'}That didn't save. <button type="button" class="button quiet" onclick={() => save()}>Try again</button>
+      {:else}They save as you type.{/if}
+    </p>
   </aside>
 {/if}
 
 <style>
-  .notes-toggle {
-    background: var(--site-surface);
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-md);
-    padding: 0.4rem 0.75rem;
-    cursor: pointer;
-    font: inherit;
-    color: var(--site-fg);
-  }
-  .notes-toggle:hover { background: color-mix(in srgb, var(--site-surface) 70%, var(--site-bg)); }
-  .notes-drawer {
+  .pill,
+  aside {
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(420px, 100vw);
-    background: var(--site-bg);
-    border-left: 1px solid var(--site-border);
-    z-index: 50;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    z-index: 8;
+    border: 1px solid var(--site-border);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    box-shadow: var(--shadow-md);
+  }
+  .pill {
+    min-height: 44px;
+    padding: 0 1.25rem;
+    border-radius: var(--radius-pill);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill:hover { border-color: var(--river); }
+  aside {
     display: flex;
     flex-direction: column;
-    box-shadow: var(--shadow-drawer);
+    width: min(24rem, calc(100vw - 2rem));
+    height: min(26rem, 60dvh);
+    border-radius: var(--radius-card);
+    overflow: hidden;
   }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 1rem;
-    border-bottom: 1px solid var(--site-border);
-  }
-  header h3 { margin: 0; font-size: 1rem; }
-  header button {
-    background: none;
-    border: none;
-    font-size: 1.5rem;
-    line-height: 1;
-    cursor: pointer;
-    color: var(--site-fg-muted);
-  }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1.25rem 0; }
+  h2 { margin: 0; font-size: 1.15rem; }
   textarea {
     flex: 1;
     width: 100%;
-    border: none;
+    padding: 0.5rem 1.25rem;
+    border: 0;
     outline: none;
-    padding: 1rem;
-    background: var(--site-bg);
-    color: var(--site-fg);
-    font-family: var(--font-body);
-    font-size: 0.95rem;
+    background: none;
+    color: inherit;
+    line-height: 1.55;
     resize: none;
   }
-  footer {
-    padding: 0.6rem 1rem;
-    border-top: 1px solid var(--site-border);
-    color: var(--site-fg-muted);
-    font-size: 0.8rem;
-  }
-  .status.err { color: var(--site-error); }
-  .status button {
-    background: none;
-    border: none;
-    color: var(--site-fg);
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 0;
-    font: inherit;
-  }
+  p { margin: 0; padding: 0.5rem 1.25rem 0.75rem; font-size: 0.9rem; color: var(--site-fg-muted); }
+  @media print { .pill, aside { display: none; } }
 </style>

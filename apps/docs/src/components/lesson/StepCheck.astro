@@ -1,45 +1,67 @@
 ---
+/**
+ * A question with a number for an answer.
+ *
+ *   <StepCheck id="slopes#rise-over-run" title="Your turn" answer={0.75} prompt="slope ="
+ *     hint="How far up, for each step across?"
+ *     why="It goes up 3 for every 4 across, so $\frac{3}{4}$."
+ *     mistakes={{ 1.33: "That's run over rise. Slope is rise over run." }}
+ *   >
+ *   A line goes through (0, 0) and (4, 3). What is its slope?
+ *   </StepCheck>
+ *
+ * Any correct way of writing the number is accepted: 0.75, 3/4, .75, 75%.
+ * hint, why and mistakes can use $math$, `code`, *emphasis* and **bold**.
+ */
+import { DEFAULT_TOLERANCE } from '../../lib/answer';
+import { renderInline } from '../../lib/inline-markup';
+import QuestionEnd from './QuestionEnd.astro';
+
 interface Props {
   id: string;
   title?: string;
   answer: number;
+  /** How far off still counts. */
   tolerance?: number;
-  /** Short label or units for the input (e.g. "slope", "= ?") */
+  /** What goes in front of the box, such as "slope =". */
   prompt?: string;
-  /** Optional revealed after a wrong answer */
-  hint?: string;
+  /** Points at the next move without giving the answer. */
+  hint?: string | null;
+  /** Shown once it is answered: what makes that the answer. */
+  why?: string | null;
+  /** Wrong answers people really give, and what to say to each. */
+  mistakes?: Record<string, string>;
+  /** The strings are already HTML, as they are on the review page. */
+  html?: boolean;
 }
-const { id, title, answer, tolerance = 0.01, prompt = 'answer', hint } = Astro.props;
+const { id, title, answer, tolerance = DEFAULT_TOLERANCE, prompt = 'Answer', hint, why, mistakes = {}, html = false } = Astro.props;
+const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<section
-  class="step step-check"
-  data-step
-  data-step-id={id}
-  data-check
-  data-answer={answer}
-  data-tolerance={tolerance}
-  data-hint={hint}
->
+<section class="step" data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
   </div>
-  <form class="check-form" data-check-form>
-    <label class="check-label">
-      <span class="check-prompt">{prompt}</span>
-      <input
-        type="text"
-        inputmode="decimal"
-        autocomplete="off"
-        spellcheck="false"
-        class="check-input"
-        data-check-input
-        aria-describedby={hint ? 'check-hint' : undefined}
-      />
-    </label>
-    <button type="submit" class="continue-btn" data-check-submit>Check</button>
-    <p class="check-feedback" data-check-feedback aria-live="polite"></p>
-    {hint && <p class="check-hint" id="check-hint" data-check-hint hidden>{hint}</p>}
+  <form class="ask" novalidate>
+    <div class="ask-line">
+      <label class="ask-label">
+        <span set:html={render(prompt)} />
+        <input
+          class="ask-input"
+          type="text"
+          inputmode="decimal"
+          enterkeyhint="done"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          data-input
+        />
+      </label>
+      <button type="button" class="button plain ask-sign" aria-label="Change the sign" data-sign>±</button>
+      <button class="button go" data-check-button>Check</button>
+    </div>
+    <QuestionEnd hint={hint} why={why} html={html} />
+    {Object.entries(mistakes).map(([value, says]) => <template data-mistake={value} set:html={render(says)} />)}
   </form>
 </section>

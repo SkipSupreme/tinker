@@ -1,92 +1,63 @@
 <script lang="ts">
-  import { Spring, prefersReducedMotion } from 'svelte/motion';
-  import { onMount } from 'svelte';
-  import { TINKER_EVENT } from '../../lib/events';
-  import { LS_KEY } from '../../lib/storage-keys';
+  /** The otter looks in when a question has been open for a while, and offers its hint. */
+  import { fly } from 'svelte/transition';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { announce } from '../../lib/celebrate';
+  import { TINKER_EVENT, type StuckDetail } from '../../lib/events';
 
-  const THROTTLE_MS = 120_000; // 2 min global
+  let showHint = $state<StuckDetail['showHint']>(null);
 
-  let visible = $state(false);
-  let hint = $state('');
-  const slide = new Spring(120, { stiffness: 0.14, damping: 0.6 });
-
-  function show(h: string) {
-    let last = 0;
-    try { last = Number(localStorage.getItem(LS_KEY.stuckLastShown) ?? '0'); } catch {}
-    if (Date.now() - last < THROTTLE_MS) return;
-    hint = h;
-    visible = true;
-    if (prefersReducedMotion.current) {
-      slide.set(0, { duration: 0 });
-    } else {
-      slide.target = 0;
-    }
-    try { localStorage.setItem(LS_KEY.stuckLastShown, String(Date.now())); } catch {}
-    window.dispatchEvent(
-      new CustomEvent(TINKER_EVENT.announce, { detail: { message: `Hint: ${h}` } }),
-    );
-  }
-
-  function hide() {
-    if (prefersReducedMotion.current) {
-      slide.set(120, { duration: 0 });
-    } else {
-      slide.target = 120;
-    }
-    setTimeout(() => (visible = false), 280);
-  }
-
-  onMount(() => {
+  $effect(() => {
     const onStuck = (e: Event) => {
-      const detail = (e as CustomEvent<{ hint: string }>).detail;
-      if (detail?.hint) show(detail.hint);
+      showHint = (e as CustomEvent<StuckDetail>).detail.showHint;
+      if (showHint) announce('There is a hint for this question, if you want it.');
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
     window.addEventListener(TINKER_EVENT.stuck, onStuck);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener(TINKER_EVENT.stuck, onStuck);
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => window.removeEventListener(TINKER_EVENT.stuck, onStuck);
   });
 </script>
 
-{#if visible}
-  <button
-    class="stuck"
-    style="transform: translateY({slide.current}%)"
-    onclick={hide}
-    aria-label="Dismiss hint"
-  >
-    <img src="/logo-mark.png" alt="" width="48" height="53" />
-    <span class="bubble">{hint}</span>
-  </button>
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (showHint = null)} />
+
+{#if showHint}
+  <div class="offer" transition:fly={{ y: 90, duration: prefersReducedMotion.current ? 0 : 320 }}>
+    <img src="/otter/peek.webp" alt="" />
+    <button type="button" class="button plain" onclick={() => showHint?.()}>Want a hint?</button>
+    <button type="button" class="no" aria-label="No thanks" onclick={() => (showHint = null)}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14" /></svg>
+    </button>
+  </div>
 {/if}
 
 <style>
-  .stuck {
+  .offer {
     position: fixed;
-    right: 1.5rem;
-    bottom: 1.5rem;
-    display: inline-flex;
+    left: max(1rem, env(safe-area-inset-left));
+    bottom: 0;
+    z-index: 20;
+    display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    background: var(--band-cream);
-    border: 1px solid color-mix(in srgb, var(--ink-red) 24%, transparent);
-    border-radius: 999px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 18px 36px -20px color-mix(in srgb, var(--ink-red) 40%, transparent);
+    padding-bottom: 1rem;
+  }
+  img {
+    align-self: flex-end;
+    height: 76px;
+    margin: 0 0.6rem -1rem 0;
+  }
+  .no {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--site-fg-muted);
     cursor: pointer;
-    z-index: 50;
-    font-family: inherit;
-    color: var(--site-fg);
   }
-  .bubble {
-    font-family: 'Inter', system-ui, sans-serif;
-    font-size: 0.95rem;
-    color: var(--site-fg);
-    max-width: 28ch;
-    text-align: left;
+  .no path {
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
   }
-  img { display: block; }
 </style>

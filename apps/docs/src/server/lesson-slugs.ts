@@ -1,30 +1,33 @@
 /**
- * Lesson-slug allowlist + handler-error wrapper.
+ * Which lessons exist, and which course and module each one is in.
  *
- * Lessons are file-backed (src/content/lessons/*.mdx) so the slug space is
- * known at request time. Validating against it stops a hijacked session from
- * inserting bogus rows into `lesson_view` / `lesson_completion`, which would
- * pollute the user's dashboard and grow D1 storage unboundedly.
+ * Lessons are files, so the server knows all of them. Endpoints look a lesson
+ * up here instead of trusting the course and module a browser sends, and refuse
+ * slugs that do not exist.
  */
 import { getCollection } from 'astro:content';
 
-let cached: Set<string> | null = null;
-let cachedPromise: Promise<Set<string>> | null = null;
+export interface LessonPlace {
+  courseSlug: string;
+  moduleSlug: string;
+}
 
-export async function loadLessonSlugs(): Promise<Set<string>> {
-  if (cached) return cached;
-  if (cachedPromise) return cachedPromise;
-  cachedPromise = (async () => {
-    const entries = await getCollection('lessons', (l) => !l.data.draft);
-    cached = new Set(entries.map((e) => e.id));
-    return cached;
-  })();
-  return cachedPromise;
+let places: Promise<Map<string, LessonPlace>> | null = null;
+
+export function loadLessonPlaces(): Promise<Map<string, LessonPlace>> {
+  return (places ??= (async () => {
+    const [lessons, modules] = await Promise.all([getCollection('lessons', (l) => !l.data.draft), getCollection('modules')]);
+    const courseOf = new Map(modules.map((m) => [m.id, m.data.course]));
+    return new Map(lessons.map((l) => [l.id, { moduleSlug: l.data.module, courseSlug: courseOf.get(l.data.module) ?? '' }]));
+  })());
+}
+
+export async function lessonPlace(slug: string): Promise<LessonPlace | null> {
+  return (await loadLessonPlaces()).get(slug) ?? null;
 }
 
 export async function isKnownLesson(slug: string): Promise<boolean> {
-  const slugs = await loadLessonSlugs();
-  return slugs.has(slug);
+  return (await lessonPlace(slug)) !== null;
 }
 
 /**

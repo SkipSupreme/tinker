@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, lte, max } from 'drizzle-orm';
 import { fsrsCard, stepCheck, stepIdAlias } from './schema';
 import type { DB } from './db';
+import { findQuestion, type Question } from './step-manifest';
 import {
   retrievability,
   scheduleNext,
@@ -416,8 +417,7 @@ export async function gradeReviewCard(
 /**
  * List due fsrs_card rows for the user, oldest-due first.
  *
- * "Due" = `due <= now`. Phase E will resolve prompt text via a build-time
- * manifest; this endpoint deliberately returns IDs only.
+ * "Due" = `due <= now`. {@link getDueQuestions} adds the question itself.
  */
 export async function getDueCards(
   db: DB,
@@ -452,53 +452,13 @@ export async function getDueCards(
   }
 }
 
-/**
- * Due fsrs_card rows restricted to a set of modules, oldest-due first.
- *
- * Backs the "Previously" recap on a module's first lesson (Phase F): the
- * caller passes the slugs of all *prior* modules, and we surface what's due
- * from them so cross-module retention gets a nudge before new material. An
- * empty `moduleSlugs` (e.g. the very first module has no priors) short-
- * circuits to [] rather than emitting a `module_slug IN ()` query.
- */
-export async function getDueCardsForModules(
-  db: DB,
-  userId: string,
-  moduleSlugs: string[],
-  limit: number,
-  now: Date = new Date(),
-): Promise<DueCardSummary[]> {
-  if (moduleSlugs.length === 0 || limit <= 0) return [];
-  const pageSize = Math.max(limit * 3, 25);
-  const rows: DueCardRow[] = [];
-
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await db
-      .select({
-        stepId: fsrsCard.stepId,
-        lessonSlug: fsrsCard.lessonSlug,
-        moduleSlug: fsrsCard.moduleSlug,
-        due: fsrsCard.due,
-        state: fsrsCard.state,
-        reps: fsrsCard.reps,
-        lapses: fsrsCard.lapses,
-      })
-      .from(fsrsCard)
-      .where(
-        and(
-          eq(fsrsCard.userId, userId),
-          inArray(fsrsCard.moduleSlug, moduleSlugs),
-          lte(fsrsCard.due, now),
-        ),
-      )
-      .orderBy(asc(fsrsCard.due))
-      .limit(pageSize)
-      .offset(offset);
-
-    rows.push(...page);
-    const resolved = await resolveDueCardAliases(db, rows);
-    if (resolved.length >= limit || page.length < pageSize) return resolved.slice(0, limit);
-  }
+/** What the learner can review now. Skips questions that have left the course. */
+export async function getDueQuestions(db: DB, userId: string, limit = 50): Promise<(Question & { stepId: string })[]> {
+  const cards = await getDueCards(db, userId, limit);
+  return cards.flatMap(({ stepId }) => {
+    const question = findQuestion(stepId);
+    return question ? [{ stepId, ...question }] : [];
+  });
 }
 
 /**

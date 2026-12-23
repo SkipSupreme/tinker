@@ -1,284 +1,320 @@
 ---
-import { getCollection } from 'astro:content';
-import Base from '../../layouts/Base.astro';
-
 export const prerender = true;
+import Base from '../../layouts/Base.astro';
+import StartHere from '../../components/course/StartHere.astro';
+import { duration, loadCourse } from '../../lib/course';
 
-const lessons = await getCollection('lessons', (l) => !l.data.draft);
-const modules = await getCollection('modules');
-
-const moduleMap = new Map(modules.map((m) => [m.id, m.data]));
-
-// Group lessons by module, sort by frontmatter `order` within each module.
-type LessonEntry = (typeof lessons)[number];
-const grouped = new Map<string, LessonEntry[]>();
-for (const lesson of lessons) {
-  const arr = grouped.get(lesson.data.module) ?? [];
-  arr.push(lesson);
-  grouped.set(lesson.data.module, arr);
-}
-for (const arr of grouped.values()) {
-  arr.sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
-}
-
-// Sort module groups by the module's own `order`.
-const sortedGroups = Array.from(grouped.entries()).sort(([a], [b]) => {
-  const oa = moduleMap.get(a)?.order ?? 999;
-  const ob = moduleMap.get(b)?.order ?? 999;
-  return oa - ob;
-});
+const course = await loadCourse();
+const { arcs, modules, lessons } = course;
+const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
 ---
 
-<Base title="Lessons" description="Every lesson in the Tinker math-for-ML course, organized by module.">
-  <div class="lessons-shell">
-    <header class="hero">
-      <p class="eyebrow">course · ml-math</p>
-      <h1>Lessons</h1>
-      <p class="lede">
-        Interactive lessons from "Machine Learning, Backpropagation, and AI: The Math."
-        Pick any module to start; each lesson is one read-in-one-sitting page with
-        gated steps and a widget for every key idea.
-      </p>
-      <p class="retained-badge" data-retained hidden></p>
-    </header>
+<Base
+  title="The course"
+  description={`${lessons.length} interactive lessons in ${modules.length} modules, from the number line to a small GPT you train in your browser. Start anywhere.`}
+>
+  <header class="top">
+    <h1>The course</h1>
+    <p class="lede">
+      {lessons.length} lessons in {modules.length} modules, about {hours} hours if you do all of them.
+      Nothing is locked, so start wherever you like.
+    </p>
+    <StartHere course={course} note={`Not sure where to start? “Find your level” asks a few questions and picks a module.`} />
+    <p class="review" data-review hidden><a href="/review"></a></p>
+  </header>
 
-    <ol class="modules">
-      {
-        sortedGroups.map(([moduleId, entries]) => {
-          const m = moduleMap.get(moduleId);
-          // Short anchor (m12, m15, ...) so homepage links like
-          // /lessons#m12 resolve to the right module section.
-          const anchor = moduleId.split('-')[0];
-          return (
-            <li class="module" id={anchor}>
-              <header class="module-head">
-                <p class="module-eyebrow">
-                  Module {m?.order ?? '?'}
-                  {m?.status && <span class={`status status-${m.status}`}>{m.status}</span>}
-                </p>
-                <h2>{m?.title ?? moduleId}</h2>
-                {m?.summary && <p class="module-summary">{m.summary}</p>}
-              </header>
-              <ol class="lesson-list">
-                {entries.map((entry) => (
-                  <li>
-                    <a href={`/lessons/${entry.id}`} class="lesson-link">
-                      <span class="lesson-order">{String(entry.data.order ?? 0).padStart(2, '0')}</span>
-                      <span class="lesson-body">
-                        <span class="lesson-title">{entry.data.title}</span>
-                        <span class="lesson-summary">{entry.data.summary}</span>
+  <div class="find" role="search">
+    <label for="find">Find a lesson</label>
+    <input id="find" type="search" placeholder="softmax, slope, dot product" autocomplete="off" enterkeyhint="search" data-find-box />
+    <p role="status" data-found></p>
+  </div>
+
+  <div class="map" data-map>
+    <div class="river" aria-hidden="true"></div>
+    {
+      arcs.map((arc) => (
+        <section class="arc" data-arc>
+          <h2>{arc.title}</h2>
+          <p class="arc-about">{arc.description}</p>
+          {arc.modules.map((m) => (
+            <details class="module" id={m.anchor} data-module open={m === modules[0]}>
+              <summary>
+                <span class="stone" data-stone>
+                  {m.number}
+                </span>
+                <span class="module-words">
+                  <h3>{m.title}</h3>
+                  <span class="module-about">{m.summary.replaceAll('`', '')}</span>
+                  <span class="module-size">
+                    {m.lessons.length} lessons, {duration(m.minutes)}
+                    <span data-done />
+                  </span>
+                </span>
+              </summary>
+              <ol>
+                {m.lessons.map((l) => (
+                  <li data-lesson={l.slug} data-words={[l.title, l.summary, m.title, ...l.concepts].join(' ').toLowerCase()}>
+                    <a href={l.href}>
+                      <span class="tick" aria-hidden="true" />
+                      <span class="lesson-words">
+                        <span class="lesson-title">{l.title}</span>
+                        <span class="lesson-about">{l.summary}</span>
                       </span>
-                      <span class="lesson-min">{entry.data.estimatedMinutes} min</span>
+                      <span class="lesson-size">
+                        {l.minutes} min<span class="sr-only" data-state />
+                      </span>
                     </a>
                   </li>
                 ))}
               </ol>
-            </li>
-          );
-        })
-      }
-    </ol>
+            </details>
+          ))}
+        </section>
+      ))
+    }
   </div>
 </Base>
 
 <script>
   import { isAuthed } from '../../lib/auth-state';
+  import { nextLesson, showProgress } from '../../lib/my-progress';
 
-  /**
-   * Mastery framing (Phase G). This page is prerendered, so the per-user
-   * "N skills retained" count can't be server-rendered; fetch it and reveal
-   * the badge. Stays hidden for anon visitors, on error, and at zero so a new
-   * learner never sees a discouraging "0 skills retained". Gate on the cached
-   * session check so logged-out visitors don't fire a guaranteed-401 request.
-   */
-  const badge = document.querySelector<HTMLElement>('[data-retained]');
-  if (badge) {
-    void (async () => {
-      if (!(await isAuthed())) return;
-      try {
-        const r = await fetch('/api/me/retained', { credentials: 'same-origin' });
-        if (!r.ok) return;
-        const data = (await r.json()) as { retained?: number };
-        const n = data?.retained ?? 0;
-        if (n <= 0) return;
-        badge.textContent = `${n} ${n === 1 ? 'skill' : 'skills'} retained`;
-        badge.hidden = false;
-      } catch {
-        /* network failure: leave the badge hidden */
-      }
-    })();
+  const map = document.querySelector<HTMLElement>('[data-map]')!;
+  const modules = [...map.querySelectorAll<HTMLDetailsElement>('[data-module]')];
+  const lessons = [...map.querySelectorAll<HTMLElement>('[data-lesson]')];
+
+  /* A link like /lessons#m12 opens that module. */
+  function openLinked(): boolean {
+    const target = modules.find((m) => `#${m.id}` === location.hash);
+    if (!target) return false;
+    target.open = true;
+    target.scrollIntoView({ block: 'start' });
+    return true;
   }
+  const cameByLink = openLinked();
+  window.addEventListener('hashchange', openLinked);
+
+  /* Progress, and the otter at the module the learner is in. */
+  const otter = Object.assign(new Image(), { src: '/otter/peek.webp', alt: '', className: 'otter' });
+  modules[0].querySelector('[data-stone]')!.appendChild(otter);
+  let placed = false;
+  void showProgress((progress) => {
+    for (const el of lessons) {
+      const at = progress.get(el.dataset.lesson!);
+      el.dataset.progress = at?.finished ? 'finished' : at ? 'started' : '';
+      el.querySelector('[data-state]')!.textContent = at?.finished ? ', finished' : at ? ', started' : '';
+    }
+    for (const m of modules) {
+      const inside = [...m.querySelectorAll<HTMLElement>('[data-lesson]')];
+      const done = inside.filter((el) => el.dataset.progress === 'finished').length;
+      m.querySelector<HTMLElement>('[data-stone]')!.style.setProperty('--done', String(done / inside.length));
+      m.toggleAttribute('data-finished', done === inside.length);
+      m.querySelector('[data-done]')!.textContent = done === 0 ? '' : done === inside.length ? 'Finished' : `${done} finished`;
+    }
+    const next = nextLesson(lessons.map((el) => el.dataset.lesson!), progress);
+    const here = next && lessons.find((el) => el.dataset.lesson === next)!.closest<HTMLDetailsElement>('[data-module]');
+    if (!here) return;
+    here.querySelector('[data-stone]')!.appendChild(otter);
+    if (placed) return;
+    placed = true;
+    if (!cameByLink) for (const m of modules) m.open = m === here;
+  });
+
+  void (async () => {
+    if (!(await isAuthed())) return;
+    const res = await fetch('/api/me/review', { credentials: 'same-origin' }).catch(() => null);
+    if (!res?.ok) return;
+    const { due } = (await res.json()) as { due: number };
+    if (due === 0) return;
+    const line = document.querySelector<HTMLElement>('[data-review]')!;
+    line.querySelector('a')!.textContent = due === 1 ? 'One question is ready to review' : `${due} questions are ready to review`;
+    line.hidden = false;
+  })();
+
+  /* Search. Every word typed has to turn up somewhere in the lesson. */
+  const box = document.querySelector<HTMLInputElement>('[data-find-box]')!;
+  const found = document.querySelector<HTMLElement>('[data-found]')!;
+  let openBefore: Set<HTMLDetailsElement> | null = null;
+  function search(): void {
+    const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const searching = words.length > 0;
+    if (searching) openBefore ??= new Set(modules.filter((m) => m.open));
+    let hits = 0;
+    for (const el of lessons) {
+      const hit = words.every((w) => el.dataset.words!.includes(w));
+      el.hidden = !hit;
+      if (hit) hits += 1;
+    }
+    for (const m of modules) {
+      m.hidden = !m.querySelector('[data-lesson]:not([hidden])');
+      if (searching) m.open = !m.hidden;
+      else if (openBefore) m.open = openBefore.has(m);
+    }
+    for (const arc of map.querySelectorAll<HTMLElement>('[data-arc]')) arc.hidden = !arc.querySelector('[data-module]:not([hidden])');
+    if (!searching) openBefore = null;
+    map.hidden = hits === 0;
+    found.textContent = !searching ? '' : hits === 0 ? 'No lesson matches that. Try fewer words.' : hits === 1 ? 'One lesson' : `${hits} lessons`;
+  }
+  box.addEventListener('input', search);
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !box.value) return;
+    e.preventDefault();
+    box.value = '';
+    search();
+  });
+  // The browser may have put an earlier search back in the box.
+  if (box.value) search();
 </script>
 
 <style>
-  .lessons-shell {
-    max-width: var(--max-shell, 1120px);
-    margin: 0 auto;
-    padding: clamp(2rem, 5vw, 4rem) clamp(1rem, 3vw, 2rem) 6rem;
-    color: var(--site-fg);
-  }
-
-  .hero {
-    max-width: 720px;
-    margin-bottom: 3rem;
-  }
-  .eyebrow {
-    margin: 0 0 0.5rem;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--ink-red);
-  }
+  .top { max-width: 46rem; }
   h1 {
-    font-family: var(--font-display, Fraunces, Georgia, serif);
+    margin: 0 0 0.75rem;
     font-weight: 700;
-    font-size: clamp(2.1rem, 5.5vw, 4rem);
-    margin: 0 0 1rem;
-    text-wrap: balance;
+    font-size: clamp(2.2rem, 5vw, 3.4rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
   }
   .lede {
-    font-size: clamp(1.05rem, 1.6vw, 1.25rem);
-    color: var(--site-fg-muted);
-    line-height: 1.55;
-    max-width: 60ch;
+    max-width: 52ch;
+    margin: 0 0 1.5rem;
+    font-size: 1.125rem;
   }
-  .retained-badge[hidden] {
-    display: none;
-  }
-  .retained-badge {
-    margin: 1rem 0 0;
-    display: inline-block;
-    font-family: var(--font-game, "Space Grotesk", system-ui, sans-serif);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--site-fg);
-    padding: 0.3rem 0.7rem;
-    border: 1px solid var(--site-border);
-    border-radius: 999px;
-    background: var(--demo-card, transparent);
-  }
+  .review { margin: 1rem 0 0; font-weight: 600; }
 
-  .modules {
-    list-style: none;
-    padding: 0;
-    margin: 0;
+  .find {
     display: flex;
-    flex-direction: column;
-    gap: 2.5rem;
-  }
-  .module {
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 1.5rem;
-    /* Offset for the sticky nav so #m12 anchors land below it. */
-    scroll-margin-top: 5rem;
-  }
-  .module-head {
-    margin-bottom: 1rem;
-  }
-  .module-eyebrow {
-    margin: 0 0 0.35rem;
-    font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    display: flex;
-    gap: 0.6rem;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 0.5rem 1rem;
+    margin: 3rem 0 1rem;
   }
-  .status {
-    border-radius: 999px;
-    padding: 0.05rem 0.55rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: lowercase;
-    letter-spacing: 0.04em;
-  }
-  /* Chip text mixes the accent toward body ink so it clears 4.5:1 on the
-     accent-tinted pill in both themes (raw --cta / --ink-sun sit under 2.3:1
-     on light surfaces). */
-  .status-shipped {
-    background: color-mix(in srgb, var(--cta) 16%, transparent);
-    color: color-mix(in srgb, var(--cta) 45%, var(--site-fg));
-  }
-  .status-drafting {
-    background: color-mix(in srgb, var(--ink-sun) 18%, transparent);
-    color: color-mix(in srgb, var(--ink-sun) 45%, var(--site-fg));
-  }
-  .status-planned {
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    color: var(--site-fg-muted);
-  }
-  .module h2 {
-    font-family: var(--font-display, Fraunces, Georgia, serif);
-    font-size: clamp(1.35rem, 2.4vw, 1.7rem);
-    margin: 0 0 0.4rem;
-    font-weight: 600;
-    text-wrap: balance;
-  }
-  .module-summary {
-    margin: 0;
-    color: var(--site-fg-muted);
-    font-size: 0.95rem;
-    line-height: 1.5;
-    max-width: 65ch;
-  }
-
-  .lesson-list {
-    list-style: none;
-    padding: 0;
-    margin: 1.25rem 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .lesson-link {
-    display: grid;
-    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
-    gap: 0.85rem;
-    align-items: baseline;
-    padding: 0.85rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-    border-radius: 12px;
-    background: var(--demo-card, transparent);
-    text-decoration: none;
+  .find label { font-weight: 600; }
+  .find input {
+    flex: 0 1 22rem;
+    min-width: 0;
+    min-height: 48px;
+    padding: 0 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--input-bg);
     color: var(--site-fg);
-    transition: transform 140ms ease, border-color 160ms ease, background 160ms ease;
   }
-  .lesson-link:hover {
-    transform: translateY(-1px);
-    border-color: var(--ink-red);
-    background: color-mix(in srgb, var(--ink-red) 4%, transparent);
+  .find input::placeholder { color: var(--site-fg-muted); opacity: 1; }
+  .find p { margin: 0; color: var(--site-fg-muted); }
+
+  /* The river runs down the left, and each module is a stone in it. */
+  .map {
+    --stone: 46px;
+    --gap: 1.5rem;
+    position: relative;
+    max-width: 58rem;
   }
-  .lesson-order {
-    font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
+  .river {
+    position: absolute;
+    inset: 0.5rem auto 0 0;
+    width: var(--stone);
+    background: var(--river-foam);
+    --bends: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='180'%3E%3Cpath d='M23 -90C6 -60 6 -30 23 0S40 60 23 90 6 150 23 180 40 240 23 270' fill='none' stroke='%23000' stroke-width='11'/%3E%3C/svg%3E");
+    -webkit-mask: var(--bends) center top / 46px 180px repeat-y;
+    mask: var(--bends) center top / 46px 180px repeat-y;
+  }
+  .arc { position: relative; padding: 1.5rem 0 1rem; }
+  .arc > h2,
+  .arc-about { margin-left: calc(var(--stone) + var(--gap)); }
+  .arc > h2 { margin-top: 0; margin-bottom: 0.25rem; }
+  .arc-about { max-width: 60ch; margin-bottom: 1rem; color: var(--site-fg-muted); }
+
+  .module { scroll-margin-top: calc(var(--nav-height) + 1rem); }
+  summary {
+    display: flex;
+    gap: var(--gap);
+    align-items: flex-start;
+    padding: 0.9rem 0;
+    border-radius: var(--radius-lg);
+    list-style: none;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker { display: none; }
+  .stone {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--stone);
+    height: var(--stone);
+    border: 4px solid transparent;
+    border-radius: 50%;
+    background:
+      linear-gradient(var(--site-bg), var(--site-bg)) padding-box,
+      conic-gradient(var(--river) calc(var(--done, 0) * 1turn), var(--river-foam) 0) border-box;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .lesson-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    min-width: 0;
+  .module[data-finished] .stone { background: var(--river); color: var(--river-fg); }
+  .stone :global(.otter) {
+    position: absolute;
+    bottom: calc(100% - 8px);
+    left: 50%;
+    width: 52px;
+    max-width: none;
+    transform: translateX(-50%);
   }
-  .lesson-title {
-    font-family: var(--font-display, Fraunces, Georgia, serif);
+  .module-words { display: block; min-width: 0; }
+  .module h3 { margin: 0; font-size: 1.35rem; }
+  summary:hover h3 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .module-about { display: block; max-width: 62ch; }
+  .module-size {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.9rem;
+    color: var(--site-fg-muted);
+  }
+  .module-size [data-done]:not(:empty) {
+    margin-left: 0.75rem;
+    color: var(--river);
     font-weight: 600;
-    font-size: 1.05rem;
+  }
+
+  .module ol {
+    margin: 0 0 1.25rem calc(var(--stone) + var(--gap));
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--site-border);
+  }
+  .module li { margin: 0; border-bottom: 1px solid var(--site-border); }
+  .module li a {
+    display: grid;
+    grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    padding: 0.8rem 0;
     color: var(--site-fg);
+    text-decoration: none;
   }
-  .lesson-summary {
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
+  .lesson-title { display: block; font-weight: 600; }
+  .module li a:hover .lesson-title { text-decoration: underline; text-underline-offset: 3px; }
+  .lesson-about { display: block; max-width: 62ch; font-size: 0.95rem; color: var(--site-fg-muted); }
+  .lesson-size { font-size: 0.9rem; color: var(--site-fg-muted); white-space: nowrap; }
+  .tick {
+    width: 14px;
+    height: 14px;
+    margin-top: 0.35rem;
+    border: 2px solid var(--river-foam);
+    border-radius: 50%;
   }
-  .lesson-min {
-    font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    white-space: nowrap;
+  [data-progress='started'] .tick { background: linear-gradient(90deg, var(--river) 50%, transparent 0); border-color: var(--river); }
+  [data-progress='finished'] .tick { background: var(--river); border-color: var(--river); }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (max-width: 640px) {
+    .map { --stone: 40px; --gap: 0.9rem; }
+    .stone :global(.otter) { width: 44px; }
+    .lesson-size { grid-column: 2; grid-row: 2; }
   }
 </style>
