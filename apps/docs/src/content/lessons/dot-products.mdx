@@ -1,8 +1,9 @@
 ---
 title: Dot product, the alignment number
 module: m7-linear-algebra
-summary: A single number that tells you how much two arrows point the same way. Two formulas compute it. The ML world runs on it.
-estimatedMinutes: 14
+summary: One number that says how much two arrows point the same way, and two quite different ways to work it out.
+transformer: "Dot products do two jobs in the model. Each attention head scores one character against another with a dot product of two lists of 16 numbers, and the last layer scores all 65 possible next characters with one dot product each."
+estimatedMinutes: 15
 order: 2
 prereqs:
   - vectors
@@ -18,125 +19,183 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import DotProductPlayground from '../../components/demos/DotProductPlayground.svelte';
 
-<Step title="Drag the arrows. Watch one number.">
-Two arrows. Drag either tip. The big number is the **dot product**. We'll define it in a moment. First, just play.
+<Step title="Drag two arrows, watch one number">
+The number under the picture is the **dot product** of the two arrows. Never mind how it's worked out yet. See what you can find out by moving things.
 
 <DotProductPlayground client:visible />
 
-Three things to find:
+Point the arrows the same way and the number climbs, and it climbs faster when they're long. Put a right angle between them and it's 0, whatever their lengths. Open the angle wider than that and it goes negative.
 
-- Make the number as **big and positive** as you can.
-- Make it **exactly zero**.
-- Make it **negative**.
-
-You don't need the formula to do this. Your hands will figure it out.
+So it measures how much two arrows agree, and long arrows count for more.
 </Step>
 
-<Step title="What you just felt.">
-The dot product is a single number that scores **how much two arrows point the same way**.
-
-- Pointing the same direction → big positive.
-- Perpendicular → zero.
-- Pointing opposite → negative.
-
-That's the entire conceptual content of this lesson. Everything below is two ways to compute it, and one place it shows up that should make you sit up straight.
-</Step>
-
-<Step title="Compute it the algebraic way.">
-The recipe: multiply matching components, sum the products.
+<Step title="How to work it out">
+Multiply the matching numbers and add up what you get:
 
 $$
-\mathbf{u} \cdot \mathbf{v} \;=\; \sum_{i=1}^{n} u_i v_i.
+\mathbf{u} \cdot \mathbf{v} = u_1 v_1 + u_2 v_2
 $$
 
-For $\mathbf{u} = [3, 4]$ and $\mathbf{v} = [4, 0]$: $3 \cdot 4 + 4 \cdot 0 = 12$. That's the whole computation in any dimension, same recipe whether you've got 2 numbers or 2,048.
+For $[2, 5] \cdot [3, -1]$ that's $6 - 5 = 1$. Two lists go in and one number comes out.
 
-Notice the arithmetic agrees with what your hands already told you: when components share a sign, they contribute positively. When they cancel, the sum drops toward zero. When they oppose, the sum goes negative. The formula is just the bookkeeping for the alignment-feeling you already have.
+Longer lists work the same way, as long as both have the same length. It's an easy sum, and a language model spends most of its working life doing it.
 </Step>
 
 <StepCheck
   id="dot-products#dot-3-4-times-4-0"
-  title="Compute one."
-  prompt="[3,4] · [4,0] = "
+  title="Work one out"
+  prompt="$[3, 4] \cdot [4, 0]$ ="
   answer={12}
   tolerance={0.01}
+  hint="First times first, second times second, then add the two."
+  why="$3 \times 4 + 4 \times 0 = 12$. The second arrow doesn't go up at all, so how far up the first one goes makes no difference."
+  mistakes={{
+    16: "That counts $4 \\times 0$ as 4. Anything times 0 is 0.",
+    28: "That's $7 \\times 4$, each list added up first. Multiply the pairs, then add.",
+    11: "That adds all four numbers. Each pair gets multiplied."
+  }}
 >
-Compute $[3, 4] \cdot [4, 0]$.
+What is $[3, 4] \cdot [4, 0]$?
 </StepCheck>
 
-<Step title="Compute it the geometric way.">
-Here's the second formula, and it's the surprising one.
+<StepCheck
+  id="dot-products#negative-dot-3d"
+  title="Now with three numbers"
+  prompt="dot product ="
+  answer={-2}
+  tolerance={0.01}
+  hint="Three pairs this time. Keep the minus sign on the last one."
+  why="$1 + 0 - 3 = -2$. It's negative, so these two are more than a right angle apart, and you know that without drawing them in three dimensions."
+  mistakes={{
+    4: "That's $1 + 0 + 3$. The last pair is $3 \\times (-1)$, which takes 3 away.",
+    0: "That counts $2 \\times 0$ as 2. Anything times 0 is 0."
+  }}
+>
+What is $[1, 2, 3] \cdot [1, 0, -1]$?
+</StepCheck>
+
+<Step title="The other way to work it out">
+One of these boxes is the sum you know. The other never looks at the components. It uses the two lengths and the angle between the arrows.
+
+<DotProductPlayground client:visible show="recipes" />
+
+You can't make them disagree:
 
 $$
-\mathbf{u} \cdot \mathbf{v} \;=\; |\mathbf{u}|\, |\mathbf{v}|\, \cos\theta
+\mathbf{u} \cdot \mathbf{v} = |\mathbf{u}|\,|\mathbf{v}|\cos\theta
 $$
 
-where $\theta$ is the angle between the arrows. This is the *same number* the algebraic recipe gives, for any two vectors, every time. An arithmetic sum of products equals a product of lengths times a cosine. That's a serious claim and worth a second of suspicion.
+The wide, faded blue bar is where this comes from. It's the shadow of $\mathbf{u}$ on the line through $\mathbf{v}$, and it's $|\mathbf{u}|\cos\theta$ long. Multiply the shadow by the length of $\mathbf{v}$ and you have the dot product. When the shadow falls backwards, the answer is negative.
+</Step>
 
-Reopen the playground with the decomposition turned on. Drag the arrows. The bottom row computes $|\mathbf{u}| \cdot |\mathbf{v}| \cdot \cos\theta$ and it always agrees with $\mathbf{u} \cdot \mathbf{v}$ at the top. Same number, two formulas.
+<Step title="Why they have to agree">
+Say $\mathbf{u}$ points at angle $\alpha$ and $\mathbf{v}$ at angle $\beta$. From Module 3 you know their components:
 
-<DotProductPlayground client:visible showDecomposition />
+$$
+\begin{aligned}
+\mathbf{u} &= |\mathbf{u}|\,[\cos\alpha,\ \sin\alpha] \\
+\mathbf{v} &= |\mathbf{v}|\,[\cos\beta,\ \sin\beta]
+\end{aligned}
+$$
 
-Why care that they agree? Because they unlock different super-powers:
+Multiply the matching numbers, add, and pull the lengths out in front:
 
-- **Algebraic** is how you compute. Cheap, scales to any dimension.
-- **Geometric** is how you *think*. The cosine factor tells you the dot product is "alignment, scaled by lengths."
+$$
+\begin{aligned}
+\mathbf{u} \cdot \mathbf{v} = {} & |\mathbf{u}|\,|\mathbf{v}| \\
+& \times (\cos\alpha\cos\beta + \sin\alpha\sin\beta)
+\end{aligned}
+$$
+
+The bracket is $\cos(\alpha - \beta)$. That's the formula you worked out in Module 3 for adding angles, with $-\beta$ in place of $\beta$. And $\alpha - \beta$ is the angle between the arrows.
+
+We did that in the plane, but it holds for lists of any length, because any two arrows share a flat sheet you could draw them on.
 </Step>
 
 <StepCheck
   id="dot-products#perpendicular-dot-zero"
-  title="Predict, then check."
-  prompt="dot product = "
+  title="At a right angle"
+  prompt="dot product ="
   answer={0}
   tolerance={0.001}
-  hint="cos(90°) = 0. Anything times zero is zero, no matter how long the vectors are."
+  hint="You have both lengths and the angle, so use the version with a cosine in it."
+  why="$\cos 90^\circ$ is 0, and $5 \times 10 \times 0$ is 0. At a right angle the lengths stop mattering."
+  mistakes={{
+    50: "That's the two lengths multiplied, which is right when the arrows point the same way. What is the cosine of 90°?",
+    90: "That's the angle. Its cosine is what you multiply by."
+  }}
 >
-Two unit-length arrows, perpendicular to each other ($\theta = 90°$). **Without computing components**, what's their dot product?
-
-Trust the geometric formula. It's faster than the algebraic one when you can see the angle.
+One arrow is 5 long and another is 10 long. They meet at a right angle. What is their dot product?
 </StepCheck>
 
-<Step title="Unit length flips it into a similarity score.">
-Here's the move that powers half of machine learning.
+<Step title="Take the lengths out">
+This time $\mathbf{v}$ holds still, and you change one thing about $\mathbf{u}$ at a time.
 
-If $\mathbf{u}$ and $\mathbf{v}$ are both **unit length** (length 1), the geometric formula collapses:
+<DotProductPlayground client:visible show="cosine" />
+
+The dot product stretches along with the arrow. The cosine doesn't, because it only knows about direction. You can have it without ever measuring an angle, by dividing both lengths out:
 
 $$
-\mathbf{u} \cdot \mathbf{v} \;=\; \cos\theta.
+\cos\theta = \frac{\mathbf{u} \cdot \mathbf{v}}{|\mathbf{u}|\,|\mathbf{v}|}
 $$
 
-A number between $-1$ and $+1$. **+1 = same direction. 0 = perpendicular. −1 = opposite.** That's a similarity score, ready to use.
+People call this **cosine similarity**. It's 1 for the same direction, 0 for a right angle and $-1$ for opposite directions, and it never leaves that range.
 
-Embed words as unit vectors → dot products are word similarities. Embed sentences as unit vectors → dot products are sentence similarities. Embed images, audio, anything → dot products are similarities. This is what every "find me the nearest documents" search engine does. It's what every recommendation feed does after the first ten years of feature engineering.
-
-When vectors aren't unit length, the raw dot product mixes "alignment" with "magnitude": long vectors win even when they're only vaguely aligned. Divide by $|\mathbf{u}| |\mathbf{v}|$ to recover $\cos\theta$ on its own. That ratio has a name, **cosine similarity**, and it's the same idea wearing the formal clothes.
+It runs a good deal of the internet. A network turns every document into a vector, trained so that documents on the same subject point the same way. Your search becomes a vector too, and you get back the documents with the highest cosine. None of them has to share a word with what you typed.
 </Step>
 
 <StepCheck
-  id="dot-products#negative-dot-3d"
-  title="Negative space."
-  prompt="[1,2,3] · [1,0,-1] = "
-  answer={-2}
+  id="dot-products#cosine-of-1-0-and-3-4"
+  title="Only the direction"
+  prompt="$\cos\theta$ ="
+  answer={0.6}
   tolerance={0.01}
-  hint="1·1 + 2·0 + 3·(−1) = 1 + 0 − 3 = −2. Negative dot product means net opposed."
+  hint="Dot product first. Then divide by how long each arrow is, and remember that a length has a square root in it."
+  why="The dot product is 3 and the lengths are 1 and 5, so it's $\frac{3}{5}$. The arrows are about 53° apart."
+  mistakes={{
+    3: "That's the dot product. The length of $[3, 4]$ is still in there.",
+    0.4286: "That divides by $3 + 4$. The length of $[3, 4]$ is $\\sqrt{9 + 16}$.",
+    53.13: "That's the angle in degrees. The question wants its cosine."
+  }}
 >
-Compute $[1, 2, 3] \cdot [1, 0, -1]$.
-
-Then read the sign. Positive means net aligned. Negative means net opposed. What does the sign tell you about these two vectors?
+What is the cosine similarity of $[1, 0]$ and $[3, 4]$?
 </StepCheck>
 
-<Step title="This is what attention is.">
-The reason this lesson exists in a course about transformers:
+<Step title="Attention is a table of these">
+The transformer you'll train reads one character at a time. When it reads "cat", every character gets a **query**, for what it's looking for, and a **key**, for what it has to offer. Both are vectors. To find out how much t should look at c, take the dot product of t's query and c's key. That's the **score**.
 
-Pick up any attention layer in any transformer. At its core is
+Here are some we made up, with two numbers each. The real ones have 16.
 
-$$
-\text{scores} \;=\; X W_q\, (X W_k)^\top.
-$$
+| | query | key |
+|---|---|---|
+| c | $[1, 0]$ | $[1, 3]$ |
+| a | $[0, 2]$ | $[2, 0]$ |
+| t | $[2, 1]$ | $[1, 1]$ |
 
-Strip away the learned projections $W_q, W_k$ (pretend they're identity for a second). What's left is $X X^\top$, a matrix whose $(i, j)$ entry is the dot product of row $i$ with row $j$.
+A character can only look at itself and at what came before it, so the scores fill half a table:
 
-If the rows of $X$ are vector representations of tokens, that matrix is a **table of pairwise alignments**. Every cell is "how similar is token $i$ to token $j$." That table, after a row-wise softmax, *is* the attention matrix. The learned projections, the softmax, the $\sqrt{d}$ scaling: those are all engineering refinements. The core operation is the move you spent this lesson learning to feel with your hands.
+| | at c | at a | at t |
+|---|---|---|---|
+| c looks | 1 | | |
+| a looks | 6 | 0 | |
+| t looks | ? | 4 | 3 |
 
-**Attention is pairwise dot products.** You've earned that sentence now. The rest of the module is going to make it dance.
+Turning a row of scores into percentages can wait for Module 15. Getting queries and keys out of the characters takes a matrix, and that's where we go next.
 </Step>
+
+<StepCheck
+  id="dot-products#attention-score-t-looks-at-c"
+  title="Fill in the gap"
+  prompt="score ="
+  answer={5}
+  tolerance={0.01}
+  hint="The one doing the looking brings its query. The one being looked at brings its key."
+  why="t's query with c's key is $[2, 1] \cdot [1, 3] = 2 + 3$. It beats the 4 and the 3 in the rest of that row, so t pays the most attention to c."
+  mistakes={{
+    1: "That's c looking at t. Swap whose query and whose key you use.",
+    3: "That's t looking at itself, its query with its own key.",
+    2: "That's the two queries together. The one being looked at brings its key."
+  }}
+>
+The character t has the query $[2, 1]$ and the key $[1, 1]$. The character c has the query $[1, 0]$ and the key $[1, 3]$. What is the score for t looking at c?
+</StepCheck>

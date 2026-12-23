@@ -1,14 +1,16 @@
 ---
-title: Composition, Determinants, and Inverses
+title: Composition, determinants and inverses
 module: m7-linear-algebra
-summary: Multiplying matrices = composing transformations. The determinant is the area factor. The inverse is the transformation that undoes, and it exists exactly when no space has been crushed.
-estimatedMinutes: 22
+summary: Multiplying two matrices means doing one move after the other. The determinant says what that does to areas, and the inverse is the move that undoes it, if there is one.
+transformer: "Each block's MLP multiplies by a 64 by 256 matrix and then by a 256 by 64 one. With nothing in between, the two would amount to a single 64 by 64 matrix, and 32,768 numbers would do the work of 4,096. The GELU between them is there to stop that."
+estimatedMinutes: 16
 order: 4
 prereqs:
   - matrix-as-transformation
 conceptsCovered:
   - matmul-as-composition
   - matmul-noncommutative
+  - matmul-shapes
   - determinant-2d
   - determinant-zero
   - inverse-matrix
@@ -16,131 +18,205 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import MatrixDraggable from '../../components/demos/MatrixDraggable.svelte';
 
-<Step title="Multiplication as composition">
-If $A$ is a transformation and $B$ is another transformation, then $AB$ is the transformation "first do $B$, then do $A$." Read right-to-left, like function composition $f(g(x))$.
+<Step title="One move after another">
+When you start over, a dashed outline stays behind to show where you finished last time.
 
-$$
-(AB)\mathbf{x} \;=\; A(B\mathbf{x}).
-$$
+<MatrixDraggable client:visible show="chain" />
 
-The right-to-left order matters; it's the same convention as function composition from Module 5. It trips people up at first, because you write $AB$ but you apply $B$ first. Own it.
+The same two moves in the other order leave you somewhere else. It's socks and shoes.
+
+Turning first and shearing second is written `x @ R @ S`. You read it left to right, in the order things happen, and that's your reward for writing vectors as rows. With columns the same chain is $SR\mathbf{x}$, and you read it backwards.
 </Step>
 
-<Step title="The columns of AB">
-Given the column picture, there's a clean way to compute $AB$. Each column of $AB$ is $A$ applied to the corresponding column of $B$.
+<Step title="One matrix for the whole trip">
+Two moves in a row are still a move, so there must be a single matrix that does both. Finding it is what multiplying matrices is for.
+
+Follow the two arrows. $R$ sends $\hat{\imath}$ to $[0, 1]$, and then $S$ gets hold of that:
 
 $$
-AB \;=\; \bigl[\; A\,\mathbf{b}_1 \;\big|\; A\,\mathbf{b}_2 \;\big|\; \cdots \;\bigr].
+[0, 1]\,S = 0\,[1, 0] + 1\,[1, 1] = [1, 1]
 $$
 
-If $B$ sends $\hat{\imath}$ to $\mathbf{b}_1$, then $AB$ sends $\hat{\imath}$ to $A\mathbf{b}_1$, because "$A$ after $B$" first maps $\hat{\imath}$ to $\mathbf{b}_1$ via $B$, then maps $\mathbf{b}_1$ to $A\mathbf{b}_1$ via $A$. Column-picture all the way down.
+There's the top row. $R$ sends $\hat{\jmath}$ to $[-1, 0]$, and $S$ leaves that where it is, so it's the bottom row:
 
-The row-times-column formula $(AB)_{ij} = \sum_k A_{ik} B_{kj}$ gives the same answer. Same pattern as last lesson: column picture for meaning, rows for computation.
+$$
+RS = \begin{bmatrix} 0 & 1 \\ -1 & 0 \end{bmatrix} \begin{bmatrix} 1 & 0 \\ 1 & 1 \end{bmatrix} = \begin{bmatrix} 1 & 1 \\ -1 & 0 \end{bmatrix}
+$$
+
+Every row of the first matrix goes through the second. Press R and then S in the picture, and it shows you the same four numbers.
 </Step>
 
 <StepCheck
   id="composition-det-inverse#multiply-shear-times-rotation"
   title="Multiply two matrices"
-  prompt="entry at row 1, col 2 = "
-  answer={-1}
+  prompt="row 1, column 1 ="
+  answer={1}
   tolerance={0}
-  hint="Column 2 of the product is A·[−1, 0]. For A = [[1,1],[0,1]], A·[−1, 0] = [−1, 0]. First entry is −1."
+  hint="The top row of the left matrix is $[1, 1]$. It tells you how much of each row on the right to take."
+  why="$1\,[0, -1] + 1\,[1, 0] = [1, -1]$. That's the whole top row, and it starts with 1."
+  mistakes={{
+    0: "You get 0 by multiplying the two top left numbers, and also by taking the matrices in the other order. Use the top row on the left, $[1, 1]$, to blend the two rows on the right.",
+    "-1": "That's row 1, column 2."
+  }}
 >
-Compute $\begin{bmatrix}1 & 1 \\ 0 & 1\end{bmatrix} \cdot \begin{bmatrix}0 & -1 \\ 1 & 0\end{bmatrix}$.
+What number is in row 1, column 1 of this product?
 
-Give the entry at row 1, column 2 of the product.
+$$
+\begin{bmatrix} 1 & 1 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}
+$$
 </StepCheck>
 
-<Step title="AB ≠ BA">
-Matrix multiplication is **not commutative**. In general $AB \ne BA$, and for most pairs of transformations the results are genuinely different.
+<Step title="A whole stack of rows">
+The left side doesn't have to be one vector, and it doesn't have to be square. Stack ten vectors as the ten rows of $X$, and `X @ W` moves all ten, each row on its own. Nobody has to write a loop.
 
-Try "rotate 90° then shear" versus "shear then rotate 90°." The two sequences produce visibly different final shapes. Composition cares about order because the *order in which you apply transformations* matters.
+The shapes tell you whether it can work:
 
-On the widget below, stack two transformations by eye. $R = $ 90° rotation, $S = $ shear. Do $R$ first then $S$; undo, do $S$ first then $R$. Not the same.
+$$
+(n \times k)\ @\ (k \times m)\ \to\ (n \times m)
+$$
 
-<MatrixDraggable initialA={1} initialB={1} initialC={1} initialD={0} client:visible />
+The inner two have to match, because every row on the left needs one number for each row on the right. The outer two are the shape you get.
 
-This is the matrix $S \cdot R = \begin{bmatrix}1 & 1 \\ 0 & 1\end{bmatrix} \begin{bmatrix}0 & -1 \\ 1 & 0\end{bmatrix} = \begin{bmatrix}1 & -1 \\ 1 & 0\end{bmatrix}$, the one from the StepCheck above.
+This is where queries come from. The model learns a 64 by 16 matrix called $W_q$, and `X @ W_q` turns every character's 64 numbers into its 16-number query, all in one go.
 </Step>
 
-<Step title="Determinant: the signed area factor">
-Take any 2×2 matrix $A$. Apply it to the unit square. The result is a parallelogram. Its **signed area** is called the determinant of $A$:
+<StepCheck
+  id="composition-det-inverse#row-length-after-64-by-256"
+  title="Follow the shapes"
+  prompt="numbers per row ="
+  answer={256}
+  tolerance={0}
+  hint="Write the two shapes side by side. Which numbers have to match, and which are left over?"
+  why="$(10 \times 64)$ with $(64 \times 256)$ leaves $(10 \times 256)$. There are still ten rows, and each is now 256 numbers long."
+  mistakes={{
+    64: "That's how long each row is on the way in. The two 64s match each other and drop out.",
+    10: "That's how many rows there are. How long is each one?",
+    2560: "That's every number in the result. The question is about one row."
+  }}
+>
+$X$ holds 10 characters, one per row, with 64 numbers each. $W$ has 64 rows and 256 columns. How many numbers are in each row of `X @ W`?
+</StepCheck>
+
+<Step title="Every score at once">
+Last lesson had a shortcut, where each number of the answer was a dot product with a column. It works here too. Row $i$, column $j$ of $AB$ is row $i$ of $A$ dotted with column $j$ of $B$.
+
+Now go back to the attention scores for c, a and t. Put the queries in the rows of `q` and the keys in the rows of `k`. The shortcut needs the keys standing up as columns, and that's what a transpose does. In NumPy it's `.T`, and the whole table is one line:
+
+```python
+q = np.array([[1, 0], [0, 2], [2, 1]])
+k = np.array([[1, 3], [2, 0], [1, 1]])
+
+q @ k.T
+# [[1 2 1]
+#  [6 0 2]
+#  [5 4 3]]
+```
+
+There's the 5 you worked out, in the bottom left corner. The three numbers above the diagonal are characters looking ahead at letters they haven't reached, and the model throws those away.
+</Step>
+
+<StepChoice
+  id="composition-det-inverse#which-dot-product-is-scores-5-3"
+  title="Read one entry"
+  single
+  hint="The first index picks a row of `q`. The second picks a column of `k.T`. What was that column before the transpose?"
+  why="Column 3 of `k.T` is row 3 of `k`, so this is character 5 looking at character 3."
+>
+`scores = q @ k.T`, with one character's query in each row of `q` and one character's key in each row of `k`. What is `scores[5, 3]`?
+
+<Choice why="That's `scores[3, 5]`, with character 3 doing the looking.">Query 3 dotted with key 5</Choice>
+<Choice correct>Query 5 dotted with key 3</Choice>
+<Choice why="A column of `q` has one number from every character in it, so it isn't anybody's query.">Column 5 of `q` dotted with column 3 of `k`</Choice>
+</StepChoice>
+
+<Step title="How much bigger does it get?">
+The shape with the F on it started out as a square with an area of 1.
+
+<MatrixDraggable client:visible facts={['det']} start={[[2, 0.5], [-0.5, 1.5]]} ask="Get the number to exactly 1 without making a square. Then make it negative." />
+
+That number is the **determinant**. It says how many times bigger every area gets, for the square and the F and any other shape you care to draw. A minus sign means the plane has been turned over, which is when the F reads backwards.
 
 $$
-\det A \;=\; ad - bc \;=\; \text{signed area of the parallelogram spanned by the columns}.
+\det \begin{bmatrix} a & b \\ c & d \end{bmatrix} = ad - bc
 $$
 
-"Signed" means: positive if the transformation preserves orientation, negative if it flips (a reflection, for example). A pure rotation has determinant $+1$. A reflection across an axis has determinant $-1$. A matrix that stretches the plane by a factor of 3 in both directions has determinant $9$.
+When all four are positive and nothing is flipped, you can check that with scissors. The slanted shape fits in a rectangle ${a + c}$ wide and ${b + d}$ tall. Cut off the four triangles and two small rectangles around it:
 
-Drag the columns on the widget above and watch the `det` readout. When the orientation flips, the color of the unit-square shape flips too. That's the sign doing its work.
+$$
+\begin{aligned}
+(a + c)(b + d) - ab - cd - 2bc \\
+{} = ad - bc
+\end{aligned}
+$$
+
+Swapping rows with columns doesn't change it, so for once every book agrees with us.
 </Step>
 
 <StepCheck
   id="composition-det-inverse#determinant-3-1-1-2"
-  title="Compute a determinant"
-  prompt="det = "
+  title="Work out a determinant"
+  prompt="$\det$ ="
   answer={5}
   tolerance={0}
-  hint="ad − bc = 3·2 − 1·1 = 6 − 1 = 5."
+  hint="Multiply along one diagonal, multiply along the other, and subtract."
+  why="$3 \times 2 - 1 \times 1 = 5$. Anything with an area of 1 comes out with an area of 5."
+  mistakes={{
+    7: "That's $6 + 1$. The second diagonal gets taken away.",
+    1: "That multiplies along the rows. The pairs go corner to corner, 3 with 2 and 1 with 1."
+  }}
 >
-Compute $\det\begin{bmatrix}3 & 1 \\ 1 & 2\end{bmatrix}$.
+What is the determinant of $\begin{bmatrix} 3 & 1 \\ 1 & 2 \end{bmatrix}$?
 </StepCheck>
 
-<Step title="Det = 0 means collapse">
-When $\det A = 0$, the parallelogram flattens. The two columns lie on the same line; their span is 1-dimensional; the transformation has squashed 2D space into a line (or, if both columns are zero, into a single point).
+<Step title="Undo it">
+$A^{-1}$ is the **inverse** of $A$, the move that puts everything back. Do one and then the other and you've done nothing, so $AA^{-1} = I$.
 
-Four equivalent statements (memorize the equivalence, not four separate facts):
+<MatrixDraggable client:visible facts={['inverse', 'det', 'rank']} start={[[1.5, 0.5], [1, 1]]} ask="Bring the two arrows closer and closer to one line. What happens to the inverse?" />
 
-- $\det A = 0$.
-- The columns of $A$ are linearly dependent.
-- The transformation's output span is lower-dimensional than its input.
-- $A$ has no inverse.
+The flatter the plane gets, the harder the inverse has to stretch to open it up again, and its numbers blow up. When the plane is completely flat, there is no inverse. Points that started out apart are sitting on top of each other, and nothing can tell you which was which.
 
-Drag your widget columns onto the same line. All four things happen at once. The determinant hits zero, the rank badge reads 1, the unit-square shape degenerates to a segment, and, as the next step will show, no inverse exists because information has been destroyed.
-</Step>
+So four things happen at the same instant. The plane goes flat, the determinant hits 0, the rank drops below 2 and the inverse stops existing. Learn them as one fact.
 
-<Step title="Inverse as undoing">
-The **inverse** of $A$, written $A^{-1}$, is the transformation that undoes $A$. Apply $A$ then $A^{-1}$ and you're back where you started.
+For a two by two matrix there's a formula, and you can see the trouble coming in it:
 
 $$
-A \cdot A^{-1} \;=\; A^{-1} \cdot A \;=\; I.
+\begin{bmatrix} a & b \\ c & d \end{bmatrix}^{-1} = \frac{1}{ad - bc} \begin{bmatrix} d & -b \\ -c & a \end{bmatrix}
 $$
 
-If $A$ rotates by 30°, $A^{-1}$ rotates by $-30°$. If $A$ scales by 2, $A^{-1}$ scales by $1/2$. Every invertible transformation has a unique "undo" operation.
-
-But: if $A$ squashes space (say, it projects every point onto the $x$-axis) there is no undo. Points that used to live at different $y$-values got sent to the same place. You can't recover information that was thrown away. That's why **$A^{-1}$ exists if and only if $\det A \ne 0$**.
-
-The formula for 2×2 inverses (drop it in if you need to compute one):
-
-$$
-\begin{bmatrix}a & b \\ c & d\end{bmatrix}^{-1} \;=\; \frac{1}{ad - bc}\begin{bmatrix}d & -b \\ -c & a\end{bmatrix}.
-$$
-
-Note the $ad - bc$ in the denominator: it's the determinant again. When it's zero, the formula blows up. That's the algebra telling you what the geometry already said.
+It divides by the determinant.
 </Step>
 
 <StepCheck
   id="composition-det-inverse#inverse-of-diagonal"
-  title="Inverse of a diagonal"
-  prompt="entry at row 1, col 1 = "
+  title="Undo a stretch"
+  prompt="row 1, column 1 ="
   answer={0.5}
   tolerance={0.01}
-  hint="For a diagonal matrix [[2, 0], [0, 3]], the inverse is [[1/2, 0], [0, 1/3]]. Entry (1,1) is 1/2."
+  hint="This matrix stretches sideways by 2 and upward by 3, and the two don't interfere. What would put the sideways part back?"
+  why="Halving undoes doubling. The whole inverse is $\begin{bmatrix} \frac{1}{2} & 0 \\ 0 & \frac{1}{3} \end{bmatrix}$."
+  mistakes={{
+    0.3333: "That undoes the 3, and it belongs in row 2.",
+    0.1667: "That's 1 over the determinant. The formula still multiplies it by $d$.",
+    "-2": "Taking away 2 undoes adding 2. This matrix multiplies by 2."
+  }}
 >
-Given $A = \begin{bmatrix}2 & 0 \\ 0 & 3\end{bmatrix}$, find $A^{-1}$.
-
-Give the entry at row 1, column 1 of the inverse. (Decimal form.)
+Take $A = \begin{bmatrix} 2 & 0 \\ 0 & 3 \end{bmatrix}$. What number is in row 1, column 1 of $A^{-1}$?
 </StepCheck>
 
-<Step title="The whole chain, in one picture">
-Here's the collapse of the four ideas into one widget state. On `MatrixDraggable`, drag the two columns onto the same line. Simultaneously:
+<StepChoice
+  id="composition-det-inverse#which-can-be-undone"
+  title="Which of these can be undone?"
+  hint="You don't have to find a single inverse. Four determinants will do."
+  why="Their determinants are $-6$ and 1. Anything except 0 can be undone, and a negative one only means the plane was turned over."
+>
+Pick every matrix that has an inverse.
 
-- The unit-square polygon flattens to a line segment.
-- The `det` readout hits $0$.
-- The `rank` badge flips from 2 to 1.
-- An inverse can no longer exist.
-
-Four words for one situation. That's linear algebra being economical.
-</Step>
+<Choice correct>$\begin{bmatrix} 0 & 3 \\ 2 & 0 \end{bmatrix}$</Choice>
+<Choice why="The top row is twice the bottom one, so everything lands on one line. $2 \times 2 - 4 \times 1 = 0$.">$\begin{bmatrix} 2 & 4 \\ 1 & 2 \end{bmatrix}$</Choice>
+<Choice why="Every point keeps its first number and loses its second, and nothing can bring that back. The determinant is 0.">$\begin{bmatrix} 1 & 0 \\ 0 & 0 \end{bmatrix}$</Choice>
+<Choice correct>$\begin{bmatrix} 1 & 0 \\ 1 & 1 \end{bmatrix}$</Choice>
+</StepChoice>

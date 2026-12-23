@@ -1,127 +1,151 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Vector, MovablePoint, Line } from 'svelte-mafs';
+  import { Circle, Coordinates, Line, Mafs, MovablePoint, Plot, Tex, Text, Vector, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { CHART, apply, eigenlines, fmt, labelSpot, lineThrough, matrixTex, outline, rotation, type Matrix, type Segment } from './row-vectors';
 
-  /**
-   * EigenHunter: drag a probe vector v. The widget computes Av and shows it
-   * as a ghost arrow. When v and Av point along the same line (within a
-   * small tolerance), the widget cheers and reports λ = (Av · v̂) / |v|.
-   *
-   * Fixed matrix A = [[2, 1], [0, 3]]: eigenvalues 2 (along [1, 0]) and
-   * 3 (along [1, 1]). Two findable lines, neither obvious by guessing.
-   */
+  // No two share a line, so switching never hands over one that was not looked for.
+  const CHOICES: { name: string; m: Matrix }[] = [
+    { name: 'stretch', m: [[1.5, 0.5], [1, 1]] },
+    { name: 'mirror', m: [[-0.6, 0.8], [0.8, 0.6]] },
+    { name: 'quarter turn', m: [[0, 1], [-1, 0]] },
+  ];
+  let choice = $state(0);
+  const A = $derived(CHOICES[choice].m);
+  const answers = $derived(eigenlines(A));
 
-  const A = [
-    [2, 1],
-    [0, 3],
-  ] as const;
+  // Only the direction of v matters, so it rides on a circle.
+  const RADIUS = 1.5;
+  const onCircle = (angle: number): Vec2 => [RADIUS * Math.cos(angle), RADIUS * Math.sin(angle)];
+  const START = onCircle((100 * Math.PI) / 180);
+  let x = $state(START[0]);
+  let y = $state(START[1]);
+  const v = $derived<Vec2>([x, y]);
+  const image = $derived(apply(v, A));
 
-  let vx = $state(1.4);
-  let vy = $state(0.7);
+  /** How far off a line still catches. Small enough that the arrow keys, at 0.2 a press, can get v off again. */
+  const CATCH = (3.5 * Math.PI) / 180;
+  const ride: Constraint = (p) => {
+    const free = onCircle(Math.atan2(p[1], p[0]));
+    for (const { along } of answers) {
+      const forward = free[0] * along[0] + free[1] * along[1];
+      if (Math.abs(forward) > RADIUS * Math.cos(CATCH)) {
+        const way = Math.sign(forward) * RADIUS;
+        return [way * along[0], way * along[1]];
+      }
+    }
+    return free;
+  };
 
-  const Avx = $derived(A[0][0] * vx + A[0][1] * vy);
-  const Avy = $derived(A[1][0] * vx + A[1][1] * vy);
+  /** Which line v is on, or -1. */
+  const on = $derived(answers.findIndex(({ along }) => Math.abs(v[0] * along[1] - v[1] * along[0]) < 1e-9));
+  const turned = $derived((Math.atan2(Math.abs(v[0] * image[1] - v[1] * image[0]), v[0] * image[0] + v[1] * image[1]) * 180) / Math.PI);
 
-  const magV = $derived(Math.hypot(vx, vy));
-  const magAv = $derived(Math.hypot(Avx, Avy));
+  let found = $state<boolean[][]>(CHOICES.map(() => []));
+  let stage: HTMLDivElement;
+  $effect(() => {
+    if (on === -1 || found[choice][on]) return;
+    found[choice][on] = true;
+    celebrateCorrect(stage);
+  });
+  const count = $derived(found[choice].filter(Boolean).length);
 
-  // Cosine of angle between v and Av, for "are they collinear?"
-  const cosAngle = $derived(
-    magV > 0 && magAv > 0
-      ? (vx * Avx + vy * Avy) / (magV * magAv)
-      : 0,
-  );
-
-  // Collinear within tolerance, same OR opposite direction.
-  const isEigen = $derived(Math.abs(Math.abs(cosAngle) - 1) < 0.005);
-
-  // Signed eigenvalue ratio = projection of Av onto v / |v|² × |v| = (Av·v) / |v|².
-  // Equivalently sign(cosAngle) * |Av| / |v|.
-  const lambda = $derived(
-    magV > 0 ? Math.sign(cosAngle) * (magAv / magV) : 0,
-  );
+  const lines = $derived<Segment[]>([
+    [[0, 0], v],
+    [[0, 0], image],
+    ...outline(rotation(0), RADIUS),
+    ...outline(A, RADIUS),
+    ...answers.filter((_, i) => found[choice][i]).map(({ along }) => lineThrough(along)),
+  ]);
+  const vName = $derived(labelSpot(v, lines));
+  const imageName = $derived(labelSpot(image, [...lines, [vName, vName]], { half: 0.15 }));
 </script>
 
 <div class="widget">
-  <header class="header">
-    <p class="title">
-      <em>A</em> = <span class="mat">[[2, 1], [0, 3]]</span> · drag <em>v</em>
-    </p>
-    <p class="hint">find a direction where <em>A</em><em>v</em> stays on the same line as <em>v</em></p>
-  </header>
+  <p class="try">Drag <Tex math={'\\mathbf{v}'} /> around the circle. Where do <Tex math={'\\mathbf{v}'} /> and <Tex math={'\\mathbf{v}A'} /> share a line?</p>
 
-  <div class="stage">
-    <Mafs width={560} height={380} viewBox={{ x: [-3, 3], y: [-2.4, 2.4] }}>
+  <div class="stage" bind:this={stage}>
+    <Mafs {...CHART} label="An arrow on a circle, and where the matrix sends it">
       <Coordinates.Cartesian />
-
-      {#if isEigen}
-        <!-- The eigenline through origin and v, drawn faintly when locked. -->
-        <Line.Segment
-          point1={[-3 * vx / magV, -3 * vy / magV]}
-          point2={[3 * vx / magV, 3 * vy / magV]}
-          color="var(--cta-hover)"
-          opacity={0.35}
-          weight={1.5}
-        />
-      {/if}
-
-      <Vector tail={[0, 0]} tip={[Avx, Avy]} color="var(--ink-coral)" weight={2.5} opacity={0.85} />
-      <Vector tail={[0, 0]} tip={[vx, vy]} color="var(--ink-red)" weight={2.75} />
-      <MovablePoint bind:x={vx} bind:y={vy} color="var(--ink-red)" label="Probe vector v tip" />
+      <Circle center={[0, 0]} radius={RADIUS} color="var(--site-fg-muted)" weight={1.5} opacity={0.6} />
+      <Plot.Parametric xy={(t) => apply(onCircle(t), A)} t={[0, 2 * Math.PI]} color="var(--ink-sea)" weight={1.5} opacity={0.45} />
+      {#each answers as { along }, i (i)}
+        {#if found[choice][i]}
+          <Line.ThroughPoints point1={[0, 0]} point2={along} color="var(--ink-teal)" weight={2} svg={{ 'stroke-dasharray': '7 5' }} />
+        {/if}
+      {/each}
+      <Vector tail={[0, 0]} tip={v} color="var(--ink-orange)" weight={3} />
+      <Vector tail={[0, 0]} tip={image} color="var(--ink-sea)" weight={3.5} />
+      <MovablePoint bind:x bind:y constrain={ride} step={0.2} color="var(--ink-orange)" label="Tip of v" />
+      <Text x={vName[0]} y={vName[1]} latex={'\\mathbf{v}'} color="var(--ink-orange-text)" size={18} />
+      <Text x={imageName[0]} y={imageName[1]} latex={'\\mathbf{v}A'} color="var(--ink-sea-text)" size={18} />
     </Mafs>
   </div>
 
-  <dl class="readout" aria-live="polite">
-    <div class="row">
-      <dt><span class="dot red"></span><em>v</em></dt>
-      <dd>({vx.toFixed(2)}, {vy.toFixed(2)})</dd>
-    </div>
-    <div class="row">
-      <dt><span class="dot coral"></span><em>A</em><em>v</em></dt>
-      <dd>({Avx.toFixed(2)}, {Avy.toFixed(2)})</dd>
-    </div>
-    <div class="row hero" class:hero-on={isEigen}>
-      <dt>{isEigen ? 'eigenvector found' : 'cos∠(v, Av)'}</dt>
-      <dd>
-        {#if isEigen}
-          <strong>λ = {lambda.toFixed(2)}</strong>
-        {:else}
-          {cosAngle.toFixed(3)}
-        {/if}
-      </dd>
-    </div>
-  </dl>
+  <div class="row">
+    <Tex math={`A=${matrixTex(A)}`} />
+    <span class="chips">
+      {#each CHOICES as { name }, i (name)}
+        <button type="button" aria-pressed={choice === i} onclick={() => (choice = i)}>{name}</button>
+      {/each}
+    </span>
+  </div>
+
+  <p class="answer" role="status">
+    {#if on === -1}
+      <Tex math="A" /> turns this <Tex math={'\\mathbf{v}'} /> by <strong>{fmt(turned)}°</strong>
+    {:else}
+      Same line. <strong><Tex math={`\\mathbf{v}A=${Number(answers[on].stretch.toFixed(2))}\\,\\mathbf{v}`} /></strong>
+    {/if}
+    <span class="count">{count === 0 ? 'No lines found yet' : count === 1 ? '1 line found' : `${count} lines found`}</span>
+  </p>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -28px color-mix(in srgb, var(--ink-red) 45%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .6rem; margin: 0; }
-  .title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; color: var(--site-fg); }
-  .title em { font-style: italic; }
-  .mat { font-family: var(--font-mono); font-size: .92rem; color: var(--site-fg-muted); }
-  .hint { margin: 0; font-size: .82rem; color: var(--site-fg-muted); }
-  .hint em { font-style: italic; font-family: var(--font-display); }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .stage { width: 100%; background: var(--demo-stage); border-radius: 12px; overflow: hidden; user-select: none; touch-action: none; }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; }
 
-  .readout { margin: 0; display: grid; gap: .35rem; padding: .55rem .85rem; background: color-mix(in srgb, var(--site-fg) 4%, transparent); border-radius: 10px; font-family: var(--font-mono); }
-  .readout .row { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; font-size: .92rem; }
-  .readout dt { color: var(--site-fg-muted); display: inline-flex; gap: .4rem; align-items: center; }
-  .readout dt em { font-style: italic; font-family: var(--font-display); font-weight: 600; }
-  .readout dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--site-fg); }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; }
-  .dot.red { background: var(--ink-red); }
-  .dot.coral { background: var(--ink-coral); }
-  .hero { padding-top: .35rem; border-top: 1px dashed color-mix(in srgb, var(--site-fg) 18%, transparent); margin-top: .15rem; transition: color 200ms ease; }
-  .hero strong { color: var(--cta-hover); font-size: 1.1rem; }
-  .hero-on dt { color: var(--cta-hover); font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+
+  .answer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem 0.4rem;
+    min-height: 2.2rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .answer strong { font-size: 1.25rem; }
+  .count { margin-left: auto; color: var(--site-fg-muted); }
+  /* Both never fit side by side here, so they always stack and nothing below jumps. */
+  @media (max-width: 30rem) {
+    .count { flex-basis: 100%; }
+  }
 </style>

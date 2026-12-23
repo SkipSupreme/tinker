@@ -1,304 +1,330 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Vector, MovablePoint, Polygon, Line } from 'svelte-mafs';
+  import { untrack } from 'svelte';
+  import { Coordinates, Line, Mafs, MovablePoint, Point, Polygon, Tex, Text, Vector, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { CHART, apply, bothInChart, det, factor, fmt, fmtRow, gridAlong, inChart, inverse, labelSpot, lineThrough, sides, times, wideBar, type Matrix, type Segment } from './row-vectors';
 
-  /**
-   * MatrixDraggable: the keystone widget for Module 7 (linear algebra).
-   *
-   * Two MovablePoints are literally the tips of the two column vectors of a
-   * 2×2 matrix. Drag either one and the grid + unit square transform in
-   * real time. Subsumes the determinantAreaScrubber (§4.5) idea via
-   * orientation-flip coloring: blue for positive det, coral for flipped.
-   *
-   * Matrix convention:
-   *   A = [ a  b ]
-   *       [ c  d ]
-   *   column 1 = (a, c)   column 2 = (b, d)
-   *   det(A) = a d - b c  = signed area of the parallelogram spanned by the columns
-   */
-
-  // Default: identity; the unit square sits exactly on the unit square.
-  let { initialA = 1, initialB = 0, initialC = 0, initialD = 1 } = $props<{
-    initialA?: number;
-    initialB?: number;
-    initialC?: number;
-    initialD?: number;
-  }>();
-
-  let px1 = $state(initialA);  // column 1 tip x
-  let py1 = $state(initialC);  // column 1 tip y
-  let px2 = $state(initialB);  // column 2 tip x
-  let py2 = $state(initialD);  // column 2 tip y
-
-  const a = $derived(px1);
-  const c = $derived(py1);
-  const b = $derived(px2);
-  const d = $derived(py2);
-
-  const det = $derived(a * d - b * c);
-  const flipped = $derived(det < -0.005);
-  const col1Mag = $derived(Math.hypot(a, c));
-  const col2Mag = $derived(Math.hypot(b, d));
-  const singular = $derived(Math.abs(det) < 0.015);
-  const rank = $derived(
-    !singular ? 2 :
-      (col1Mag < 0.05 && col2Mag < 0.05 ? 0 : 1)
-  );
-
-  // Apply A to a point in the original (pre-transform) space.
-  const apply = (x: number, y: number): [number, number] => [a * x + b * y, c * x + d * y];
-
-  // Transformed unit square corners, the "shape" that deforms.
-  const squareCorners = $derived<[number, number][]>([
-    apply(0, 0),
-    apply(1, 0),
-    apply(1, 1),
-    apply(0, 1),
-  ]);
-
-  // Reference grid lines, transformed. Each original gridline is still
-  // straight after a linear map (that's the whole point of "linear"),
-  // so we can draw it as a single Line.Segment between the two transformed
-  // endpoints.
-  const GRID_RANGE = 3;
-  const GRID_INDICES = [-3, -2, -1, 0, 1, 2, 3] as const;
-  type L = { a: [number, number]; b: [number, number] };
-  const gridLines = $derived<L[]>([
-    // verticals (original x = k, y varies)
-    ...GRID_INDICES.map((k) => ({
-      a: apply(k, -GRID_RANGE),
-      b: apply(k, GRID_RANGE),
-    })),
-    // horizontals (original y = k, x varies)
-    ...GRID_INDICES.map((k) => ({
-      a: apply(-GRID_RANGE, k),
-      b: apply(GRID_RANGE, k),
-    })),
-  ]);
-
-  // Preset buttons: clicking sets the matrix to a famous transformation.
-  function setMatrix(A: number, B: number, C: number, D: number) {
-    px1 = A; py1 = C;
-    px2 = B; py2 = D;
+  interface Props {
+    /**
+     * drag   move the two arrows, or try some famous matrices
+     * blend  sliders walk along the arrows to find x @ A
+     * match  three shapes to build by hand
+     * chain  one matrix after another
+     */
+    show?: 'drag' | 'blend' | 'match' | 'chain';
+    /** For `drag`: what to read off, in place of the famous matrices. */
+    facts?: ('det' | 'rank' | 'inverse')[];
+    /** What to try, in one line. */
+    ask?: string;
+    start?: Matrix;
   }
-  function reset() { setMatrix(1, 0, 0, 1); }
-  function rotate90() { setMatrix(0, -1, 1, 0); }
-  function shear() { setMatrix(1, 1, 0, 1); }
-  function collapse() { setMatrix(1, 2, 0.5, 1); } // det = 0, columns collinear
+  const IDENTITY: Matrix = [[1, 0], [0, 1]];
+  let { show = 'drag', facts = [], ask, start = IDENTITY }: Props = $props();
 
-  const fmt = (n: number, dp = 2) => (n >= 0 ? ' ' : '-') + Math.abs(n).toFixed(dp);
+  const TURN: Matrix = [[0, 1], [-1, 0]];
+  const SHEAR: Matrix = [[1, 0], [1, 1]];
+  const FAMOUS: { name: string; m: Matrix }[] = [
+    { name: 'do nothing', m: IDENTITY },
+    { name: 'quarter turn', m: TURN },
+    { name: 'shear', m: SHEAR },
+    { name: 'flip', m: [[-1, 0], [0, 1]] },
+    { name: 'collapse', m: [[1.2, 0.6], [0.6, 0.3]] },
+  ];
+  const SHAPES: { name: string; m: Matrix }[] = [
+    { name: 'twice as big', m: [[2, 0], [0, 2]] },
+    { name: 'a quarter turn clockwise', m: [[0, -1], [1, 0]] },
+    { name: 'upside down, like a reflection in water', m: [[1, 0], [0, -1]] },
+  ];
+  const ASKS = {
+    drag: 'Press each button and watch the two arrows. Then drag the arrows yourself.',
+    blend: 'Set the steps with the sliders. Then press the buttons and watch the same steps land somewhere new.',
+    match: 'Drag the two arrows until the shape fits the dashed one.',
+    chain: 'Press R, then S. Start over and press S, then R.',
+  };
+
+  /** Where [1, 0] and [0, 1] land: the rows of A. */
+  const [startI, startJ] = untrack(() => start);
+  const i = $state({ x: startI[0], y: startI[1] });
+  const j = $state({ x: startJ[0], y: startJ[1] });
+  function set([r1, r2]: Matrix) {
+    [i.x, i.y] = r1;
+    [j.x, j.y] = r2;
+  }
+  const besideI = bothInChart(() => [i.x, i.y]);
+  const besideJ = bothInChart(() => [j.x, j.y]);
+
+  // chain
+  const MOVES = { R: TURN, S: SHEAR };
+  type Move = keyof typeof MOVES;
+  let chain = $state<Move[]>([]);
+  let before = $state<Move[]>([]);
+  const product = (moves: Move[]) => moves.reduce((m, move) => times(m, MOVES[move]), IDENTITY);
+  /** Whether the square is still in the chart after one more move. */
+  const fits = (move: Move) => {
+    const corner = apply([1, 1], times(A, MOVES[move]));
+    return chain.length < 4 && inChart(corner).every((c, k) => c === corner[k]);
+  };
+  function startOver() {
+    if (chain.length > 0) before = chain;
+    chain = [];
+  }
+
+  const A = $derived<Matrix>(show === 'chain' ? product(chain) : [[i.x, i.y], [j.x, j.y]]);
+  const same = (m: Matrix, n: Matrix) => m.flat().every((v, k) => v === n.flat()[k]);
+
+  // Tenths times tenths, so rounding only removes floating-point dust and flat means exactly flat.
+  const area = $derived(Math.round(det(A) * 100) / 100);
+  const rank = $derived(area !== 0 ? 2 : A.flat().some(Boolean) ? 1 : 0);
+  const undo = $derived(inverse(A));
+
+  // blend
+  let x1 = $state(1.5);
+  let x2 = $state(1);
+  const steps1 = $derived<Vec2>([x1 * A[0][0], x1 * A[0][1]]);
+  const steps2 = $derived<Vec2>([x2 * A[1][0], x2 * A[1][1]]);
+  const landed = $derived(apply([x1, x2], A));
+
+  // match
+  let shape = $state(0);
+  let matched = $state(false);
+  let stage: HTMLDivElement;
+  $effect(() => {
+    if (show !== 'match' || matched || !same(A, SHAPES[shape].m)) return;
+    matched = true;
+    celebrateCorrect(stage);
+  });
+  function nextShape() {
+    shape = (shape + 1) % SHAPES.length;
+    matched = false;
+    set(IDENTITY);
+  }
+
+  /** A second outline to compare with: the shape to match, or the last chain. */
+  const ghost = $derived(show === 'match' ? SHAPES[shape].m : show === 'chain' && before.length > 0 ? product(before) : null);
+
+  // An F has no symmetry, so a flipped plane cannot pass for a turned one.
+  const SQUARE: Vec2[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const LETTER: Vec2[] = [[0.28, 0.18], [0.28, 0.82], [0.76, 0.82], [0.76, 0.68], [0.43, 0.68], [0.43, 0.56], [0.67, 0.56], [0.67, 0.42], [0.43, 0.42], [0.43, 0.18]];
+  const under = (m: Matrix, points: Vec2[]) => points.map((p) => apply(p, m));
+
+  const lines = $derived.by((): Segment[] => {
+    const drawn = show === 'blend' ? [[steps1, landed] as Segment] : [SQUARE, LETTER].flatMap((shape) => sides(under(A, shape)));
+    if (ghost) drawn.push(...sides(under(ghost, SQUARE)), ...sides(under(ghost, LETTER)));
+    return [lineThrough(A[0]), lineThrough(A[1]), ...drawn];
+  });
+  const iName = $derived(labelSpot(A[0], lines));
+  const jName = $derived(labelSpot(A[1], [...lines, [iName, iName]]));
+  const xName = $derived(labelSpot(landed, [...lines, [iName, iName], [jName, jName]], { half: 0.15 }));
 </script>
 
+{#snippet grid(m: Matrix, digits = 1)}
+  <span class="matrix">
+    {#each m as row, r (r)}
+      <b class={r ? 'red' : 'sea'}>{fmt(row[0], digits)}</b><b class={r ? 'red' : 'sea'}>{fmt(row[1], digits)}</b>
+    {/each}
+  </span>
+{/snippet}
+
 <div class="widget">
-  <header class="header">
-    <p class="title"><em>A</em> · drag the two column-arrows to define the matrix</p>
-    <div class="presets">
-      <button type="button" onclick={reset}>I</button>
-      <button type="button" onclick={rotate90}>rot 90°</button>
-      <button type="button" onclick={shear}>shear</button>
-      <button type="button" onclick={collapse} class="danger">collapse</button>
-    </div>
-  </header>
+  <p class="try">{ask ?? ASKS[show]}</p>
 
-  <div class="stage">
-    <Mafs width={600} height={440} viewBox={{ x: [-3.5, 3.5], y: [-2.6, 2.6] }}>
+  <div class="stage" bind:this={stage}>
+    <Mafs {...CHART} label="The plane after the matrix has moved it">
       <Coordinates.Cartesian />
+      <path {...gridAlong(A[0], A[1])} class="grid" stroke="var(--ink-sea)" />
+      <path {...gridAlong(A[1], A[0])} class="grid" stroke="var(--ink-red)" />
 
-      <!-- Transformed reference grid. -->
-      {#each gridLines as l}
-        <Line.Segment
-          point1={l.a}
-          point2={l.b}
-          color="var(--ink-red)"
-          weight={0.8}
-          opacity={0.22}
-        />
-      {/each}
+      {#if show === 'blend'}
+        <Line.Segment {...wideBar([0, 0], steps1, 'var(--ink-sea)')} />
+        <Line.Segment {...wideBar(steps1, landed, 'var(--ink-red)')} />
+      {:else}
+        <Polygon points={under(A, SQUARE)} color="var(--site-fg-muted)" weight={1.5} fillColor="var(--ink-sun)" fillOpacity={0.35} />
+        <Polygon points={under(A, LETTER)} color="var(--site-fg)" weight={1} fillColor="var(--site-fg)" fillOpacity={0.8} />
+      {/if}
+      {#if ghost}
+        <Polygon points={under(ghost, SQUARE)} color="var(--ink-teal)" weight={2.5} svg={{ 'stroke-dasharray': '7 5' }} />
+        <Polygon points={under(ghost, LETTER)} color="var(--ink-teal)" weight={1.5} svg={{ 'stroke-dasharray': '4 3' }} />
+      {/if}
 
-      <!-- Transformed unit square. Orientation-aware coloring. -->
-      <Polygon
-        points={squareCorners}
-        color={flipped ? 'var(--ink-coral)' : 'var(--ink-sea)'}
-        weight={1.5}
-        fillColor={flipped ? 'var(--ink-coral)' : 'var(--ink-sea)'}
-        fillOpacity={singular ? 0 : 0.2}
-      />
-
-      <!-- Column-vector arrows. -->
-      <Vector tail={[0, 0]} tip={[a, c]} color="var(--ink-red)" weight={2.75} />
-      <Vector tail={[0, 0]} tip={[b, d]} color="var(--ink-coral)"  weight={2.75} />
-
-      <!-- Draggable tips: the only objects the user controls. -->
-      <MovablePoint bind:x={px1} bind:y={py1} color="var(--ink-red)" />
-      <MovablePoint bind:x={px2} bind:y={py2} color="var(--ink-coral)"  />
+      <Vector tail={[0, 0]} tip={A[0]} color="var(--ink-sea)" weight={3} />
+      <Vector tail={[0, 0]} tip={A[1]} color="var(--ink-red)" weight={3} />
+      {#if show === 'drag' || show === 'match'}
+        <MovablePoint bind:x={i.x} bind:y={i.y} constrain={besideJ} color="var(--ink-sea)" label="Where i-hat lands, row 1" />
+        <MovablePoint bind:x={j.x} bind:y={j.y} constrain={besideI} color="var(--ink-red)" label="Where j-hat lands, row 2" />
+      {/if}
+      {#if A[0].some(Boolean)}<Text x={iName[0]} y={iName[1]} latex="\hat\imath" color="var(--ink-sea-text)" size={20} />{/if}
+      {#if A[1].some(Boolean)}<Text x={jName[0]} y={jName[1]} latex="\hat\jmath" color="var(--ink-red-text)" size={20} />{/if}
+      {#if show === 'blend'}
+        <Point x={landed[0]} y={landed[1]} color="var(--site-fg)" />
+        <Text x={xName[0]} y={xName[1]} latex={'\\mathbf{x}A'} size={18} />
+      {/if}
     </Mafs>
   </div>
 
-  <div class="readout" aria-live="polite">
-    <div class="matrix">
-      <span class="bracket">[</span>
-      <div class="entries">
-        <span class="ent e-a">{fmt(a)}</span>
-        <span class="ent e-b">{fmt(b)}</span>
-        <span class="ent e-c">{fmt(c)}</span>
-        <span class="ent e-d">{fmt(d)}</span>
-      </div>
-      <span class="bracket">]</span>
+  {#if show === 'blend'}
+    <div class="sliders">
+      <label><span><Tex math="x_1" /> = {fmt(x1)}</span><input type="range" min="-1.5" max="1.5" step="0.5" bind:value={x1} aria-label="x1, steps along i-hat" /></label>
+      <label><span><Tex math="x_2" /> = {fmt(x2)}</span><input type="range" min="-1.5" max="1.5" step="0.5" bind:value={x2} aria-label="x2, steps along j-hat" /></label>
     </div>
-    <dl class="stats">
-      <div class="stat">
-        <dt>det</dt>
-        <dd class:neg={flipped} class:zero={singular}>{fmt(det)}</dd>
+  {/if}
+  {#if show === 'blend' || (show === 'drag' && facts.length === 0)}
+    <div class="chips">
+      {#each FAMOUS as { name, m } (name)}
+        <button type="button" aria-pressed={same(A, m)} onclick={() => set(m)}>{name}</button>
+      {/each}
+    </div>
+  {:else if show === 'chain'}
+    <div class="chips">
+      <button type="button" disabled={!fits('R')} onclick={() => chain.push('R')}><Tex math="R" /> quarter turn</button>
+      <button type="button" disabled={!fits('S')} onclick={() => chain.push('S')}><Tex math="S" /> shear</button>
+      <button type="button" disabled={chain.length === 0} onclick={startOver}>start over</button>
+    </div>
+  {/if}
+
+  <div class="facts">
+    {#if show === 'blend'}
+      <div class="walk">
+        <span>{fmt(x1)} ×</span><b class="sea">{fmtRow(A[0])}</b><span>=</span><b class="sea">{fmtRow(steps1, 2)}</b>
+        <span>{fmt(x2)} ×</span><b class="red">{fmtRow(A[1])}</b><span>=</span><b class="red">{fmtRow(steps2, 2)}</b>
+        <i class="total"></i>
+        <span class="wide">x @ A =</span><b>{fmtRow(landed, 2)}</b>
       </div>
-      <div class="stat">
-        <dt>rank</dt>
-        <dd class={`rank r${rank}`}>{rank}</dd>
+    {:else}
+      <div class="named">
+        <Tex math={show === 'chain' ? `${chain.join('') || 'I'}=` : 'A='} />
+        {@render grid(A)}
+        <span class="notes"><span>where <Tex math="\hat\imath" /> lands</span><span>where <Tex math="\hat\jmath" /> lands</span></span>
       </div>
-      {#if flipped}
-        <div class="flag flag-coral">orientation flipped</div>
-      {:else if singular}
-        <div class="flag flag-warn">singular, space squashed</div>
-      {/if}
-    </dl>
+    {/if}
+    {#if facts.includes('inverse')}
+      <div class="named"><Tex math={'A^{-1}='} />{#if undo}{@render grid(undo, 2)}{:else}<strong>none</strong>{/if}</div>
+    {/if}
+    {#if facts.includes('det')}
+      <p class="fact"><Tex math={'\\det A='} /> {fmt(A[0][0])} × {factor(A[1][1])} − {factor(A[0][1])} × {factor(A[1][0])} = <strong>{fmt(area, 2)}</strong></p>
+    {/if}
+    {#if facts.includes('rank')}
+      <p class="fact">rank <strong>{rank}</strong></p>
+    {/if}
   </div>
+
+  {#if show === 'drag'}
+    <p class="status" role="status">
+      {#if rank === 0}
+        Everything is at the origin.
+      {:else if rank === 1}
+        Flat. Every point has landed on one line.
+      {:else if facts.includes('det') && area > 0}
+        The square covers {fmt(area, 2)} times the area it started with.
+      {:else if facts.includes('det')}
+        The square covers {fmt(-area, 2)} times the area it started with, and it is flipped over.
+      {:else if area < 0}
+        Flipped over. The F reads backwards.
+      {:else}
+        The grid still covers the whole plane.
+      {/if}
+    </p>
+  {:else if show === 'match'}
+    <p class="status" role="status">
+      {#if matched}
+        That's {SHAPES[shape].name}. <button type="button" onclick={nextShape}>{shape === SHAPES.length - 1 ? 'Start again' : 'Next shape'}</button>
+      {:else}
+        Shape {shape + 1} of {SHAPES.length}: {SHAPES[shape].name}.
+      {/if}
+    </p>
+  {:else if show === 'chain'}
+    <p class="status" role="status">
+      {#if chain.length > 0}<span>So far: <code>x @ {chain.join(' @ ')}</code></span>{:else}<span>Nothing has happened to <code>x</code> yet.</span>{/if}
+      {#if !fits('R') || !fits('S')}<span>No room for more. Start over.</span>{/if}
+      {#if before.length > 0}<span class="teal">Dashed, from last time: <code>x @ {before.join(' @ ')}</code></span>{/if}
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 45%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.6rem;
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: 1rem;
-    color: var(--site-fg);
+  .stage :global(svg) { width: 100%; height: auto; }
+  .grid {
+    fill: none;
+    stroke-width: 1.25;
+    vector-effect: non-scaling-stroke;
   }
-  .title em { font-style: italic; }
-  .presets { display: flex; gap: 0.35rem; flex-wrap: wrap; }
-  .presets button {
-    padding: 0.35rem 0.7rem;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    border: 1px solid var(--site-border);
-    border-radius: 999px;
+
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  .teal { color: var(--ink-teal-text); }
+  b { font-weight: 600; white-space: nowrap; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
     background: var(--demo-card);
     color: var(--site-fg);
+    font-weight: 600;
     cursor: pointer;
   }
-  .presets button:hover { border-color: var(--ink-red); color: var(--ink-red); }
-  .presets .danger:hover { border-color: var(--ink-coral); color: var(--ink-coral); }
+  button:hover:enabled { border-color: var(--river); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
-    overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
-  }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
-
-  .readout {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 1rem;
-    align-items: center;
-    padding-top: 0.55rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-  }
-  @media (max-width: 560px) {
-    .readout { grid-template-columns: 1fr; }
+  .sliders { display: grid; gap: 0.25rem 1.5rem; font-variant-numeric: tabular-nums; }
+  .sliders label { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; }
+  @media (min-width: 640px) {
+    .sliders { grid-template-columns: 1fr 1fr; }
   }
 
+  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 2rem; }
+  .named { display: flex; align-items: center; gap: 0.6rem; }
+  .matrix, .walk, .fact, .notes { font-variant-numeric: tabular-nums; }
   .matrix {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-family: var(--font-mono);
-  }
-  .bracket {
-    font-size: 2.5rem;
-    font-weight: 200;
-    color: var(--site-fg-muted);
-    line-height: 1;
-  }
-  .entries {
+    position: relative;
     display: grid;
     grid-template-columns: auto auto;
-    gap: 0.1rem 0.8rem;
-    padding: 0.25rem 0.1rem;
-  }
-  .ent {
-    font-variant-numeric: tabular-nums;
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: var(--site-fg);
-  }
-  .ent.e-a, .ent.e-c { color: var(--ink-red); }
-  .ent.e-b, .ent.e-d { color: var(--ink-coral); }
-
-  .stats {
-    display: flex;
-    gap: 1.3rem;
-    align-items: center;
-    flex-wrap: wrap;
-    margin: 0;
+    justify-items: end;
+    gap: 0.1rem 1rem;
+    padding: 0.2rem 0.7rem;
     font-family: var(--font-mono);
+    line-height: 1.6;
   }
-  .stat { display: flex; flex-direction: column; gap: 0.1rem; }
-  .stat dt {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
+  .matrix::before, .matrix::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    width: 0.4rem;
+    border: 2px solid var(--site-fg-muted);
   }
-  .stat dd {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-    font-size: 1.05rem;
-    color: var(--site-fg);
-  }
-  .stat dd.neg  { color: var(--ink-coral); }
-  .stat dd.zero { color: var(--ink-sun); }
+  .matrix::before { left: 0; border-right: 0; }
+  .matrix::after { right: 0; border-left: 0; }
+  .notes { display: grid; gap: 0.1rem; line-height: 1.6; color: var(--site-fg-muted); }
+  .fact strong, .named strong { font-size: 1.25rem; }
 
-  .rank {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.6rem;
-    padding: 0.12rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.95rem;
+  .walk {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    justify-items: end;
+    gap: 0.15rem 0.7rem;
+    font-family: var(--font-mono);
+    font-size: clamp(0.8rem, 3.6vw, 1rem);
   }
-  .rank.r2 { background: color-mix(in srgb, var(--cta) 18%, transparent); color: var(--cta-hover); }
-  .rank.r1 { background: color-mix(in srgb, var(--ink-sun) 22%, transparent); color: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg)); }
-  .rank.r0 { background: color-mix(in srgb, var(--ink-coral) 18%, transparent); color: var(--ink-coral); }
+  .walk .wide { grid-column: 1 / 4; }
+  .total { grid-column: 1 / -1; justify-self: stretch; border-top: 1.5px solid var(--site-fg-muted); }
 
-  .flag {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    font-weight: 650;
-    padding: 0.25rem 0.65rem;
-    border-radius: 999px;
-  }
-  .flag-coral { background: color-mix(in srgb, var(--ink-coral) 18%, transparent); color: var(--ink-coral); }
-  .flag-warn  { background: color-mix(in srgb, var(--ink-sun)   22%, transparent); color: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg)); }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; min-height: 2.75rem; }
+  code { white-space: nowrap; }
 </style>

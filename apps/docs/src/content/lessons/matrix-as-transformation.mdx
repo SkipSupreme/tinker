@@ -1,14 +1,15 @@
 ---
-title: A Matrix Is a Transformation
+title: A matrix is a transformation
 module: m7-linear-algebra
-summary: Two arrows are enough to record any linear move on 2D space. Drag them, and you've written every 2×2 matrix that exists.
-estimatedMinutes: 18
+summary: Two arrows are enough to record how the whole plane moves. Drag them anywhere and you have written down a matrix.
+transformer: "Of the model's 206,016 numbers, 204,864 sit in matrices. Almost all of those are used as `x @ W`, where a row of numbers goes in and a blend of the rows of $W$ comes out."
+estimatedMinutes: 17
 order: 3
 prereqs:
   - dot-products
 conceptsCovered:
   - matrix-as-basis-image
-  - column-picture
+  - row-picture
   - linearity-properties
   - rank-and-collapse
   - classic-transformations
@@ -16,139 +17,172 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import MatrixDraggable from '../../components/demos/MatrixDraggable.svelte';
 
-<Step title="Drag the two arrows. Everything is here.">
-Two draggable arrows. The faint grid behind them is 2D space, transformed live. The filled shape is the **unit square** (the unit-corner box at the origin) under the same transformation.
+<Step title="Move the whole plane">
+Two arrows, and a plane that follows them.
 
 <MatrixDraggable client:visible />
 
-Quests, in order:
+The grid comes along, and so does the square with the F on it. The F is there so you can tell a turn from a flip. Turn an F and it's still an F. Flip it and it reads backwards.
 
-1. Press **I**. Nothing moves. The arrows sit at $[1, 0]$ and $[0, 1]$. This is "do nothing."
-2. Press **rot 90°**. The whole space turns ninety degrees. Notice both arrows turned together.
-3. Press **shear**. The grid tilts. One arrow stayed put; the other slid sideways.
-4. Press **collapse**. The unit square flattens to a line. Space lost a dimension.
-5. Drag column 1 across the origin. The shape's fill flips: orientation reversed.
-
-You just wrote down five matrices without seeing a single number. That's the point of the lesson.
+You moved an endless plane by dragging two dots, so those two dots must say everything there is to say about the move.
 </Step>
 
-<Step title="What you just discovered.">
-Every transformation you ran is fully described by **two arrows**: wherever the two columns ended up.
-
-That pair of arrows *is* the matrix. The first column tells you where the arrow $[1, 0]$ landed (we'll call it $\hat{\imath}$, "i-hat"). The second column tells you where $[0, 1]$ landed ($\hat{\jmath}$, "j-hat").
+<Step title="Write down where they land">
+The blue arrow starts out as $\hat{\imath} = [1, 0]$ and the red one as $\hat{\jmath} = [0, 1]$. Write down where each one lands, one above the other, and you have a **matrix**:
 
 $$
-A \;=\; \bigl[\; \text{where }\hat{\imath}\text{ went} \;\big|\; \text{where }\hat{\jmath}\text{ went} \;\bigr].
+A = \begin{bmatrix} \text{where } \hat{\imath} \text{ lands} \\ \text{where } \hat{\jmath} \text{ lands} \end{bmatrix}
 $$
 
-That's the entire object. A matrix isn't a 4-number grid you memorize formulas about. It's a record of where two arrows landed, and every other fact about it is downstream of those two arrows.
+The shear left $\hat{\imath}$ alone and pushed $\hat{\jmath}$ over to $[1, 1]$, so its matrix is $\begin{bmatrix} 1 & 0 \\ 1 & 1 \end{bmatrix}$. "Do nothing" gets a name and a letter. It's the **identity**, $I$, and its rows are $[1, 0]$ and $[0, 1]$.
+
+This is the first place where most books go the other way. They put the two landing spots in the columns. It's the same move written sideways, and swapping rows with columns like that is called taking the **transpose**, $A^\top$. We keep them in rows because that's how `x @ A` works in NumPy and PyTorch.
 </Step>
 
 <StepCheck
   id="matrix-as-transformation#read-off-matrix-entry-2-2"
-  title="Read off a matrix."
-  prompt="entry at row 2, col 2 = "
+  title="Write one down"
+  prompt="row 2, column 2 ="
   answer={3}
   tolerance={0}
-  hint="Column 2 = where ĵ landed = [1, 3]. The second entry of column 2 is 3."
+  hint="Write the two landing spots as two rows, with $\hat{\imath}$ on top."
+  why="The second row is where $\hat{\jmath}$ lands, $[1, 3]$, and its second number is 3."
+  mistakes={{
+    1: "That's row 2, column 1. Go one further along.",
+    0: "That's in the top row, where $\\hat{\\imath}$ lands. You want the one below."
+  }}
 >
-Suppose a transformation sends $\hat{\imath} \mapsto [2, 0]$ and $\hat{\jmath} \mapsto [1, 3]$.
-
-Write it as a 2×2 matrix. **What's the entry at row 2, column 2?**
+A move sends $\hat{\imath}$ to $[2, 0]$ and $\hat{\jmath}$ to $[1, 3]$. In its matrix, what number is in row 2, column 2?
 </StepCheck>
 
-<Step title="Linearity, after the fact.">
-Two things you might have noticed while playing, both of which turn out to be the *definition* of what makes a transformation "linear."
+<Step title="Where does everything else land?">
+A vector $\mathbf{x}$ is a number of steps along each arrow. You choose the steps, and the matrix moves the arrows.
 
-**The origin always stays put.** No preset moves the corner of the unit square that sits at $(0, 0)$. You can't translate space with a linear transformation; only the directions of the arrows change.
+<MatrixDraggable client:visible show="blend" />
 
-**Grid lines stay straight, evenly spaced.** Rotate, shear, scale, collapse: the grid's *spacing* may change, but the lines themselves stay lines. Nothing bends.
-
-Both rules together are the formal definition: a transformation $T$ is **linear** if, for all vectors $\mathbf{u}, \mathbf{v}$ and scalars $c$:
+The instructions never change. "One and a half blue, one red" is as true after the move as before it, and only the arrows underneath are different. So to find where $\mathbf{x}$ lands, take $x_1$ of the first row and $x_2$ of the second:
 
 $$
-T(\mathbf{u} + \mathbf{v}) = T(\mathbf{u}) + T(\mathbf{v}), \qquad T(c\, \mathbf{v}) = c\, T(\mathbf{v}).
+\mathbf{x}A = x_1\,(\text{row 1}) + x_2\,(\text{row 2})
 $$
 
-You were obeying both axioms with your fingers the whole time. The axioms are the bookkeeping; the widget is the thing.
-
-(Aside: the function $f(x) = mx + b$ from precalc is **not** linear in this sense when $b \ne 0$; it shifts the origin. It's *affine*, meaning linear plus a translation. Mathematicians are picky about this; ML people use "linear layer" to mean "affine layer" all the time, and we just live with it.)
-</Step>
-
-<Step title="Multiplying by a vector: the column picture.">
-You know the matrix is two columns. Now: what does $A\mathbf{x}$ actually mean?
-
-If $\mathbf{x} = [x_1, x_2]$, then $\mathbf{x}$ is "$x_1$ steps along $\hat{\imath}$, then $x_2$ steps along $\hat{\jmath}$." After the transformation, $\hat{\imath}$ and $\hat{\jmath}$ have moved; they're now the columns of $A$. Linearity means the recipe survives: take the same $x_1$ steps along the *new* $\hat{\imath}$, then $x_2$ steps along the *new* $\hat{\jmath}$.
-
-$$
-A\mathbf{x} \;=\; x_1\, \mathbf{a}_1 \,+\, x_2\, \mathbf{a}_2
-$$
-
-where $\mathbf{a}_1, \mathbf{a}_2$ are the columns. **Matrix-vector multiplication is a weighted sum of the columns.** That's the whole geometric meaning. Read $A\mathbf{x}$ as "blend the columns of $A$ in proportions given by $\mathbf{x}$."
+That's what it means to multiply a vector by a matrix. It's a linear combination of the rows, and the vector says how much of each. In code it's `x @ A`.
 </Step>
 
 <StepCheck
   id="matrix-as-transformation#blend-columns-first-component"
-  title="Blend two columns."
-  prompt="first component = "
+  title="Blend two rows"
+  prompt="first number ="
   answer={7}
   tolerance={0}
-  hint="A x = 4·(col 1) + (−1)·(col 2) = 4·[2, 0] + (−1)·[1, 3] = [8, 0] + [−1, −3] = [7, −3]."
+  hint="You want 4 of the top row and $-1$ of the bottom row. Write both out, then add."
+  why="$4\,[2, 0] - [1, 3] = [8, 0] - [1, 3] = [7, -3]$."
+  mistakes={{
+    8: "That's $4 \\times 2 + (-1) \\times 0$, which runs along the top row. The first numbers of the two rows are 2 and 1.",
+    9: "That adds the bottom row. With $-1$ of it, you take it away.",
+    "-3": "That's the second number of the answer."
+  }}
 >
-For $A = \begin{bmatrix}2 & 1 \\ 0 & 3\end{bmatrix}$ and $\mathbf{x} = [4, -1]$:
-
-Blend $4$ of column 1 with $-1$ of column 2. **What's the first component of the result?**
+Take $\mathbf{x} = [4, -1]$ and $A = \begin{bmatrix} 2 & 0 \\ 1 & 3 \end{bmatrix}$. What is the first number of $\mathbf{x}A$?
 </StepCheck>
 
-<Step title="The row picture: a faster way to compute the same thing.">
-Same answer, different bookkeeping. If you only want the $i$-th output component, you can dot the $i$-th *row* of $A$ with $\mathbf{x}$:
+<Step title="A quicker way to get one number">
+Blending shows you what a matrix does. When you only want one number of the answer there's a shortcut, and you already know it. The first number of $\mathbf{x}A$ is the dot product of $\mathbf{x}$ with the first column of $A$.
 
-$$
-(A\mathbf{x})_i \;=\; \sum_j A_{ij}\, x_j.
-$$
+For the question you just did, that's $[4, -1] \cdot [2, 1] = 8 - 1 = 7$. The second number comes from the second column, and so on.
 
-This is the formula every textbook leads with. It's faster to compute by hand and it gives the same answer. But it hides the geometry behind arithmetic; you wouldn't have learned anything new about matrices from staring at it.
-
-The move: **column picture for thinking, row picture for computing.** When you're trying to understand what a matrix does, blend the columns. When you're trying to compute the answer, dot the rows.
+So blend rows to see it, and dot with columns to compute it. A book that writes $A\mathbf{x}$ has those two swapped. It blends the columns and dots with the rows. If your answer ever disagrees with a book's, check that first.
 </Step>
 
-<Step title="Name the matrices you already built.">
-Reopen the widget if you want. Each preset has a name and a formula. You don't memorize these; you draw the transformation, read off the columns, write them down.
+<Step title="Build one by hand">
+Now you get the picture and have to find the matrix.
 
-- **Identity** ($I$): $\hat{\imath}$ stays at $[1, 0]$, $\hat{\jmath}$ stays at $[0, 1]$. Matrix: $\begin{bmatrix}1 & 0 \\ 0 & 1\end{bmatrix}$.
-- **Scale by $s$**: both arrows triple in length. Matrix: $\begin{bmatrix}s & 0 \\ 0 & s\end{bmatrix}$.
-- **Rotation by $\theta$**: $\hat{\imath}$ moves to $[\cos\theta, \sin\theta]$. Matrix: $\begin{bmatrix}\cos\theta & -\sin\theta \\ \sin\theta & \cos\theta\end{bmatrix}$.
-- **Horizontal shear**: $\hat{\imath}$ stays put; $\hat{\jmath}$ slides to $[k, 1]$. Matrix: $\begin{bmatrix}1 & k \\ 0 & 1\end{bmatrix}$.
-- **Reflection across the $x$-axis**: $\hat{\jmath}$ flips down to $[0, -1]$. Matrix: $\begin{bmatrix}1 & 0 \\ 0 & -1\end{bmatrix}$.
+<MatrixDraggable client:visible show="match" />
 
-Try this in the widget: drag the columns to make a $90°$ counterclockwise rotation by hand. $\hat{\imath}$ goes to $[0, 1]$. $\hat{\jmath}$ goes to $[-1, 0]$. That's it. That's the whole matrix.
+Nobody memorizes these. Ask where $\hat{\imath}$ should land, ask the same about $\hat{\jmath}$, and write down the two answers.
+
+That's enough to turn the plane by any angle $\theta$. $\hat{\imath}$ lands on $[\cos\theta, \sin\theta]$, which is what cosine and sine mean. $\hat{\jmath}$ is a quarter turn ahead, on $[-\sin\theta, \cos\theta]$.
+
+$$
+R = \begin{bmatrix} \cos\theta & \sin\theta \\ -\sin\theta & \cos\theta \end{bmatrix}
+$$
+
+Blend those rows with $[x, y]$ and out come the two rotation formulas you worked out in Module 3. Books that use columns have the minus sign in the other corner.
 </Step>
 
 <StepCheck
   id="matrix-as-transformation#rotation-90-ccw-entry-1-2"
-  title="Rotation by inspection."
-  prompt="entry at row 1, col 2 = "
-  answer={-1}
+  title="A quarter turn"
+  prompt="row 1, column 2 ="
+  answer={1}
   tolerance={0}
-  hint="90° CCW sends ĵ from [0, 1] to [−1, 0]. Column 2 is [−1, 0]. Top entry: −1."
+  hint="Row 1 is where $\hat{\imath}$ lands. Turn $[1, 0]$ to the left and see where it points."
+  why="$\hat{\imath}$ swings up to $[0, 1]$, and that's row 1. The $-1$ is in row 2, because $\hat{\jmath}$ lands on $[-1, 0]$."
+  mistakes={{
+    "-1": "That's the textbook layout, with landing spots in columns. Here row 1 is where $\\hat{\\imath}$ lands, and it ends up pointing straight up.",
+    0: "That's row 1, column 1. $\\hat{\\imath}$ has no sideways part left, so look at its other number."
+  }}
 >
-Without computing anything: the matrix that rotates every vector $90°$ counterclockwise.
-
-**What's the entry at row 1, column 2?**
+A matrix turns every vector a quarter turn counterclockwise. With vectors as rows, as in `x @ A`, what number is in row 1, column 2?
 </StepCheck>
 
-<Step title="Collapse: what it looks like to lose a dimension.">
-Reopen the widget and press **collapse** again. The two columns end up parallel; the unit square is squashed flat into a line. Whatever was 2D before is now 1D.
+<Step title="What a matrix can't do">
+Whatever you pressed or dragged, the origin never moved. No grid line ever bent either, and the lines stayed evenly spaced.
 
-When the columns of a matrix span only a line (or a point), the matrix has **rank** less than 2. Specifically:
+Moves like that are called **linear**, and the recipe is the reason. $\mathbf{x}A$ is always so much of one arrow plus so much of another. Doubling the input doubles the output, and adding two inputs adds their outputs:
 
-- Both columns linearly independent → **rank 2**, full rank, the transformation reaches every direction.
-- Columns parallel (one is a scalar multiple of the other) → **rank 1**, the transformation flattens 2D space to a line.
-- Both columns are the zero arrow → **rank 0**, everything goes to the origin.
+$$
+\begin{aligned}
+(c\,\mathbf{x})A &= c\,(\mathbf{x}A) \\
+(\mathbf{x} + \mathbf{y})A &= \mathbf{x}A + \mathbf{y}A
+\end{aligned}
+$$
 
-Rank measures how much space the transformation can reach. Losing rank is the geometric event behind every "this matrix is singular" / "this system has no unique solution" warning you'll meet for the rest of linear algebra.
-
-Drag the two columns until they're nearly aligned. Watch the **det** readout drop toward zero. Determinant is rank's continuous cousin; we'll meet it formally next lesson, but you've already seen it move.
+Sliding the whole plane sideways fails this, since the origin moves. So does the line ${y = mx + b}$ from Module 2, unless $b$ is 0. People who build networks say "linear layer" for both kinds, and you get used to it. The model you'll train leaves the $b$ out.
 </Step>
+
+<StepChoice
+  id="matrix-as-transformation#which-moves-are-linear"
+  title="Which of these can a matrix do?"
+  hint="Put each one through two tests. Does $[0, 0]$ stay where it is? Does doubling the input double the output?"
+  why="Turning and flattening both leave the origin alone and keep straight lines straight. Flattening loses something on the way, and that's allowed."
+>
+Pick every move that some matrix can do.
+
+<Choice correct>Turn everything 30° around the origin</Choice>
+<Choice why="The origin moves. Zero steps along each arrow gets you nowhere, so every matrix leaves $[0, 0]$ alone.">Slide everything 2 to the right</Choice>
+<Choice correct>Flatten everything onto the x-axis, so $[x, y]$ becomes $[x, 0]$</Choice>
+<Choice why="$[1, 1]$ stays at $[1, 1]$, but $[2, 2]$ goes to $[4, 4]$. The input doubled and the output came out four times as big.">Square both numbers, so $[x, y]$ becomes $[x^2, y^2]$</Choice>
+</StepChoice>
+
+<Step title="When the plane goes flat">
+The same picture, with one more number under it.
+
+<MatrixDraggable client:visible facts={['rank']} ask="Drag the arrows until both lie on one line." />
+
+Once the two arrows share a line, everything does. Every $\mathbf{x}A$ is a mix of the two rows, and no mix of arrows on a line can leave it. That's the span from the first lesson again.
+
+The new number is the **rank**, and it counts the dimensions that survive. It's 2 for most matrices of this size, 1 when the plane goes flat, and 0 only when both arrows are $[0, 0]$ and everything falls into the origin.
+
+Bigger matrices have a rank too. Throw out any row that is a blend of the others, keep going until you can't, and count what's left. A matrix with 64 rows and rank 4 is doing far less than its size suggests. In the last lesson that turns out to be useful.
+</Step>
+
+<StepCheck
+  id="matrix-as-transformation#rank-of-2-4-1-2"
+  title="Count the dimensions"
+  prompt="rank ="
+  answer={1}
+  tolerance={0}
+  hint="Is one of the rows a multiple of the other?"
+  why="$[2, 4]$ is twice $[1, 2]$, so both arrows lie on one line and the whole plane lands on it."
+  mistakes={{
+    2: "There are two rows, but they point the same way. How many directions is that?",
+    0: "Rank 0 means everything lands on the origin. These arrows still reach along a line."
+  }}
+>
+What is the rank of $\begin{bmatrix} 2 & 4 \\ 1 & 2 \end{bmatrix}$?
+</StepCheck>

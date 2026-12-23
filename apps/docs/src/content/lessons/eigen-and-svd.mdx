@@ -1,7 +1,8 @@
 ---
-title: Eigenvectors, Change of Basis, and a Glimpse of SVD
+title: Eigenvectors, change of basis and a look at SVD
 module: m7-linear-algebra
-summary: Every transformation has special directions it stretches without rotating. Working in those directions collapses complicated matrices to pure scalings. SVD extends the idea to every matrix there is.
+summary: Many matrices have a few directions they stretch without turning, and counting in those makes a hard matrix easy. SVD does something close to that for every matrix there is.
+transformer: "Every attention head has a 64 by 64 matrix hidden in it, $W_q W_k^\\top$, that scores one character against another. It is stored as two 64 by 16 pieces, so its rank is at most 16, and 2,048 numbers do a job that would otherwise take 4,096."
 estimatedMinutes: 22
 order: 5
 prereqs:
@@ -12,6 +13,7 @@ conceptsCovered:
   - characteristic-equation
   - change-of-basis
   - svd-intuition
+  - low-rank-approximation
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -20,145 +22,233 @@ import EigenHunter from '../../components/demos/EigenHunter.svelte';
 import BasisTranslator from '../../components/demos/BasisTranslator.svelte';
 import SvdEllipse from '../../components/demos/SvdEllipse.svelte';
 
-<Step title="Find a direction the matrix doesn't rotate.">
-The widget below has a fixed matrix $A$. Drag the red probe vector $\mathbf{v}$ around. The coral ghost arrow is $A\mathbf{v}$.
+<Step title="Directions that don't turn">
+You move the orange arrow. The matrix sends it to the blue one. Try all three matrices.
 
 <EigenHunter client:visible />
 
-For most directions, $A\mathbf{v}$ points somewhere different from $\mathbf{v}$: the transformation rotates you off your line.
+Most directions get turned. With the first matrix, two don't. Along $[2, 1]$ the arrow comes out doubled, and along $[1, -1]$ it comes out halved.
 
-But for a few special directions, $A\mathbf{v}$ stays *on the same line* as $\mathbf{v}$. The widget will cheer when you find one. There are two for this matrix. Find both.
+The mirror leaves one line alone and flips the line at right angles to it. The quarter turn turns everything, so there was nothing to find.
 
-Those directions are called **eigenvectors**. The stretch factor along each is its **eigenvalue**, $\lambda$. The widget reports it.
+A vector that comes out on its own line is an **eigenvector**. The amount it got stretched by is its **eigenvalue**, written $\lambda$ and said "lambda":
+
+$$
+\mathbf{v}A = \lambda\mathbf{v}
+$$
 </Step>
 
-<Step title="The equation, earned">
-An eigenvector $\mathbf{v}$ (nonzero) and its eigenvalue $\lambda$ (a scalar) satisfy:
+<Step title="What the number tells you">
+An eigenvalue of 2 doubles and one of 0.5 halves. A negative one sends the arrow out the other side of the origin, which is what the mirror did with $-1$. Zero crushes it to nothing.
 
-$$
-A\mathbf{v} \;=\; \lambda\, \mathbf{v}.
-$$
+It's the line that's special. $[2, 1]$ is an eigenvector of the first matrix, and so are $[4, 2]$ and $[-2, -1]$, all with the same eigenvalue.
 
-Read that: "$A$ applied to $\mathbf{v}$ equals a scalar multiple of $\mathbf{v}$." Which is exactly what your hands found: the transformation stretched $\mathbf{v}$ without rotating it.
+Of everything in this module, this is where rows and columns matter most. Books write $A\mathbf{v} = \lambda\mathbf{v}$ with $\mathbf{v}$ as a column, and the eigenvectors they find for this matrix point in different directions from yours. The eigenvalues are the same. NumPy sides with the books here, so to get yours you hand it the transpose:
 
-$\lambda$ can be:
+```python
+A = np.array([[1.5, 0.5], [1.0, 1.0]])
+values, vectors = np.linalg.eig(A.T)
 
-- $\lambda > 1$: $\mathbf{v}$ gets stretched longer.
-- $0 < \lambda < 1$: $\mathbf{v}$ gets shrunk.
-- $\lambda = 0$: $\mathbf{v}$ gets sent to the origin (the eigenvector lies in the null space).
-- $\lambda < 0$: $\mathbf{v}$ flips through the origin.
+values
+# [2.  0.5]
 
-Eigenvectors are **directions**, not specific vectors. If $\mathbf{v}$ is an eigenvector, so is any nonzero scalar multiple. The line is what matters.
+vectors.T.round(3)
+# [[ 0.894  0.447]
+#  [-0.707  0.707]]
+```
+
+Those are your two lines, with an arrow of length 1 along each.
 </Step>
 
 <StepCheck
   id="eigen-and-svd#eigenvector-diagonal-3-2"
-  title="Spot an eigenvector by inspection"
-  prompt="x-component of an eigenvector with λ=3 = "
-  answer={1}
+  title="Find one by hand"
+  prompt="$y$ ="
+  answer={0}
   tolerance={0.001}
-  hint="For A = [[3, 0], [0, 2]], the vector [1, 0] satisfies A[1,0] = [3, 0] = 3·[1, 0]. x-component is 1."
+  hint="Work out $[1, y]A$ with the $y$ left in. What does it have to equal if the eigenvalue is 3?"
+  why="$[1, y]A$ is $[3, 2y]$, and it has to equal $[3, 3y]$. Only $y = 0$ manages that, so the eigenvector lies along the x-axis."
+  mistakes={{
+    1: "$[1, 1]A$ is $[3, 2]$, which has turned away from $[1, 1]$.",
+    2: "2 is the other eigenvalue. $[1, 2]A$ is $[3, 4]$, and three times $[1, 2]$ is $[3, 6]$."
+  }}
 >
-For the diagonal matrix $A = \begin{bmatrix}3 & 0 \\ 0 & 2\end{bmatrix}$, one eigenvector has eigenvalue $\lambda = 3$. Give the $x$-component of the simplest such eigenvector.
-
-(Any nonzero scalar multiple is also an eigenvector. Report the $x$-component of the unit one.)
+The matrix $A = \begin{bmatrix} 3 & 0 \\ 0 & 2 \end{bmatrix}$ has an eigenvector $[1, y]$ with eigenvalue 3. What is $y$?
 </StepCheck>
 
-<Step title="Only now, the formula">
-You understand what eigenvectors *are*. Here's how to find them mechanically.
-
-We want $A\mathbf{v} = \lambda\mathbf{v}$ for some nonzero $\mathbf{v}$. Rewrite: $(A - \lambda I)\mathbf{v} = \mathbf{0}$. We want a *nonzero* $\mathbf{v}$ in the null space of $A - \lambda I$.
-
-A matrix has a nonzero null vector if and only if its determinant is zero (you saw that two lessons ago). So:
+<Step title="Finding them without dragging">
+Take $\mathbf{v}A = \lambda\mathbf{v}$ and move everything to one side. $I$ is the do-nothing matrix, so $\lambda\mathbf{v}$ is the same as $\mathbf{v}(\lambda I)$:
 
 $$
-\det(A - \lambda I) \;=\; 0.
+\mathbf{v}(A - \lambda I) = \mathbf{0}
 $$
 
-This is the **characteristic equation**. It's a polynomial in $\lambda$ whose roots are exactly the eigenvalues. For a 2×2 matrix it's a quadratic; for $n \times n$ it's degree-$n$.
+So $A - \lambda I$ takes an arrow that isn't zero and crushes it to zero. Only a matrix that flattens the plane can do that, and you know how to spot one of those:
 
-You didn't memorize "solve $\det(A - \lambda I) = 0$." You wanted an eigenvector, noticed that requires a null space, and knew that requires determinant zero. The equation fell out.
+$$
+\det(A - \lambda I) = 0
+$$
+
+For the first matrix in the picture, that works out as
+
+$$
+\begin{aligned}
+(1.5 - \lambda)(1 - \lambda) - 0.5 \times 1 &= 0 \\
+\lambda^2 - 2.5\lambda + 1 &= 0 \\
+(\lambda - 2)(\lambda - 0.5) &= 0
+\end{aligned}
+$$
+
+and there are your 2 and 0.5. For the quarter turn you get $\lambda^2 + 1 = 0$, which no real number solves. That's the algebra agreeing with what your hands found.
 </Step>
 
 <StepCheck
   id="eigen-and-svd#sum-eigenvalues-upper-triangular"
-  title="Eigenvalues by characteristic equation"
-  prompt="sum of eigenvalues = "
+  title="Solve for both"
+  prompt="their sum ="
   answer={5}
   tolerance={0.01}
-  hint="det(A − λI) = (2−λ)(3−λ) − 0 = 0 gives λ = 2 or 3. Sum: 2 + 3 = 5."
+  hint="Take $\lambda$ off both numbers on the diagonal, write out the determinant and set it to 0. One of the other two numbers is 0, which does you a favor."
+  why="$(2 - \lambda)(3 - \lambda) - 1 \times 0 = 0$, so $\lambda$ is 2 or 3. With a 0 in either corner off the diagonal, the eigenvalues are sitting on the diagonal."
+  mistakes={{
+    6: "That's the two multiplied together. Add them.",
+    "-5": "If $2 - \\lambda$ is 0, then $\\lambda$ is 2 and not $-2$."
+  }}
 >
-Find the eigenvalues of $A = \begin{bmatrix}2 & 1 \\ 0 & 3\end{bmatrix}$ (the same matrix as the widget).
-
-Give the sum of the two eigenvalues.
+The matrix $A = \begin{bmatrix} 2 & 1 \\ 0 & 3 \end{bmatrix}$ has two eigenvalues. What do they add up to?
 </StepCheck>
 
-<Step title="Same arrow, different address.">
-Here's the trick that becomes a hammer.
-
-Drag the basis arrows $\mathbf{v}_1, \mathbf{v}_2$ below. The coral point $P$ stays put, but its **coordinates in the basis $\{\mathbf{v}_1, \mathbf{v}_2\}$** change.
+<Step title="The same point, a new address">
+Back to addresses for a moment.
 
 <BasisTranslator client:visible />
 
-The arrow in space is unchanged. Only the address moves. That's all change of basis is: a translation dictionary, not a change in meaning.
+The point stayed where it was, and you changed what you count in. Two arrows that can reach the whole plane are called a **basis**, and every point has exactly one address in them. Two arrows on one line are no use as a basis, and the picture gives you no address at all.
 
-Why care? Suppose you have a hard matrix $A$ that has two linearly independent eigenvectors $\mathbf{v}_1, \mathbf{v}_2$. Build a coordinate system using *those* as basis arrows. Let $P$ be the matrix of eigenvectors as columns. Then in this **eigenbasis**, the same transformation $A$ looks like:
+Put the two arrows in the rows of a matrix $B$. The address $\mathbf{c}$ is the mix of them that makes the point, so $\mathbf{c}B = P$. To get the address, undo $B$:
 
 $$
-P^{-1} A P \;=\; \begin{bmatrix} \lambda_1 & 0 \\ 0 & \lambda_2 \end{bmatrix} \;=\; D.
+\mathbf{c} = PB^{-1}
 $$
-
-A diagonal matrix. The weird transformation, in the right basis, is just two independent stretches: one along each eigenvector, by its eigenvalue.
 </Step>
 
-<Step title="Diagonalization pays for itself">
-Once you've diagonalized $A = P D P^{-1}$, you get things cheap.
+<StepCheck
+  id="eigen-and-svd#address-of-5-1"
+  title="Give a point a new address"
+  prompt="first number ="
+  answer={2}
+  tolerance={0.01}
+  hint="Call the address $[c_1, c_2]$. Then $c_1\,[2, 1] + c_2\,[1, -1]$ has to come out as $[5, 1]$."
+  why="$2\,[2, 1] + 1\,[1, -1] = [5, 1]$, so the new address is $[2, 1]$."
+  mistakes={{
+    1: "That's the second number, how much of $[1, -1]$ you need.",
+    5: "That's the usual address. This time you're counting in steps of $[2, 1]$ and $[1, -1]$."
+  }}
+>
+Use $[2, 1]$ and $[1, -1]$ as a basis. What is the first number in the address of $[5, 1]$?
+</StepCheck>
 
-Powers of $A$: $A^k = P D^k P^{-1}$. And $D^k$ is just $\mathrm{diag}(\lambda_1^k, \lambda_2^k)$, which is trivial. Without diagonalization, $A^{10}$ would take nine matrix multiplications. With it, it's one diagonal power and two sandwich multiplications.
+<Step title="Count in eigenvectors">
+The two arrows in that question weren't picked at random. They're the eigenvectors you found at the start, and here they are as a grid. Each press sends $\mathbf{x}$ through that same matrix once more.
 
-Solving systems, simulating dynamics, computing the long-run behavior of iterated transformations (Markov chains, for example) are all tractable in the eigenbasis and miserable otherwise. Diagonalization is the move that transforms a hard problem into a trivial one by *changing what coordinates you use*.
+<BasisTranslator client:visible show="repeat" />
 
-Not every matrix is diagonalizable. Some are missing independent eigenvectors. There's a generalization (Jordan form) that handles these, but we won't need it. The next tool is much more general.
+In the usual address, the matrix mixes the two numbers together every time. On this grid the first number doubles, the second one halves, and neither knows the other exists. The matrix has turned into $\begin{bmatrix} 2 & 0 \\ 0 & 0.5 \end{bmatrix}$.
+
+After a few presses the second number is almost gone. That's why the trail bends toward the line through $\mathbf{v}_1$ from nearly anywhere you start.
+
+As a formula, put the eigenvectors in the rows of $B$ and the eigenvalues on the diagonal of $D$:
+
+$$
+A = B^{-1} D B
+$$
+
+Read it left to right. Switch to the new address, stretch, switch back.
 </Step>
 
-<Step title="Every matrix is rotate-stretch-rotate.">
-The **singular value decomposition** is the universal generalization. Every real matrix $A$, square or not, diagonalizable or not, factors as
+<StepCheck
+  id="eigen-and-svd#first-number-after-ten"
+  title="Ten times through"
+  prompt="first number ="
+  answer={1024}
+  tolerance={0}
+  hint="Each time through multiplies it by the first eigenvalue."
+  why="Ten doublings make $2^{10} = 1024$. The second number has been halved ten times and is down to about 0.001."
+  mistakes={{
+    20: "That's $2 \\times 10$. Each time through doubles what's already there, so it grows much faster than that.",
+    512: "That's nine doublings. One more."
+  }}
+>
+Counted in the eigenvectors of a matrix, $\mathbf{x}$ has the address $[1, 1]$. The eigenvalues are 2 and 0.5. What is the first number of the address after $\mathbf{x}$ has gone through the matrix ten times?
+</StepCheck>
 
-$$
-A \;=\; U \Sigma V^\top
-$$
+<Step title="What this is good for, and where it stops">
+Send something through the same matrix again and again, and the eigenvalues decide what becomes of it. Bigger than 1 in size and it blows up. Smaller than 1 and it dies away. You'll meet that twice more. In Module 10 it decides whether training settles down or flies apart, and in Module 14 it's why an older kind of network forgets how a long sentence began.
 
-where $U$ and $V$ are rotations (orthogonal matrices) and $\Sigma$ is diagonal with nonnegative entries $\sigma_1 \ge \sigma_2 \ge \cdots \ge 0$, the **singular values**.
+But eigenvectors don't always turn up. A quarter turn has none, and a shear has only one line of them. A matrix with 64 rows and 256 columns can't have any, because the arrow that comes out has more numbers than the one that went in.
 
-Drive the animation slider below from 0 to 3 to watch the unit circle pass through each stage: $V^\top$ (rotate), $\Sigma$ (axis-aligned stretch), then $U$ (rotate again). The circle becomes an ellipse, then a rotated ellipse: the image of $A$.
+For those you want something that works every time.
+</Step>
+
+<Step title="Every matrix is turn, stretch, turn">
+The solid circle starts out with a radius of 1. The dashed ellipse is where the matrix is going to put it.
 
 <SvdEllipse client:visible />
 
-Drop $\sigma_2$ to zero. The ellipse collapses to a line: that's the best **rank-1 approximation** of $A$. Every matrix is rotate-stretch-rotate. That's the theorem.
-</Step>
-
-<Step title="Low-rank approximation: the practical payoff">
-You can form a **rank-$k$ approximation** of $A$ by keeping only the $k$ largest singular values (and their associated columns of $U$ and $V$) and throwing away the rest:
+Any matrix can be taken apart like this. Turn, stretch along the axes, turn again:
 
 $$
-A_k \;=\; \sum_{i=1}^{k} \sigma_i \mathbf{u}_i \mathbf{v}_i^\top.
+A = U\,\Sigma\,V^\top
 $$
 
-This is the *best* rank-$k$ approximation to $A$ in a precise sense: it minimizes the error over all possible rank-$k$ matrices. If your data has a handful of large singular values and a long tail of small ones, you can compress dramatically by keeping only the top handful and lose almost nothing.
+This is the **singular value decomposition**, or SVD. $U$ is the first turn, $\Sigma$ (a capital sigma) is the stretch, and $V^\top$ is the second turn. With rows you read it in the order it happens, and `np.linalg.svd(A)` hands you the three parts in that order too. If the matrix turns the plane over, one of the turns has a flip in it.
 
-That's PCA, in one sentence. It's also the engine behind low-rank adapters (LoRA) in ML, latent-semantic indexing, image compression, and anything else labeled "find the underlying structure." You'll see SVD again.
+The two stretches are the **singular values**, $\sigma_1$ and $\sigma_2$, biggest first.
+
+Watch the blue and red arrows on the way through. They start at a right angle and they finish at one. That's what makes this work for every matrix. Directions that come out unturned may not exist, but there is always a right angle that comes out as a right angle.
 </Step>
 
-<Step title="Where this shows up in the transformer">
-The final callback for the module, and we've earned it now.
+<StepCheck
+  id="eigen-and-svd#largest-singular-value-of-an-ellipse"
+  title="Read it off the ellipse"
+  prompt="$\sigma_1$ ="
+  answer={3}
+  tolerance={0.01}
+  hint="Every arrow from the middle to the edge of the circle started out 1 long. How long is the longest one now?"
+  why="It's 6 from tip to tip, so 3 from the middle to a tip. An arrow that was 1 long is now 3 long."
+  mistakes={{
+    6: "That's from tip to tip. The circle was already 2 across, so how many times longer did it get?",
+    0.5: "That's $\\sigma_2$, the smaller one."
+  }}
+>
+A matrix turns the circle of radius 1 into an ellipse 6 long and 1 wide. What is its largest singular value?
+</StepCheck>
 
-An attention layer does three things:
+<Step title="Throw the small part away">
+Each dot is one row of a matrix with 24 rows and 2 columns. We made these up, but real tables of numbers often lean like this.
 
-1. Projects token embeddings into query, key, and value spaces: $Q = X W_q$, $K = X W_k$, $V = X W_v$. Each projection is matrix multiplication: a linear combination of the columns of a learned weight matrix.
-2. Computes pairwise dot products between queries and keys, scaled: $Q K^\top / \sqrt{d_k}$. A similarity table, exactly the kind of object the dot product was built for.
-3. Uses a softmax-normalized attention matrix to produce weighted sums of value vectors.
+<SvdEllipse client:visible show="cloud" />
 
-Every step is linear algebra. The transformer **is** a stack of linear transformations separated by mild nonlinearities, and the mild nonlinearities are there specifically to prevent the whole thing from being equivalent to a single linear transformation (which, by the eigendecomposition reasoning you just did, would be a single rotate-stretch-rotate and therefore woefully underpowered).
+At 0% every dot sits on one line. The matrix has rank 1 now, and it takes 26 numbers to write down where it used to take 48. Each dot needs one, for how far along the line it is, and the direction of the line needs two. As matrices, that's a 24 by 1 times a 1 by 2.
 
-You now understand 80% of a transformer. The remaining 20% (learned weights, backprop, scale) is in the coming modules. The linear algebra is yours.
+That's what happens when you keep the biggest singular value and set the other to 0. With a bigger matrix you keep the biggest few. Keep $k$ of them, and no other matrix of rank $k$ comes closer to the one you started with.
+
+Do this to a table of data, with the average taken off first, and it's called **PCA**. **LoRA**, a popular way to adapt a big model cheaply, borrows the shape of the idea. It never computes an SVD. It bets that the change worth making has a low rank, and trains two thin matrices in place of one big one.
 </Step>
+
+<StepCheck
+  id="eigen-and-svd#numbers-in-a-rank-4-copy"
+  title="Count the savings"
+  prompt="numbers to store ="
+  answer={512}
+  tolerance={0}
+  hint="Multiplied together, the two have to come out 64 by 64 again. Write down their shapes, with the rank as the number they share."
+  why="One is 64 by 4 and the other is 4 by 64, so that's $256 + 256$, an eighth of what you started with. The singular values cost nothing extra, because you can multiply them into either one."
+  mistakes={{
+    256: "That's one of the two. You need both.",
+    128: "That's $64 + 64$, which pays for rank 1. This copy has rank 4.",
+    516: "That stores the four singular values on their own. Multiply them into one of the two matrices and they take no room."
+  }}
+>
+A 64 by 64 matrix holds 4,096 numbers. You replace it with its closest copy of rank 4, stored as two thin matrices that multiply together to make it. How many numbers do the two hold?
+</StepCheck>

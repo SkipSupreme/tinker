@@ -1,14 +1,16 @@
 ---
 title: What is a vector, really?
 module: m7-linear-algebra
-summary: Physicists see arrows. Programmers see lists. It's the same object wearing two costumes, and switching between them is a skill you build once.
-estimatedMinutes: 14
+summary: Physicists see arrows and programmers see lists. It is one object in two costumes, and most of linear algebra is changing between them.
+transformer: "The first thing the model does is add two vectors. Each of the 65 characters has a list of 64 numbers, each of the 64 positions has one too, and the sum of the two is what the first block receives."
+estimatedMinutes: 17
 order: 1
 prereqs: []
 conceptsCovered:
   - vector-as-list
   - vector-as-arrow
   - vector-duality
+  - vector-length
   - vector-addition
   - scalar-multiplication
   - linear-combination
@@ -17,92 +19,166 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import VectorAddDemo from '../../components/demos/VectorAddDemo.svelte';
 
-<Step title="Two kinds of people">
-A vector, to a physicist, is an **arrow** with a length and a direction, floating in space.
+<Step title="One arrow, two handles">
+Here is an arrow. You can hold it by either end.
 
-A vector, to a programmer, is a **list of numbers**.
+<VectorAddDemo client:visible show="one" />
 
-A vector, to a mathematician, is *anything you can add together and scale*, which is both and neither.
+Drag the tip and the numbers change. Drag the tail and the whole arrow goes somewhere else with the same numbers.
 
-For this whole module, pick either side of that first sentence. Both are right. We switch between them constantly.
-
-(Tinker writes vectors as row tuples like $[3, 2]$ throughout, which matches NumPy / PyTorch / JAX, where data rows are vectors and matrices apply on the right with `x @ W`. It saves a year of mysterious transposes.)
+They say how far the arrow goes, first to the right and then up. Left and down count as negative. Where the arrow starts isn't written down anywhere.
 </Step>
 
-<Step title="Coordinates are just addresses">
-When you write $\mathbf{v} = [3, 2]$, you're saying: "3 steps right, 2 steps up." Right and up, specifically, are the directions of two implicit basis arrows:
+<Step title="What people call it">
+That's a **vector**. A physicist will tell you it's an arrow, with a length and a direction. A programmer will tell you it's a list of numbers. A mathematician will tell you it's anything you can add and stretch, and won't be drawn any further.
 
-$$
-\hat{\imath} = [1, 0], \qquad \hat{\jmath} = [0, 1].
-$$
+The first two are describing the same thing, and you'll spend this module changing between them. Nobody can draw the arrow for a list of 64 numbers, but the rules you learn from the drawing still work on it.
 
-So $[3, 2]$ is really $3\hat{\imath} + 2\hat{\jmath}$. The list of numbers is an *address* in a coordinate system that nobody drew for you. Later, when we change the basis, the same arrow gets a different list. The arrow stays put; only the address changes.
+One choice to get out of the way. Tinker writes a vector as a row, $[3, 2]$, because that's how NumPy and PyTorch store data. Most textbooks stand the same numbers up in a column. The arrow doesn't care, but from the third lesson on, the two habits make formulas come out in opposite orders. We'll say so each time it happens.
 </Step>
 
 <StepCheck
   id="vectors#read-y-component-of-neg-1-4"
-  title="Read the arrow"
-  prompt="y-component = "
+  title="Read it off"
+  prompt="second number ="
   answer={4}
   tolerance={0}
-  hint="The coordinates are just the numbers. x is the first; y is the second."
+  hint="The second number is about height. How much higher is the tip than the tail?"
+  why="The arrow climbs from 1 to 5. Its list is $[-1, 4]$, one left and four up."
+  mistakes={{
+    5: "That's how high the tip is. The tail was already at 1, so the arrow itself climbs less.",
+    "-1": "That's the first number, the sideways part. The second one is how far up."
+  }}
 >
-An arrow runs from the origin to the point $(-1, 4)$. If you write it as a coordinate list, what's the $y$-component?
+An arrow starts at the point $(3, 1)$ and ends at $(2, 5)$. What is the second number in its list?
 </StepCheck>
 
-<Step title="Adding arrows, head to tail">
-$[2, 1] + [-1, 3]$ componentwise is $[1, 4]$. That's the programmer's rule.
+<Step title="How long is it?">
+The dashed lines in the first picture make a right triangle, and the arrow is its long side. So Pythagoras gives you the length:
 
-Geometrically, it's head-to-tail: place the tail of the second arrow at the tip of the first, and the sum is the arrow from the original origin to the final tip. Both operations give the same $[1, 4]$. That's the whole point of the duality: the algebra and the geometry are two ways of computing the same move.
+$$
+|\mathbf{v}| = \sqrt{v_1^2 + v_2^2}
+$$
 
-Drag either arrow's tip below. The coral arrow is the sum, computed both ways at once.
+$v_1$ and $v_2$ are the two numbers in the list, called its **components**. The bars mean length here, the way they mean size for a single number. For $[3, 4]$ the length is $\sqrt{9 + 16} = 5$.
 
-<VectorAddDemo client:visible />
+A longer list works the same way. Square everything, add it all up, take the root.
+</Step>
 
-The dashed parallelogram lines aren't decoration; they're the head-to-tail recipe drawn twice. Either path gets you to the sum.
+<StepCheck
+  id="vectors#length-of-neg-6-8"
+  title="Find the length"
+  prompt="$|\mathbf{v}|$ ="
+  answer={10}
+  tolerance={0.01}
+  hint="Square each number first. What happens to the minus sign when you do?"
+  why="$36 + 64 = 100$, and the root of that is 10. It's the $[3, 4]$ arrow at twice the size, leaning the other way."
+  mistakes={{
+    14: "That's the walk along both legs, 6 and then 8. The arrow cuts the corner.",
+    100: "That's the length squared. Take the root.",
+    5.29: "That comes from $64 - 36$. A negative number squared is positive, so the squares add."
+  }}
+>
+How long is the vector $\mathbf{v} = [-6, 8]$?
+</StepCheck>
+
+<Step title="Add two arrows">
+Blue plus red makes teal.
+
+<VectorAddDemo client:visible show="add" />
+
+With lists, you add the first numbers together and the second numbers together.
+
+With arrows, you walk along one and then along the other, starting from where the first walk stopped. The dashed copies are that walk done in both orders. They meet at the same corner, so $\mathbf{u} + \mathbf{v}$ and $\mathbf{v} + \mathbf{u}$ are the same arrow.
+
+Getting $[0, 0]$ takes a red arrow as long as the blue one and pointing straight back. That one is called $-\mathbf{u}$.
 </Step>
 
 <StepCheck
   id="vectors#x-component-of-2-1-plus-neg-1-3"
-  title="Add and read one component"
-  prompt="x-component of the sum = "
+  title="Add two lists"
+  prompt="first number ="
   answer={1}
   tolerance={0}
-  hint="[2, 1] + [-1, 3] = [1, 4]. First component."
+  hint="Write one list under the other. You only need the left column."
+  why="$2 + (-1) = 1$. Two steps right, then one step back. The whole sum is $[1, 4]$."
+  mistakes={{
+    3: "That's $2 + 1$. The second arrow goes left, so you lose a step.",
+    4: "That's the second number, $1 + 3$. The question wants the first."
+  }}
 >
-Compute $[2, 1] + [-1, 3]$ and give the $x$-component (first component) of the result.
+What is the first number of $[2, 1] + [-1, 3]$?
 </StepCheck>
 
-<Step title="Scaling">
-Multiplying a vector by a number scales it. $2 \cdot [3, 2] = [6, 4]$: same direction, twice as long. $-1 \cdot [3, 2] = [-3, -2]$: same length, flipped.
+<Step title="Stretch, then add">
+Now each arrow has a slider.
 
-Every operation in linear algebra is some combination of adding vectors and scaling them. Master those two moves and the rest is choreography.
-</Step>
+<VectorAddDemo client:visible show="combine" />
 
-<Step title="Linear combinations: the fundamental operation">
-A **linear combination** of two vectors $\mathbf{u}$ and $\mathbf{v}$ is any expression of the form
+Multiplying a vector by a number multiplies everything in the list. At $a = 2$ the blue arrow is twice as long. A negative $b$ turns the red one around.
+
+Stretch some vectors, add them up, and you have a **linear combination**:
 
 $$
-a\,\mathbf{u} \,+\, b\,\mathbf{v}
+a\,\mathbf{u} + b\,\mathbf{v}
 $$
 
-for two scalars $a, b$. Sweep $(a, b)$ through all possible values and the set of results traces out something geometric. That set is called the **span** of $\mathbf{u}$ and $\mathbf{v}$.
-
-- If $\mathbf{u}$ and $\mathbf{v}$ point in different directions, their span is a **plane**: you can reach every point in 2D by some combination of them.
-- If they point in the same (or opposite) direction, their span is just a **line**: no combination of parallel arrows can get you off that line.
-- If both are the zero arrow, the span is just the origin.
-
-"Span" is the first conceptual word of linear algebra that isn't a scalar operation. Keep it. It'll come back when we ask what a matrix can and cannot reach.
+You could call this the only move in linear algebra. Multiplying matrices sounds like a new subject, and it turns out to be this, done several times at once.
 </Step>
 
-<Step title="When two vectors are secretly one">
-Two vectors are **linearly dependent** when one is a scalar multiple of the other (i.e., they lie on the same line through the origin).
+<StepCheck
+  id="vectors#mix-that-makes-1-5"
+  title="Find the mix"
+  prompt="$a$ ="
+  answer={2}
+  tolerance={0.01}
+  hint="Each place in the list gives you an equation. The first one is $2a - b = 1$. Write the second and solve the pair."
+  why="The second equation is $a + b = 5$. Add it to the first and the $b$s cancel, which leaves $3a = 6$. Then $b$ is 3."
+  mistakes={{
+    3: "That's $b$, how much of the second arrow you need.",
+    "-4": "Check the sign in your first equation. The second arrow starts with $-1$, so it reads $2a - b = 1$."
+  }}
+>
+Find the numbers $a$ and $b$ that make $a\,[2, 1] + b\,[-1, 1] = [1, 5]$. What is $a$?
+</StepCheck>
 
-$[2, 4]$ and $[1, 2]$ are dependent: the first is $2\times$ the second. Their span is a line.
+<Step title="Every list is a recipe">
+There were two more arrows in the room the whole time. One goes a single step right and the other a single step up, and they have names you say as "i-hat" and "j-hat":
 
-$[1, 0]$ and $[0, 1]$ are independent: neither is a multiple of the other. Their span is the full plane.
+$$
+\hat{\imath} = [1, 0] \qquad \hat{\jmath} = [0, 1]
+$$
 
-This distinction (are my vectors independent, or are they wasting my budget?) becomes the question "is my matrix singular?" a few lessons from now. Same idea wearing a new name.
+When you write $[3, 2]$ you mean $3\,\hat{\imath} + 2\,\hat{\jmath}$. The list is a linear combination with the arrows left out, because everyone knows which two they are.
+
+That makes a list an address, and an address depends on which arrows you count in. In the last lesson of this module you'll pick two better ones, and the same vector will get a new and much more useful list.
 </Step>
+
+<Step title="Where two arrows can take you">
+Each dot is a whole number of blue steps plus a whole number of red ones. Steps backwards count.
+
+<VectorAddDemo client:visible show="span" />
+
+Halves and thirds are allowed too, and they fill in the gaps. Everything you can reach with $a\,\mathbf{u} + b\,\mathbf{v}$ is called the **span** of the two arrows.
+
+Usually that's the whole plane. The exception is when one arrow is a multiple of the other, like $[1, 0.5]$ and $[-2, -1]$. Then every mix lands on one line, and the second arrow has bought you nothing. Two arrows like that are **linearly dependent**.
+</Step>
+
+<StepChoice
+  id="vectors#which-pair-spans-the-plane"
+  title="Which pair reaches everywhere?"
+  single
+  hint="Take each pair in turn. Can you multiply one arrow by something and get the other?"
+  why="Double $[1, 2]$ and you get $[2, 4]$. No number turns it into $[2, 1]$, so the two lie along different lines, and between them they reach every point."
+>
+Which pair of vectors spans the whole plane?
+
+<Choice why="The second is half of the first. Every mix of them stays on one line.">$[2, 4]$ and $[1, 2]$</Choice>
+<Choice why="The second is $-2$ times the first. Pointing the opposite way is still the same line.">$[3, -1]$ and $[-6, 2]$</Choice>
+<Choice correct>$[1, 2]$ and $[2, 1]$</Choice>
+<Choice why="Both run along the x-axis, so nothing you build from them can ever leave it.">$[5, 0]$ and $[-1, 0]$</Choice>
+</StepChoice>

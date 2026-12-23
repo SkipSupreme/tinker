@@ -1,218 +1,279 @@
 <script lang="ts">
-  import { Mafs, Coordinates, MovablePoint, Vector } from 'svelte-mafs';
+  import { Coordinates, Line, Mafs, MovablePoint, Tex, Text, Vector, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { CHART, clamp, factor, fmt, inChart, labelSpot, wideBar, type Segment } from './row-vectors';
 
   interface Props {
-    /** Show |u|, |v|, cos θ alongside the headline u·v. Off for the
-        opening "feel the number" hook; on for the geometric-formula step. */
-    showDecomposition?: boolean;
+    /**
+     * number   one number and three goals
+     * recipes  the same number worked out two ways
+     * cosine   v holds still while sliders turn and stretch u
+     */
+    show?: 'number' | 'recipes' | 'cosine';
   }
+  let { show = 'number' }: Props = $props();
 
-  let { showDecomposition = false }: Props = $props();
+  // Written in the markup, {u} would be the variable.
+  const U = '\\mathbf{u}';
+  const V = '\\mathbf{v}';
 
-  let ux = $state(3);
-  let uy = $state(1);
-  let vx = $state(2);
-  let vy = $state(2);
+  let ux = $state(1);
+  let uy = $state(2);
+  let vx = $state(3);
+  let vy = $state(1);
 
-  const dot = $derived(ux * vx + uy * vy);
-  const magU = $derived(Math.hypot(ux, uy));
-  const magV = $derived(Math.hypot(vx, vy));
-  const cosTheta = $derived(
-    magU > 0 && magV > 0 ? dot / (magU * magV) : 0,
-  );
-  // clamp before acos; float error can push cos slightly past ±1.
-  const thetaDeg = $derived(
-    magU > 0 && magV > 0
-      ? (Math.acos(Math.max(-1, Math.min(1, cosTheta))) * 180) / Math.PI
-      : 0,
-  );
+  // cosine
+  const RESTING: Vec2 = [2, 0.5];
+  let turn = $state(50);
+  let length = $state(1);
 
-  const sign = $derived(
-    Math.abs(dot) < 0.005 ? 'zero' : dot > 0 ? 'pos' : 'neg',
-  );
+  const v = $derived<Vec2>(show === 'cosine' ? RESTING : [vx, vy]);
+  const u = $derived.by((): Vec2 => {
+    if (show !== 'cosine') return [ux, uy];
+    const angle = Math.atan2(RESTING[1], RESTING[0]) + (turn * Math.PI) / 180;
+    return [length * Math.cos(angle), length * Math.sin(angle)];
+  });
 
-  const fmt = (n: number) => {
-    if (Math.abs(n) < 0.005) return '0.00';
-    return (n > 0 ? '+' : '') + n.toFixed(2);
+  const lengthU = $derived(Math.hypot(...u));
+  const lengthV = $derived(Math.hypot(...v));
+  /** Handles move in tenths, so rounding here only removes floating-point dust. */
+  const dot = $derived(Math.round((u[0] * v[0] + u[1] * v[1]) * 1e4) / 1e4);
+  /** An arrow with no length has no direction, so there is no angle to speak of. */
+  const hasAngle = $derived(lengthU > 0 && lengthV > 0);
+  const theta = $derived(Math.atan2(Math.abs(u[0] * v[1] - u[1] * v[0]), dot));
+  const square = $derived(hasAngle && dot === 0);
+  /** Which way from u to v is shorter: 1 for counterclockwise. Either will do when they point opposite ways. */
+  const way = $derived(u[0] * v[1] - u[1] * v[0] > 1e-9 ? 1 : -1);
+
+  const unit = (p: Vec2, size: number): Vec2 => [(p[0] / Math.hypot(...p)) * size, (p[1] / Math.hypot(...p)) * size];
+  const corner = $derived.by((): string => {
+    if (!hasAngle) return '';
+    const size = square ? 0.3 : 0.6;
+    const [p, q] = [unit(u, size), unit(v, size)];
+    if (square) return `M${p[0]} ${p[1]}L${p[0] + q[0]} ${p[1] + q[1]}L${q[0]} ${q[1]}`;
+    return `M${p[0]} ${p[1]}A${size} ${size} 0 0 ${way > 0 ? 1 : 0} ${q[0]} ${q[1]}`;
+  });
+
+  /** Where the shadow of u ends, on the line through v. */
+  const foot = $derived<Vec2>(lengthV > 0 ? [(dot / lengthV ** 2) * v[0], (dot / lengthV ** 2) * v[1]] : [0, 0]);
+
+  const lines = $derived<Segment[]>([[[0, 0], u], [[0, 0], v], ...(show === 'recipes' ? [[u, foot], [[0, 0], foot]] as Segment[] : [])]);
+  const uName = $derived(labelSpot(u, lines));
+  const vName = $derived(labelSpot(v, [...lines, [uName, uName]]));
+  /** Beside the middle of the arc. */
+  const thetaName = $derived.by((): Vec2 => {
+    const angle = Math.atan2(u[1], u[0]) + (way * theta) / 2;
+    return labelSpot([0.6 * Math.cos(angle), 0.6 * Math.sin(angle)], [...lines, [uName, uName], [vName, vName]], { reach: 0.28 });
+  });
+
+  const GOALS = [
+    { says: '15 or more', met: () => dot >= 15 },
+    { says: 'exactly 0', met: () => square },
+    { says: '−10 or less', met: () => dot <= -10 },
+  ];
+  let done = $state([false, false, false]);
+  let stage: HTMLDivElement;
+  $effect(() => {
+    if (show !== 'number') return;
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    if (at === -1) return;
+    done[at] = true;
+    celebrateCorrect(stage);
+  });
+
+  /** A bar that grows right from the middle for a positive number and left for a negative one. */
+  const bar = (value: number, most: number) => {
+    const share = 50 * clamp(value / most, -1, 1);
+    return `left: ${50 + Math.min(0, share)}%; width: ${Math.abs(share)}%`;
   };
 </script>
 
 <div class="widget">
-  <div class="stage">
-    <Mafs width={560} height={360} viewBox={{ x: [-4, 4], y: [-3, 3] }}>
+  <p class="try">
+    {#if show === 'number'}
+      Drag the arrows and watch the number. Can you reach all three goals?
+    {:else if show === 'recipes'}
+      Drag the arrows. Can you make the two answers disagree?
+    {:else}
+      Slide the length of <Tex math={U} />. Which of the two numbers stays put?
+    {/if}
+  </p>
+
+  <div class="stage" bind:this={stage}>
+    <Mafs {...CHART} label="Two arrows from the same point">
       <Coordinates.Cartesian />
-      <Vector tail={[0, 0]} tip={[ux, uy]} color="var(--ink-red)" weight={2.75} />
-      <Vector tail={[0, 0]} tip={[vx, vy]} color="var(--ink-sea)" weight={2.75} />
-      <MovablePoint bind:x={ux} bind:y={uy} color="var(--ink-red)" label="Vector u tip" />
-      <MovablePoint bind:x={vx} bind:y={vy} color="var(--ink-sea)" label="Vector v tip" />
+      {#if show === 'recipes' && hasAngle}
+        <Line.Segment {...wideBar([0, 0], foot, 'var(--ink-sea)')} />
+        <Line.Segment point1={u} point2={foot} color="var(--ink-sea)" weight={1.5} svg={{ 'stroke-dasharray': '5 5' }} />
+      {/if}
+      {#if show !== 'number' || square}
+        <path d={corner} class="corner" />
+      {/if}
+      <Vector tail={[0, 0]} tip={u} color="var(--ink-sea)" weight={3} />
+      <Vector tail={[0, 0]} tip={v} color="var(--ink-red)" weight={3} />
+      {#if show !== 'cosine'}
+        <MovablePoint bind:x={ux} bind:y={uy} constrain={inChart} color="var(--ink-sea)" label="Tip of u" />
+        <MovablePoint bind:x={vx} bind:y={vy} constrain={inChart} color="var(--ink-red)" label="Tip of v" />
+      {/if}
+      <Text x={uName[0]} y={uName[1]} latex={U} color="var(--ink-sea-text)" size={18} />
+      <Text x={vName[0]} y={vName[1]} latex={V} color="var(--ink-red-text)" size={18} />
+      {#if show !== 'number' && hasAngle && !square && theta > 0.01}
+        <Text x={thetaName[0]} y={thetaName[1]} latex="\theta" size={17} />
+      {/if}
     </Mafs>
   </div>
 
-  <div class="readout" aria-live="polite">
-    <div class="hero hero-{sign}">
-      <span class="hero-label"><em>u</em> · <em>v</em></span>
-      <span class="hero-value">{fmt(dot)}</span>
+  {#if show === 'number'}
+    <div class="hero">
+      <Tex math={`${U}\\cdot${V}`} />
+      <div class="meter" aria-hidden="true"><i style={bar(dot, 17)}></i></div>
+      <strong role="status">{fmt(dot, 2)}</strong>
     </div>
-
-    {#if showDecomposition}
-      <dl class="decomp">
-        <div class="row">
-          <dt>|<em>u</em>|</dt>
-          <dd>{magU.toFixed(2)}</dd>
-        </div>
-        <div class="row">
-          <dt>|<em>v</em>|</dt>
-          <dd>{magV.toFixed(2)}</dd>
-        </div>
-        <div class="row">
-          <dt>cos θ</dt>
-          <dd>{cosTheta.toFixed(3)}</dd>
-        </div>
-        <div class="row">
-          <dt>θ</dt>
-          <dd>{thetaDeg.toFixed(1)}°</dd>
-        </div>
-        <div class="row check">
-          <dt>|<em>u</em>| |<em>v</em>| cos θ</dt>
-          <dd>{fmt(magU * magV * cosTheta)}</dd>
-        </div>
-      </dl>
-    {/if}
-
-    <p class="hint">drag either arrow's dot; watch the number</p>
-  </div>
+    <ul class="goals">
+      {#each GOALS as goal, i (goal.says)}
+        <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
+      {/each}
+    </ul>
+  {:else if show === 'recipes'}
+    <div class="recipes">
+      <div>
+        <p class="recipe"><Tex math="u_1v_1+u_2v_2" /></p>
+        <p class="working">{fmt(u[0])} × {factor(v[0])} + {factor(u[1])} × {factor(v[1])}</p>
+        <strong>{fmt(dot, 2)}</strong>
+      </div>
+      <div>
+        <p class="recipe"><Tex math={`|${U}|\\,|${V}|\\cos\\theta`} /></p>
+        {#if hasAngle}
+          <p class="working">{fmt(lengthU, 2)} × {fmt(lengthV, 2)} × cos {fmt((theta * 180) / Math.PI)}°</p>
+          <strong>{fmt(lengthU * lengthV * Math.cos(theta), 2)}</strong>
+        {:else}
+          <p class="working">No length, so no angle</p>
+          <strong>{fmt(0, 2)}</strong>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="sliders">
+      <label><span><Tex math="\theta" /> = {turn}°</span><input type="range" min="0" max="180" step="5" bind:value={turn} aria-label="Angle between u and v, in degrees" /></label>
+      <label><span><Tex math={`|${U}|`} /> = {fmt(length)}</span><input type="range" min="0.5" max="2.2" step="0.1" bind:value={length} aria-label="Length of u" /></label>
+    </div>
+    <div class="hero">
+      <Tex math={`${U}\\cdot${V}`} />
+      <div class="meter" aria-hidden="true"><i style={bar(dot, 2.2 * lengthV)}></i></div>
+      <strong>{fmt(dot, 2)}</strong>
+      <Tex math="\cos\theta" />
+      <div class="meter" aria-hidden="true"><i style={bar(Math.cos(theta), 1)}></i></div>
+      <strong>{fmt(Math.cos(theta), 2)}</strong>
+    </div>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: 0.9rem;
-    background: var(--demo-card);
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
-
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    color: var(--site-fg);
+  .stage :global(svg) { width: 100%; height: auto; }
+  .corner {
+    fill: none;
+    stroke: var(--site-fg);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
   }
 
-  /* Hero readout: the "alignment number" the lesson is teaching. */
+  strong {
+    font-family: var(--font-mono);
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
   .hero {
     display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: baseline;
-    gap: 1rem;
-    padding: 0.5rem 0.85rem;
-    border-radius: 12px;
-    border-left: 4px solid var(--site-fg-muted);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    transition: border-color 220ms ease, background 220ms ease;
+    grid-template-columns: auto 1fr 6.2rem;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 1.1rem;
   }
-  .hero-label {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+  .hero strong { text-align: right; }
+  .meter {
+    position: relative;
+    height: 12px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
   }
-  .hero-label em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 1rem;
+  /* Where zero is. */
+  .meter::after {
+    content: '';
+    position: absolute;
+    inset: -4px auto -4px calc(50% - 1px);
+    width: 2px;
+    background: var(--site-fg-muted);
   }
-  .hero-value {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 2rem;
-    font-weight: 700;
-    line-height: 1;
-    justify-self: end;
-    transition: color 220ms ease;
+  .meter i {
+    position: absolute;
+    inset-block: 0;
+    background: var(--ink-teal);
   }
-  .hero-pos {
-    border-left-color: var(--cta-hover);
-    background: color-mix(in srgb, var(--cta-hover) 8%, transparent);
-  }
-  .hero-pos .hero-value { color: var(--cta-hover); }
-  .hero-neg {
-    border-left-color: var(--ink-coral);
-    background: color-mix(in srgb, var(--ink-coral) 8%, transparent);
-  }
-  .hero-neg .hero-value { color: var(--ink-coral); }
-  .hero-zero .hero-value { color: var(--site-fg-muted); }
 
-  /* Decomposition table: only when showDecomposition is on. */
-  .decomp {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.25rem 1rem;
-    margin: 0;
-    padding: 0.4rem 0.85rem 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-  }
-  .decomp .row {
+  .goals {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.6rem;
-  }
-  .decomp dt {
-    color: var(--site-fg-muted);
-  }
-  .decomp dt em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-  }
-  .decomp dd {
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
     margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .goals li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
+
+  .recipes { display: grid; gap: 0.75rem; }
+  .recipes > div {
+    padding: 0.8rem 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--site-surface);
+  }
+  .working {
+    margin: 0.35rem 0 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
     font-variant-numeric: tabular-nums;
   }
-  .decomp .row.check {
-    grid-column: 1 / -1;
-    padding-top: 0.35rem;
-    border-top: 1px dashed color-mix(in srgb, var(--site-fg) 22%, transparent);
-    margin-top: 0.15rem;
-  }
-  .decomp .row.check dt,
-  .decomp .row.check dd {
-    color: var(--site-fg);
-    font-weight: 600;
+  .sliders { display: grid; gap: 0.25rem 1.5rem; font-variant-numeric: tabular-nums; }
+  .sliders label { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; }
+  @media (min-width: 640px) {
+    .recipes, .sliders { grid-template-columns: 1fr 1fr; }
   }
 
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

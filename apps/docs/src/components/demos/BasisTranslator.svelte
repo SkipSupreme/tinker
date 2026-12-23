@@ -1,98 +1,197 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Vector, MovablePoint, Line, Point } from 'svelte-mafs';
+  import { Coordinates, Line, Mafs, MovablePoint, Point, Tex, Text, Vector, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { CHART, apply, fmt, fmtRow, gridAlong, inChart, inverse, labelSpot, lineThrough, wideBar, type Matrix, type Segment } from './row-vectors';
 
-  /**
-   * BasisTranslator: same arrow, two coordinate addresses.
-   *
-   * A fixed point P sits in the plane (draggable). Two basis arrows v₁, v₂
-   * are also draggable. The widget computes P's coordinates in the basis
-   * {v₁, v₂} by inverting the basis matrix.
-   *
-   *   P = c₁ v₁ + c₂ v₂  →  [c₁, c₂] = B⁻¹ P, where B = [v₁ | v₂].
-   *
-   * Built-in payoff: when v₁ and v₂ are aligned with eigenvectors of some
-   * underlying transformation, the new coordinates make a complicated map
-   * look diagonal. (The lesson narrates this; the widget just shows the
-   * coordinate translation.)
-   */
+  interface Props {
+    /**
+     * address  a dot that stays put while the grid under it changes
+     * repeat   the same matrix over and over, read in its own basis
+     */
+    show?: 'address' | 'repeat';
+  }
+  let { show = 'address' }: Props = $props();
 
-  let v1x = $state(1);
-  let v1y = $state(0);
-  let v2x = $state(0);
-  let v2y = $state(1);
-  let px = $state(2);
-  let py = $state(1);
+  // address
+  const P: Vec2 = [3, 1];
+  const b1 = $state({ x: 1, y: 0 });
+  const b2 = $state({ x: 0, y: 1 });
 
-  const detB = $derived(v1x * v2y - v1y * v2x);
-  const singular = $derived(Math.abs(detB) < 0.02);
+  // repeat: this matrix doubles [2, 1] and halves [1, -1], so those two make its own basis.
+  const A: Matrix = [[1.5, 0.5], [1, 1]];
+  const OWN: Matrix = [[2, 1], [1, -1]];
+  const start = $state({ x: 2, y: -1.4 });
+  let presses = $state(0);
+  const visible = ([x, y]: Vec2) => Math.abs(x) < 3.6 && Math.abs(y) < 2.2;
+  /** One point for each press. It stops short when x has been dragged to where the next would leave the chart. */
+  const trail = $derived.by(() => {
+    const points: Vec2[] = [[start.x, start.y]];
+    while (points.length <= presses) {
+      const to = apply(points[points.length - 1], A);
+      if (!visible(to)) break;
+      points.push(to);
+    }
+    return points;
+  });
+  const hops = $derived(trail.slice(1).map((to, k): Segment => [trail[k], to]));
+  const last = $derived(trail[hops.length]);
+  /** Why there is no next press, if there isn't one. */
+  const stop = $derived(!visible(apply(last, A)) ? 'The next stop is off the chart.' : hops.length > 5 ? 'Six is plenty.' : '');
 
-  // c₁, c₂ such that P = c₁ v₁ + c₂ v₂.
-  const c1 = $derived(singular ? 0 : (px * v2y - py * v2x) / detB);
-  const c2 = $derived(singular ? 0 : (-px * v1y + py * v1x) / detB);
+  /** The two arrows the grid is made of. */
+  const basis = $derived<Matrix>(show === 'repeat' ? OWN : [[b1.x, b1.y], [b2.x, b2.y]]);
+  /** Null when the arrows share a line, because then they make no grid. */
+  const translate = $derived.by(() => {
+    const back = inverse(basis);
+    return back && ((p: Vec2) => apply(p, back));
+  });
+  const dot = $derived(show === 'repeat' ? last : P);
+  const address = $derived(translate?.(dot));
+  /** repeat: where each stop on the trail is, counted along the two arrows. */
+  const log = $derived(show === 'repeat' && translate ? trail.map(translate) : []);
+  const corner = $derived<Vec2>(address ? [address[0] * basis[0][0], address[0] * basis[0][1]] : [0, 0]);
+
+  const oneOfEach = $derived(show === 'address' && !!address && Math.hypot(address[0] - 1, address[1] - 1) < 1e-9);
+  let solved = $state(false);
+  let stage: HTMLDivElement;
+  $effect(() => {
+    if (!oneOfEach || solved) return;
+    solved = true;
+    celebrateCorrect(stage);
+  });
+
+  const lines = $derived<Segment[]>([lineThrough(basis[0]), lineThrough(basis[1]), [corner, dot], ...hops]);
+  const spot1 = $derived(labelSpot(basis[0], lines));
+  const spot2 = $derived(labelSpot(basis[1], [...lines, [spot1, spot1]]));
+  const dotSpot = $derived(labelSpot(dot, [...lines, [spot1, spot1], [spot2, spot2]], { half: show === 'repeat' ? 0.15 : 0 }));
+  const names = $derived(show === 'repeat' ? ['\\mathbf{v}_1', '\\mathbf{v}_2'] : ['\\mathbf{b}_1', '\\mathbf{b}_2']);
+  const dotName = $derived(show === 'address' ? 'P' : `\\mathbf{x}${['', 'A'][hops.length] ?? `A^${hops.length}`}`);
 </script>
 
 <div class="widget">
-  <header class="header">
-    <p class="title">a fixed point, two coordinate systems</p>
-    <p class="hint">drag the basis arrows · drag <em>P</em> · same arrow, two addresses</p>
-  </header>
+  <p class="try">
+    {#if show === 'address'}
+      <Tex math="P" /> never moves. Drag the two arrows until its new address is [1, 1].
+    {:else}
+      Press Apply a few times and watch both numbers. Then drag <Tex math={'\\mathbf{x}'} /> and repeat.
+    {/if}
+  </p>
 
-  <div class="stage">
-    <Mafs width={560} height={380} viewBox={{ x: [-3.5, 3.5], y: [-2.4, 2.4] }}>
+  <div class="stage" bind:this={stage}>
+    <Mafs {...CHART} label="A grid made from two arrows">
       <Coordinates.Cartesian />
+      <path {...gridAlong(basis[0], basis[1])} class="grid" stroke="var(--ink-sea)" />
+      <path {...gridAlong(basis[1], basis[0])} class="grid" stroke="var(--ink-red)" />
 
-      {#if !singular}
-        <!-- Reconstruction lines: c₁ v₁ then c₂ v₂ → P -->
-        <Line.Segment point1={[0, 0]} point2={[c1 * v1x, c1 * v1y]} color="var(--ink-red)" opacity={0.35} weight={1.25} />
-        <Line.Segment point1={[c1 * v1x, c1 * v1y]} point2={[px, py]} color="var(--ink-sea)" opacity={0.35} weight={1.25} />
+      {#if address}
+        <Line.Segment {...wideBar([0, 0], corner, 'var(--ink-sea)')} />
+        <Line.Segment {...wideBar(corner, dot, 'var(--ink-red)')} />
       {/if}
+      <Vector tail={[0, 0]} tip={basis[0]} color="var(--ink-sea)" weight={3} />
+      <Vector tail={[0, 0]} tip={basis[1]} color="var(--ink-red)" weight={3} />
 
-      <Vector tail={[0, 0]} tip={[v1x, v1y]} color="var(--ink-red)" weight={2.5} />
-      <Vector tail={[0, 0]} tip={[v2x, v2y]} color="var(--ink-sea)" weight={2.5} />
+      {#if show === 'address'}
+        <MovablePoint bind:x={b1.x} bind:y={b1.y} constrain={inChart} color="var(--ink-sea)" label="Basis arrow b1" />
+        <MovablePoint bind:x={b2.x} bind:y={b2.y} constrain={inChart} color="var(--ink-red)" label="Basis arrow b2" />
+      {:else}
+        {#each hops as [from, to], k (k)}
+          <Line.Segment point1={from} point2={to} color="var(--site-fg-muted)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+          <Point x={to[0]} y={to[1]} color="var(--site-fg)" />
+        {/each}
+        <MovablePoint bind:x={start.x} bind:y={start.y} constrain={inChart} color="var(--ink-orange)" label="Starting point x" />
+      {/if}
+      {#if show === 'address'}<Point x={P[0]} y={P[1]} color="var(--site-fg)" />{/if}
 
-      <MovablePoint bind:x={v1x} bind:y={v1y} color="var(--ink-red)" label="Basis vector v1" />
-      <MovablePoint bind:x={v2x} bind:y={v2y} color="var(--ink-sea)" label="Basis vector v2" />
-      <MovablePoint bind:x={px} bind:y={py} color="var(--ink-coral)" label="Fixed point P" />
+      <Text x={spot1[0]} y={spot1[1]} latex={names[0]} color="var(--ink-sea-text)" size={18} />
+      <Text x={spot2[0]} y={spot2[1]} latex={names[1]} color="var(--ink-red-text)" size={18} />
+      <Text x={dotSpot[0]} y={dotSpot[1]} latex={dotName} size={18} />
     </Mafs>
   </div>
 
-  <div class="readout" aria-live="polite">
-    <div class="row">
-      <span class="lab">P (standard)</span>
-      <span class="val">({px.toFixed(2)}, {py.toFixed(2)})</span>
-    </div>
-    <div class="row alt">
-      <span class="lab">P in basis {'{v₁, v₂}'}</span>
-      {#if singular}
-        <span class="val warn">basis collapsed, det = 0</span>
+  {#if show === 'address'}
+    <dl>
+      <div><dt>Usual address of <Tex math="P" /></dt><dd>{fmtRow(P)}</dd></div>
+      <div>
+        <dt>New address of <Tex math="P" /></dt>
+        <dd role="status">
+          {#if address}<span class="sea">[{fmt(address[0], 2)},</span> <span class="red">{fmt(address[1], 2)}]</span>{:else}none{/if}
+        </dd>
+      </div>
+    </dl>
+    <p class="note">
+      {#if !address}
+        Both arrows are on one line. That makes no grid, so there is no address to read.
+      {:else if oneOfEach}
+        One of each. <Tex math="P" /> is the two arrows added together.
       {:else}
-        <span class="val">({c1.toFixed(2)}, {c2.toFixed(2)})</span>
+        Walk <span class="sea">{fmt(address[0], 2)}</span> of <Tex math={names[0]} /> and then <span class="red">{fmt(address[1], 2)}</span> of <Tex math={names[1]} /> to get there.
       {/if}
+    </p>
+  {:else}
+    <div class="buttons">
+      <button type="button" disabled={stop !== ''} onclick={() => (presses = hops.length + 1)}>Apply <Tex math="A" /></button>
+      <button type="button" disabled={presses === 0} onclick={() => (presses = 0)}>start over</button>
+      {#if stop}<span>{stop}</span>{/if}
     </div>
-    <p class="note">P never moved. Only the address changed.</p>
-  </div>
+    <table>
+      <thead>
+        <tr><th scope="col">presses</th><th scope="col">along <Tex math={names[0]} /></th><th scope="col">along <Tex math={names[1]} /></th></tr>
+      </thead>
+      <tbody>
+        {#each log as [along1, along2], k (k)}
+          <tr><td>{k}</td><td class="sea">{fmt(along1, 2)}</td><td class="red">{fmt(along2, 2)}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: .85rem;
-    background: var(--demo-card); border: 1px solid var(--demo-card-border);
-    border-radius: 20px; padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -28px color-mix(in srgb, var(--ink-coral) 45%, transparent);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .6rem; margin: 0; }
-  .title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; color: var(--site-fg); }
-  .hint { margin: 0; font-size: .82rem; color: var(--site-fg-muted); }
-  .hint em { font-style: italic; font-family: var(--font-display); }
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
+  .grid {
+    fill: none;
+    stroke-width: 1.25;
+    vector-effect: non-scaling-stroke;
+  }
 
-  .stage { width: 100%; background: var(--demo-stage); border-radius: 12px; overflow: hidden; user-select: none; touch-action: none; }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .sea { color: var(--ink-sea-text); font-weight: 600; }
+  .red { color: var(--ink-red-text); font-weight: 600; }
+  dl { display: grid; gap: 0.25rem; }
+  dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+  dd, table { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  dd { font-weight: 600; }
+  .note { min-height: 1.7em; font-variant-numeric: tabular-nums; }
 
-  .readout { display: grid; gap: .4rem; padding: .55rem .85rem; background: color-mix(in srgb, var(--site-fg) 4%, transparent); border-radius: 10px; font-family: var(--font-mono); }
-  .row { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; font-size: .95rem; }
-  .row.alt { padding-top: .35rem; border-top: 1px dashed color-mix(in srgb, var(--site-fg) 18%, transparent); }
-  .lab { color: var(--site-fg-muted); }
-  .val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .val.warn { color: var(--ink-coral); }
-  .note { margin: .4rem 0 0; font-family: var(--font-body); font-size: .78rem; color: var(--site-fg-muted); }
+  .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover:enabled { border-color: var(--river); }
+  button:disabled { opacity: 0.5; cursor: default; }
+
+  .widget table { display: table; width: 100%; max-width: 24rem; margin: 0; border-collapse: collapse; }
+  .widget :is(th, td) { padding: 0.3rem 0.9rem 0.3rem 0; text-align: right; }
+  th { font-family: var(--font-body); font-weight: 600; }
 </style>
