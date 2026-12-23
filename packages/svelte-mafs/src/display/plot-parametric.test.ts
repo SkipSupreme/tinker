@@ -88,4 +88,11 @@ describe("<Plot.Parametric>", () => {
     expect(path.getAttribute("stroke-opacity")).toBe("0.7");
     expect(path.getAttribute("stroke-dasharray")).toBe("2 4");
   });
+
+  // One point a billion pixels away and Safari draws nothing of the path.
+  it("stops within a thousand charts of the view", () => {
+    const numbers = mount({ xy: (t: number) => [t, 5e9 * Math.exp(-t * t)] as const, t: [-5, 5] as const }).getAttribute("d")!.match(/-?[\d.]+(?:e[+-]?\d+)?/g)!.map(Number);
+    expect(numbers.length).toBeGreaterThan(20);
+    expect(Math.max(...numbers.map(Math.abs))).toBeLessThanOrEqual(5 + 1000 * 10);
+  });
 });

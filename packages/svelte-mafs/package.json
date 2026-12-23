@@ -22,7 +22,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "vite build && svelte-package -i src -o dist",
+    "build": "svelte-package -i src -o dist",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

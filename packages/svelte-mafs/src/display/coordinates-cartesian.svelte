@@ -23,7 +23,10 @@
 
   const sx = $derived(ctx.unitsPerPx[0]);
   const sy = $derived(ctx.unitsPerPx[1]);
-  const fontPx = $derived(legiblePx(12, ctx.renderScale, 10));
+  // The same face and size as the formulas around the chart.
+  const FONT = "KaTeX_Main, var(--mafs-font, serif)";
+  const fontPx = $derived(legiblePx(14, ctx.renderScale, 11.5));
+  const written = (tick: number) => String(tick).replace("-", "\u2212");
 
   const xTicks = $derived(inferLabels(vb.xMin, vb.xMax));
   const yTicks = $derived(inferLabels(vb.yMin, vb.yMax));
@@ -32,7 +35,7 @@
   // axis can sit at the chart's edge or off it, where the text gets cut off.
   const GAP = 6;
   const X_LABEL_ROOM = 20;
-  const widthPx = (tick: number) => 0.6 * fontPx * String(tick).length;
+  const widthPx = (tick: number) => 0.52 * fontPx * String(tick).length;
   const yLabelRoom = $derived(Math.max(30, GAP + Math.max(...yTicks.map(widthPx))));
   const axisX = $derived(Math.min(Math.max(0, vb.xMin), vb.xMax));
   const axisY = $derived(Math.min(Math.max(0, vb.yMin), vb.yMax));
@@ -81,12 +84,12 @@
             text-anchor="middle"
             fill="var(--mafs-fg, #333)"
             font-size={fontPx}
-            font-family="var(--mafs-font, system-ui, sans-serif)"
+            font-family={FONT}
             stroke="var(--mafs-halo, transparent)"
             stroke-width="3"
             stroke-linejoin="round"
             paint-order="stroke"
-          >{x}</text>
+          >{written(x)}</text>
         </g>
       {/each}
     </g>
@@ -112,12 +115,12 @@
             text-anchor={yLabelsRight ? "start" : "end"}
             fill="var(--mafs-fg, #333)"
             font-size={fontPx}
-            font-family="var(--mafs-font, system-ui, sans-serif)"
+            font-family={FONT}
             stroke="var(--mafs-halo, transparent)"
             stroke-width="3"
             stroke-linejoin="round"
             paint-order="stroke"
-          >{y}</text>
+          >{written(y)}</text>
         </g>
       {/each}
     </g>

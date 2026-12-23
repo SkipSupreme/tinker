@@ -7,7 +7,7 @@ export default defineConfig({
   // available, wires noExternal for @testing-library/svelte-core, and
   // registers the auto-cleanup beforeEach. Stream-1 follow-up: unblocks
   // .svelte component tests in every downstream stream.
-  plugins: [svelte({ hot: false }), svelteTesting()],
+  plugins: [svelte(), svelteTesting()],
   test: {
     environment: "jsdom",
     globals: true,

@@ -4,10 +4,10 @@ import TextProbe from "./Text.probe.svelte";
 import SwapProbe from "./Text.swap.probe.svelte";
 
 const mount = (props: { x: number; y: number; latex: string; color?: string; size?: number }) => {
-  const { container, unmount } = render(TextProbe, { props });
+  const { container } = render(TextProbe, { props });
   const label = container.querySelector<HTMLElement>(".mafs-label");
   if (!label) throw new Error("label did not render");
-  return { container, label, unmount };
+  return { container, label };
 };
 
 describe("<Text>", () => {
@@ -30,18 +30,14 @@ describe("<Text>", () => {
     expect(label.style.fontSize).toBe("18px");
   });
 
-  it("removes the label when it unmounts", () => {
-    const { container, unmount } = mount({ x: 0, y: 0, latex: "x" });
-    unmount();
-    expect(container.querySelector(".mafs-label")).toBeNull();
-  });
-
   it("keeps the new labels when one update replaces all of them", async () => {
     const { container, rerender } = render(SwapProbe, { props: { names: ["a", "b"] } });
     const shown = () => [...container.querySelectorAll(".mafs-label")].map((l) => l.textContent!.trim());
     expect(shown()).toEqual(["a", "b"]);
     await rerender({ names: ["c", "d", "e"] });
     expect(shown()).toEqual(["c", "d", "e"]);
+    await rerender({ names: [] });
+    expect(shown()).toEqual([]);
   });
 
   it("gracefully degrades on invalid LaTeX (no throw)", () => {

@@ -14,13 +14,13 @@
 <Mafs width={360} height={360} viewBox={{ x: [-5, 5], y: [-5, 5] }}>
   <Coordinates.Cartesian />
   <!-- baseline, no transform -->
-  <Polygon points={triangle} color="#9ca3af" />
+  <Polygon points={triangle} color="var(--site-fg-muted)" />
   <!-- rotated 45° -->
   <Transform matrix={Matrix.rotate(Math.PI / 4)}>
-    <Polygon points={triangle} color="#2563eb" />
+    <Polygon points={triangle} color="var(--ink-sea)" />
   </Transform>
   <!-- composed: rotate 30° then scale 1.5x -->
   <Transform matrix={composed}>
-    <Polygon points={triangle} color="#dc2626" />
+    <Polygon points={triangle} color="var(--ink-red)" />
   </Transform>
 </Mafs>

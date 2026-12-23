@@ -9,5 +9,5 @@
 
 <Mafs width={360} height={360} viewBox={{ x: [-5, 5], y: [-5, 5] }}>
   <Coordinates.Cartesian />
-  <Polygon points={hexagon} fillColor="#60a5fa" fillOpacity={0.3} />
+  <Polygon points={hexagon} fillColor="var(--ink-sea)" fillOpacity={0.3} />
 </Mafs>

@@ -11,6 +11,6 @@
   <Plot.Parametric
     xy={(t) => [Math.cos(3 * t) * 2, Math.sin(2 * t) * 2]}
     t={[0, 2 * Math.PI]}
-    color="#ea580c"
+    color="var(--ink-orange)"
   />
 </Mafs>

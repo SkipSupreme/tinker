@@ -1,3 +1,10 @@
+<!--
+  @component
+  Moves the shapes inside it by a matrix. Two don't follow. `Text` sits on the
+  page above the chart, so it stays put. The head of a `Vector` is sized before
+  the matrix, so it gets stretched along with the plane. Give those two the
+  coordinates they should end up at instead.
+-->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { identity, toMatrixString, type Mat3 } from "./matrix.js";

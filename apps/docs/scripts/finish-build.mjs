@@ -1,5 +1,5 @@
 /** Runs after `astro build`, on what is about to be deployed. */
-import { readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { SECURITY_HEADERS } from '../src/security-headers.ts';
 
 const client = new URL('../dist/client/', import.meta.url);
@@ -8,6 +8,12 @@ for (const internal of ['dev/', 'examples/']) rmSync(new URL(internal, client), 
 
 const junk = readdirSync(client, { recursive: true }).filter((f) => f.endsWith('.DS_Store'));
 for (const file of junk) rmSync(new URL(file, client));
+
+// With two copies of Svelte on a page, every chart is dead and nothing says why
+// until someone opens one. This error's name is in each copy.
+const scripts = new URL('_astro/', client);
+const copies = readdirSync(scripts).filter((f) => f.endsWith('.js') && readFileSync(new URL(f, scripts), 'utf8').includes('effect_orphan'));
+if (copies.length !== 1) throw new Error(`The build has ${copies.length} copies of Svelte, not 1: ${copies.join(', ')}. Build it again.`);
 
 // Built files have a hash in their names, so a browser never has to ask twice.
 writeFileSync(

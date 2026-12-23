@@ -15,11 +15,11 @@
 
   <Mafs width={240} height={240} viewBox={{ x: [-3, 3], y: [-5, 5] }}>
     <Coordinates.Cartesian />
-    <Plot.OfX y={(x) => Math.tan(x)} color="#dc2626" />
+    <Plot.OfX y={(x) => Math.tan(x)} color="var(--ink-red)" />
   </Mafs>
 
   <Mafs width={240} height={240} viewBox={{ x: [-3, 3], y: [-5, 5] }}>
     <Coordinates.Cartesian />
-    <Plot.OfX y={(x) => 1 / x} color="#9333ea" />
+    <Plot.OfX y={(x) => 1 / x} color="var(--ink-orange)" />
   </Mafs>
 </div>

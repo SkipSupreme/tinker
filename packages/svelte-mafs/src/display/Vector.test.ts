@@ -35,7 +35,7 @@ describe("<Vector>", () => {
   ] as const)("draws an even head on screen with %s", (_, viewBox, tip) => {
     const { corners } = mount({ tail: [0, 0], tip, viewBox, width: 400, height: 400, preserveAspectRatio: false });
     const { userToPx } = makeCoordContext(normalizeViewBox(viewBox), 400, 400);
-    const [point, left, right] = corners.map(userToPx);
+    const [point, left, right] = corners.map(userToPx) as [Vec2, Vec2, Vec2];
     const tail = userToPx([0, 0]);
     const middle: Vec2 = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
     const gap = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);

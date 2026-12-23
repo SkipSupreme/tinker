@@ -5,6 +5,7 @@
     buildPath,
     dashArrayFor,
     defaultTolerance,
+    withinReach,
     type StrokeStyle,
   } from "./_plot-utils.js";
 
@@ -54,7 +55,7 @@
     samples.map(([inY, outX]) => [outX, inY] as const),
   );
 
-  const d = $derived(buildPath(swapped));
+  const d = $derived(buildPath(swapped.map(withinReach(vb))));
   const dash = $derived(dashArrayFor(style));
 </script>
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getCoordContext } from "../context/coordinate-context.js";
   import { sample } from "../sampling.js";
-  import { defaultTolerance } from "./_plot-utils.js";
+  import { defaultTolerance, withinReach } from "./_plot-utils.js";
 
   export interface Props {
     /** The boundary curve. Region is {(x, y) : y > f(x)} or y < f(x). */
@@ -48,7 +48,7 @@
   // sub-dividing the fill into multiple polygons. This renders cleanly
   // for smooth f and acceptably for isolated discontinuities.
   const finite = $derived(
-    samples.filter(([sx, sy]) => Number.isFinite(sx) && Number.isFinite(sy)),
+    samples.filter(([sx, sy]) => Number.isFinite(sx) && Number.isFinite(sy)).map(withinReach(vb)),
   );
 
   const closeY = $derived(direction === "above" ? vb.yMax : vb.yMin);

@@ -96,16 +96,20 @@ describe("<Coordinates.Cartesian>", () => {
       const labels = svg.querySelectorAll('[data-mafs-labels="x"] text');
       const ticks = inferLabels(-5, 5).filter((t) => t !== 0);
       expect(labels.length).toBe(ticks.length);
-      // Every tick value should appear as some label's text content.
-      const texts = Array.from(labels).map((l) => l.textContent);
-      for (const t of ticks) expect(texts).toContain(String(t));
+      expect([...labels].map((l) => Number(l.textContent!.replace("\u2212", "-")))).toEqual(ticks);
+    });
+
+    it("writes a real minus sign, like the formulas next to it", () => {
+      const texts = [...mount({ viewBox: { x: [-5, 5], y: [-5, 5] } }).querySelectorAll("[data-mafs-labels] text")].map((t) => t.textContent);
+      expect(texts).toContain("\u22122");
+      expect(texts.join("")).not.toContain("-");
     });
 
     it("leaves out a number that would lose its first or last digit at the edge", () => {
       const texts = (svg: SVGSVGElement) => [...svg.querySelectorAll('[data-mafs-labels="x"] text')].map((t) => t.textContent);
       const across = (most: number) => texts(mount({ width: 400, viewBox: { x: [-most, most], y: [-1, 1] }, preserveAspectRatio: false }));
-      expect(across(6.5)).toEqual(["-6", "-4", "-2", "2", "4", "6"]);
-      expect(across(0.065)).toEqual(["-0.04", "-0.02", "0.02", "0.04"]);
+      expect(across(6.5)).toEqual(["\u22126", "\u22124", "\u22122", "2", "4", "6"]);
+      expect(across(0.065)).toEqual(["\u22120.04", "\u22120.02", "0.02", "0.04"]);
     });
 
     it("writes y numbers inside the chart when they are too long to fit outside", () => {

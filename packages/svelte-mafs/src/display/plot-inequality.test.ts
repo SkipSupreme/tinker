@@ -59,4 +59,11 @@ describe("<Plot.Inequality>", () => {
     const path = mount({ y: () => 0 });
     expect(path.getAttribute("d")).toMatch(/\sZ$/);
   });
+
+  // One point a billion pixels away and Safari draws nothing of the path.
+  it("stops within a thousand charts of the view", () => {
+    const numbers = mount({ y: (x: number) => 5e9 * Math.exp(-x * x) }).getAttribute("d")!.match(/-?[\d.]+(?:e[+-]?\d+)?/g)!.map(Number);
+    expect(numbers.length).toBeGreaterThan(20);
+    expect(Math.max(...numbers.map(Math.abs))).toBeLessThanOrEqual(5 + 1000 * 10);
+  });
 });

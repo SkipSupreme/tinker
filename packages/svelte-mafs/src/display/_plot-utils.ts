@@ -1,3 +1,4 @@
+import type { NormalizedViewBox } from "../context/coordinate-context.js";
 import type { Sample } from "../sampling.js";
 import { sameSpot } from "../vec.js";
 
@@ -16,13 +17,31 @@ import { sameSpot } from "../vec.js";
 export const buildPath = (samples: readonly Sample[]): string => {
   const runs: Sample[][] = [[]];
   for (const point of samples) {
-    if (point.every(Number.isFinite)) runs[runs.length - 1].push(point);
+    if (point.every(Number.isFinite)) runs.at(-1)!.push(point);
     else runs.push([]);
   }
   return runs
-    .filter((run) => run.some((point) => !sameSpot(point, run[0])))
+    .filter(([first, ...rest]) => first && rest.some((point) => !sameSpot(point, first)))
     .flatMap((run) => run.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x} ${y}`))
     .join(" ");
+};
+
+const REACH = 1000;
+
+/**
+ * Safari draws nothing at all of a path with a point a billion pixels away, so
+ * a curve that shoots up stops a thousand charts out. Gaps stay gaps.
+ */
+export const withinReach = ({ xMin, xMax, yMin, yMax }: NormalizedViewBox) => {
+  const farX = REACH * (xMax - xMin);
+  const farY = REACH * (yMax - yMin);
+  return (point: Sample): Sample =>
+    point.every(Number.isFinite)
+      ? [
+          Math.max(xMin - farX, Math.min(xMax + farX, point[0])),
+          Math.max(yMin - farY, Math.min(yMax + farY, point[1])),
+        ]
+      : point;
 };
 
 /**

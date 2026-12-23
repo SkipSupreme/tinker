@@ -70,4 +70,11 @@ describe("<Plot.OfY>", () => {
       expect(path.getAttribute("fill")).toBe("none");
     });
   });
+
+  // One point a billion pixels away and Safari draws nothing of the path.
+  it("stops within a thousand charts of the view", () => {
+    const numbers = mount({ x: (y: number) => 5e9 * Math.exp(-y * y) }).getAttribute("d")!.match(/-?[\d.]+(?:e[+-]?\d+)?/g)!.map(Number);
+    expect(numbers.length).toBeGreaterThan(20);
+    expect(Math.max(...numbers.map(Math.abs))).toBeLessThanOrEqual(5 + 1000 * 10);
+  });
 });

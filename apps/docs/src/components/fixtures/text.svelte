@@ -13,5 +13,5 @@
 <Mafs width={360} height={360} viewBox={{ x: [-5, 5], y: [-5, 5] }}>
   <Coordinates.Cartesian />
   <Text x={2} y={3} latex={eulersIdentity} />
-  <Text x={-2} y={-2} latex={baselZeta} color="#2563eb" />
+  <Text x={-2} y={-2} latex={baselZeta} color="var(--ink-sea)" />
 </Mafs>
