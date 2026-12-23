@@ -36,7 +36,8 @@ async function device(name, viewport, theme) {
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(30_000);
   await page.addInitScript(probe);
-  page.on('pageerror', (e) => fail(`${name} exception: ${e.message.split('\n')[0]}`));
+  // That's how WebKit puts it when a request is dropped because the page was left. Ours never go to another site.
+  page.on('pageerror', (e) => e.message.includes('due to access control checks') || fail(`${name} exception: ${e.message.split('\n')[0]}`));
   /** Everything the page has sent to the server, and how that went. */
   const sent = [];
   page.on('response', (r) => {

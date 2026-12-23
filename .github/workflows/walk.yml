@@ -41,7 +41,9 @@ jobs:
   walk:
     name: ${{ matrix.what }} ${{ matrix.part }} (${{ matrix.browser }})
     needs: build
-    runs-on: ubuntu-24.04
+    # WebKit on a Mac draws like Safari. On Linux it has other fonts, other
+    # scrollbars and another way of filling small shapes.
+    runs-on: ${{ matrix.browser == 'chromium' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
