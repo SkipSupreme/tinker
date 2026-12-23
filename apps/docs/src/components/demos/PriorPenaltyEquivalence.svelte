@@ -1,273 +1,225 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Polygon, Circle, Point, Line } from 'svelte-mafs';
+  /**
+   * What happens when big weights cost something. First to a curve with ten
+   * numbers in it, then to a single weight, where the cost turns out to be a prior.
+   */
+  import { Mafs, MovablePoint, Tex, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { fitCurve, heightAt, TEN, tenPoints, typicalMiss } from './curve-fit';
+  import { clamp, fmt, tenths } from './row-vectors';
 
   interface Props {
-    /** Data minimum (where unregularized loss is zero). */
-    dataMin?: [number, number];
-    initialLambda?: number;
-    initialPenalty?: 'l1' | 'l2';
+    /**
+     * curve  ten numbers fitted to ten points, and a price on big ones
+     * prior  one weight, with the loss on top and the same thing as probabilities below
+     */
+    show?: 'curve' | 'prior';
   }
+  let { show = 'prior' }: Props = $props();
 
-  let {
-    dataMin = [1.6, 0.5],
-    initialLambda = 0,
-    initialPenalty = 'l2',
-  }: Props = $props();
+  // curve
+  const PRICES = [0, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 10];
+  let notch = $state(0);
+  let turn = $state(0);
+  const price = $derived(PRICES[notch]);
+  const points = $derived(tenPoints(turn === 0 ? 'ten points' : `ten points ${turn}`));
+  const numbers = $derived(fitCurve(points.seen, TEN, price));
+  const biggest = $derived(Math.max(...numbers.map(Math.abs)));
+  const misses = $derived([
+    { ink: 'sea', name: 'typical miss on its ten points', miss: typicalMiss(numbers, points.seen) },
+    { ink: 'teal', name: 'typical miss on ten new ones', miss: typicalMiss(numbers, points.fresh) },
+  ]);
+  const inWords = $derived(price === 0 ? 'nothing' : price < 1e-3 ? `10 to the power ${Math.round(Math.log10(price))}` : String(price));
+  /** Far outside the chart it doesn't matter how far. */
+  const curve = $derived(`M${Array.from({ length: 241 }, (_, k) => -1.04 + (2.08 * k) / 240).map((x) => `${x} ${clamp(heightAt(numbers, x), -9, 9)}`).join('L')}`);
+  const short = (w: number) => fmt(w, Math.abs(w) < 9.95 ? 2 : Math.abs(w) < 99.5 ? 1 : 0);
 
-  let lambda: number = $state(initialLambda);
-  let penalty: 'l1' | 'l2' = $state(initialPenalty);
-
-  // === MAP solutions ===
-  // Data loss: 1/2 ||w − w_data||^2.
-  // L2 reg: λ/2 ||w||^2 → ∂/∂w gives (w − w_data) + λw = 0 → w_map = w_data / (1+λ).
-  // L1 reg: λ ||w||_1 → soft-thresholding per-coord: w_i = sign(d_i) · max(0, |d_i| − λ).
-  const map = $derived.by<[number, number]>(() => {
-    if (penalty === 'l2') {
-      return [dataMin[0] / (1 + lambda), dataMin[1] / (1 + lambda)];
-    }
-    const sft = (d: number) =>
-      Math.sign(d) * Math.max(0, Math.abs(d) - lambda);
-    return [sft(dataMin[0]), sft(dataMin[1])];
+  // prior
+  let kind = $state<'square' | 'size'>('square');
+  let pull = $state(0.5);
+  let wanted = $state(2);
+  const parts = $derived({
+    data: (w: number) => (w - wanted) ** 2 / 2,
+    cost: (w: number) => (kind === 'square' ? (pull * w * w) / 2 : pull * Math.abs(w)),
   });
+  const total = (w: number) => parts.data(w) + parts.cost(w);
+  /** Where the slope of the total is 0, or the corner at 0 if the slope never gets there. */
+  const best = $derived(kind === 'square' ? wanted / (1 + pull) : Math.sign(wanted) * Math.max(0, Math.abs(wanted) - pull));
+  const lines = $derived([
+    { ink: 'sea', f: parts.data, top: parts.data(wanted) },
+    { ink: 'red', f: parts.cost, top: 0 },
+    { ink: 'teal', f: total, top: total(best) },
+  ]);
+  /** Steps of a hundredth of the way, so that 0 is one of them and the corner stays sharp. */
+  const ACROSS: Vec2 = [-3, 4];
+  const along = (f: (w: number) => number) => `M${Array.from({ length: 141 }, (_, k) => (k - 60) / 20).map((w) => `${w} ${f(w)}`).join('L')}`;
+  const onAxis: Constraint = ([w]) => [clamp(tenths(w), -2.5, 3.5), 0];
+  let stage = $state<HTMLDivElement>();
+  /** Counts when the slider is let go. A weight that was 0 all along is no discovery. */
+  const look = () => best === 0 && wanted !== 0 && stage && celebrateCorrect(stage);
 
-  // The prior-norm level set passing through the MAP point. For visual
-  // intuition: the smallest "prior ball" that still touches the data loss
-  // contour through the MAP is exactly the ball of radius ||w_map||_p.
-  const radiusL2 = $derived(Math.hypot(map[0], map[1]));
-  const radiusL1 = $derived(Math.abs(map[0]) + Math.abs(map[1]));
-
-  // L1 diamond polygon: |x|+|y| = r → corners at (±r, 0), (0, ±r).
-  const diamond = $derived.by<[number, number][]>(() => {
-    const r = radiusL1;
-    return [
-      [r, 0],
-      [0, r],
-      [-r, 0],
-      [0, -r],
-    ];
-  });
-
-  const dataLossAtMap = $derived(
-    0.5 * ((map[0] - dataMin[0]) ** 2 + (map[1] - dataMin[1]) ** 2),
-  );
-  const priorLossAtMap = $derived(
-    penalty === 'l2'
-      ? (lambda / 2) * (map[0] ** 2 + map[1] ** 2)
-      : lambda * (Math.abs(map[0]) + Math.abs(map[1])),
-  );
-  const totalLossAtMap = $derived(dataLossAtMap + priorLossAtMap);
-
-  const snappedX = $derived(penalty === 'l1' && Math.abs(map[0]) < 1e-6);
-  const snappedY = $derived(penalty === 'l1' && Math.abs(map[1]) < 1e-6);
-
-  const fmt = (n: number, d = 2) =>
-    Math.abs(n) < 1e-9 ? '0' : n.toFixed(d);
+  // Drawing
+  let width = $state(400);
+  const dot = (rx: number, units: number, px: number) => (rx * units) / px;
 </script>
 
+{#snippet axis(y: number)}
+  {#each [-3, -2, -1, 0, 1, 2, 3, 4] as w (w)}{#if w > ACROSS[0] && w < ACROSS[1]}<Text x={w} {y} latex={String(w)} size={14} />{/if}{/each}
+{/snippet}
+
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">data minimum</span>
-      <span class="meta-val">({fmt(dataMin[0])}, {fmt(dataMin[1])})</span>
-    </div>
-    <div class="meta map-meta">
-      <span class="meta-key">MAP w*</span>
-      <span class="meta-val">
-        (<span class:snap={snappedX}>{fmt(map[0])}</span>,
-        <span class:snap={snappedY}>{fmt(map[1])}</span>)
-      </span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">total loss</span>
-      <span class="meta-val">{fmt(totalLossAtMap, 3)}</span>
-    </div>
-  </header>
+  {#if show === 'curve'}
+    <p class="try">This curve has ten numbers in it. Make big ones cost more and more. What happens to the curve, and to the numbers?</p>
 
-  <div class="stage">
-    <Mafs width={460} height={360} viewBox={{ x: [-2.3, 2.6], y: [-1.6, 1.9] }}>
-      <Coordinates.Cartesian
-        xAxis={{ labels: (n) => n.toString() }}
-        yAxis={{ labels: (n) => n.toString() }}
-      />
-      <!-- Origin marker -->
-      <Point x={0} y={0} color="var(--site-fg-muted)" opacity={0.6} />
-
-      <!-- Prior level set passing through MAP -->
-      {#if penalty === 'l2' && radiusL2 > 0.01}
-        <Circle
-          center={[0, 0]}
-          radius={radiusL2}
-          color="var(--ink-red)"
-          fillOpacity={0.07}
-          strokeOpacity={0.9}
-          strokeStyle="dashed"
-          weight={1.5}
-        />
-      {:else if penalty === 'l1' && radiusL1 > 0.01}
-        <Polygon
-          points={diamond}
-          color="var(--ink-red)"
-          fillOpacity={0.07}
-          strokeOpacity={0.9}
-          strokeStyle="dashed"
-          weight={1.5}
-        />
-      {/if}
-
-      <!-- Data loss contour passing through MAP (also a circle, centered at data minimum) -->
-      {#if dataLossAtMap > 0.01}
-        <Circle
-          center={dataMin}
-          radius={Math.sqrt(2 * dataLossAtMap)}
-          color="var(--ink-sea)"
-          fillOpacity={0}
-          strokeOpacity={0.5}
-          weight={1}
-        />
-      {/if}
-
-      <!-- Data minimum (blue) -->
-      <Point x={dataMin[0]} y={dataMin[1]} color="var(--ink-sea)" />
-      <!-- MAP solution (coral) -->
-      <Point x={map[0]} y={map[1]} color="var(--ink-coral)" />
-
-      <!-- Connector from origin to MAP -->
-      {#if radiusL2 > 0.01}
-        <Line.Segment
-          point1={[0, 0]}
-          point2={map}
-          color="var(--ink-coral)"
-          opacity={0.4}
-          weight={1.2}
-        />
-      {/if}
-      <!-- Trajectory from data-min to MAP -->
-      <Line.Segment
-        point1={dataMin}
-        point2={map}
-        color="var(--site-fg-muted)"
-        opacity={0.45}
-        weight={1}
-      />
-    </Mafs>
-  </div>
-
-  <div class="controls">
-    <div class="ctl-row">
-      <div class="seg">
-        <button
-          type="button"
-          class="seg-btn"
-          class:active={penalty === 'l2'}
-          onclick={() => (penalty = 'l2')}
-        >L2 (Gaussian prior)</button>
-        <button
-          type="button"
-          class="seg-btn"
-          class:active={penalty === 'l1'}
-          onclick={() => (penalty = 'l1')}
-        >L1 (Laplace prior)</button>
+    <div class="split">
+      <div>
+        <p class="caption"><span><i class="dot sea"></i>the ten it was fitted to</span><span><i class="dot teal"></i>ten new ones</span></p>
+        <div class="stage" bind:clientWidth={width}>
+          <Mafs width={420} height={260} viewBox={{ x: [-1.08, 1.08], y: [-1.3, 2.5] }} preserveAspectRatio={false} label="A curve fitted to ten points, and ten new points it never saw">
+            <path d="M-1.08 0H1.08M0 -1.3V2.5" class="axis" />
+            <path d={curve} class="line" stroke="var(--ink-sea)" />
+            {#each points.fresh as [x, y], k (k)}<ellipse cx={x} cy={y} rx={dot(4.5, 2.16, width)} ry={dot(4.5, 3.8, 260)} fill="var(--ink-teal)" />{/each}
+            {#each points.seen as [x, y], k (k)}<ellipse cx={x} cy={y} rx={dot(5.5, 2.16, width)} ry={dot(5.5, 3.8, 260)} fill="var(--ink-sea)" />{/each}
+          </Mafs>
+        </div>
+      </div>
+      <div>
+        <p class="caption"><span>the ten numbers in it</span></p>
+        <dl class="numbers">
+          {#each numbers as w, k (k)}
+            <div><dt><Tex math={k === 0 ? '1' : k === 1 ? 'x' : `x^${k}`} /></dt><dd class:big={Math.abs(w) >= 10}>{short(w)}</dd></div>
+          {/each}
+        </dl>
       </div>
     </div>
-    <label class="slider">
-      <span class="slider-label">λ = <strong>{lambda.toFixed(2)}</strong></span>
-      <input type="range" min="0" max="3" step="0.05" bind:value={lambda} aria-label="Regularization strength" />
-    </label>
-    {#if penalty === 'l1' && (snappedX || snappedY)}
-      <p class="snap-note">
-        <strong>Snap.</strong>
-        {#if snappedX && snappedY}
-          Both coordinates of <em>w*</em> are exactly zero. Sparsity in action.
-        {:else if snappedX}
-          <em>w*<sub>1</sub></em> snapped to zero. The smaller coordinate of the data minimum was the first to die.
-        {:else}
-          <em>w*<sub>2</sub></em> snapped to zero. The smaller coordinate was 0.5; once λ &gt; 0.5, the soft-threshold killed it.
-        {/if}
-      </p>
-    {/if}
-  </div>
 
-  <p class="caption">
-    Blue dot is the data minimum (where the unregularized loss is zero).
-    Coral dot is the MAP solution. Dashed shape is the prior level set passing
-    through MAP: a <em>circle</em> for the Gaussian prior, a <em>diamond</em>
-    for the Laplace prior. Crank λ on L1 and you'll watch the coral dot slide
-    toward the nearest axis and stick. That sticking is sparsity, and the
-    diamond's corners are why it happens.
-  </p>
+    <div class="sliders">
+      <label>
+        <span>price <Tex math="\lambda" /> = {#if price === 0}0{:else if price < 1e-3}<Tex math={`10^{${Math.round(Math.log10(price))}}`} />{:else}{price}{/if}</span>
+        <input type="range" min="0" max={PRICES.length - 1} step="1" bind:value={notch} aria-label="Price of big numbers" aria-valuetext={inWords} />
+      </label>
+    </div>
+
+    <dl role="status">
+      <div><dt>the biggest number</dt><dd>{short(biggest)}</dd></div>
+      {#each misses as { ink, name, miss } (ink)}
+        <div><dt><i class="dot {ink}"></i>{name}</dt><dd>{fmt(miss, 2)}</dd></div>
+      {/each}
+    </dl>
+    <button type="button" class="again" onclick={() => turn++}>Ten other points</button>
+  {:else}
+    <p class="try">Can you get the best weight to be exactly 0, without moving the orange point there?</p>
+
+    <div class="chips" role="group" aria-label="What a weight costs">
+      <span>a weight costs</span>
+      <button type="button" aria-pressed={kind === 'square'} onclick={() => (kind = 'square')}>its square</button>
+      <button type="button" aria-pressed={kind === 'size'} onclick={() => (kind = 'size')}>its size</button>
+    </div>
+
+    <div bind:this={stage}>
+      <p class="caption">
+        <span>the loss</span>
+        <span class="key"><span><i class="sea"></i>from the data</span> <span><i class="red"></i>from the price</span> <span><i class="teal"></i>together</span></span>
+      </p>
+      <div class="stage">
+        <Mafs width={740} height={230} viewBox={{ x: ACROSS, y: [-1.3, 6.4] }} preserveAspectRatio={false} label="Three losses for every value of one weight: from the data, from the price, and together">
+          <path d="M{ACROSS[0]} 0H{ACROSS[1]}M0 0V6.4" class="axis" />
+          {@render axis(-0.75)}
+          <path d="M{best} -0.25V6.4" class="best" />
+          {#each lines as { ink, f } (ink)}<path d={along(f)} class="line" stroke="var(--ink-{ink})" />{/each}
+          <MovablePoint bind:x={wanted} y={0} constrain={onAxis} color="var(--ink-orange)" label="The weight the data wants" />
+        </Mafs>
+      </div>
+      <p class="caption lower">
+        <span>the same as chances, <Tex math={'e^{-\\text{loss}}'} /></span>
+        <span class="key"><span><i class="sea"></i>likelihood</span> <span><i class="red"></i>prior</span> <span><i class="teal"></i>posterior</span></span>
+      </p>
+      <div class="stage">
+        <Mafs width={740} height={170} viewBox={{ x: ACROSS, y: [-0.24, 1.12] }} preserveAspectRatio={false} label="The same three as probabilities, all drawn equally tall">
+          <path d="M{ACROSS[0]} 0H{ACROSS[1]}" class="axis" />
+          {@render axis(-0.14)}
+          <path d="M{best} -0.05V1.12" class="best" />
+          {#each lines as { ink, f, top } (ink)}<path d={along((w) => Math.exp(top - f(w)))} class="line" stroke="var(--ink-{ink})" />{/each}
+        </Mafs>
+      </div>
+    </div>
+
+    <div class="sliders">
+      <label>
+        <span>price <Tex math="\lambda" /> = {fmt(pull)}</span>
+        <input type="range" min="0" max="4" step="0.1" bind:value={pull} onchange={look} aria-label="Price of a big weight" />
+      </label>
+    </div>
+
+    <dl role="status">
+      <div><dt><i class="dot orange"></i>the weight the data wants</dt><dd>{fmt(wanted)}</dd></div>
+      <div><dt><i class="teal"></i>the best weight overall</dt><dd>{best === 0 ? 'exactly 0' : fmt(best, 2)}</dd></div>
+    </dl>
+  {/if}
 </div>
 
 <style>
+  /* One column that never asks how wide its content is. Safari measures that once and keeps the answer, even when the words change. */
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-coral) 50%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .meta-val .snap { color: var(--ink-coral); }
-
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--site-fg-muted); }
+  .lower { margin-top: 0.8rem; }
+  .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0.9rem 1.4rem; }
   .stage {
-    width: 100%; background: var(--demo-stage); border-radius: 12px;
-    overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .stage :global(svg) { width: 100%; }
+  .split .stage :global(svg) { height: 260px; }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .axis { stroke: var(--mafs-line-color); }
+  .line { stroke-width: 2.5; stroke-linejoin: round; }
+  .best { stroke: var(--ink-teal); stroke-width: 1.5; stroke-dasharray: 5 5; }
 
-  .controls { display: flex; flex-direction: column; gap: 0.55rem; }
-  .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  i { display: inline-block; width: 18px; height: 3px; margin-right: 0.4rem; border-radius: 2px; vertical-align: middle; background: var(--ink-sea); }
+  .key { display: flex; flex-wrap: wrap; gap: 0 0.9rem; }
+  i.dot { width: 10px; height: 10px; border-radius: 50%; }
+  i.red { background: var(--ink-red); }
+  i.teal { background: var(--ink-teal); }
+  i.orange { background: var(--ink-orange); }
 
-  .seg {
-    display: inline-flex; gap: 0;
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    border-radius: 999px; padding: 3px;
-  }
-  .seg-btn {
-    border: none; background: transparent; color: var(--site-fg-muted);
-    padding: 0.32rem 0.85rem; border-radius: 999px; cursor: pointer;
-    font-size: 0.83rem; font-weight: 600;
-    transition: background 160ms ease, color 160ms ease;
-  }
-  .seg-btn.active {
-    background: var(--ink-red); color: var(--on-color-fg);
-  }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; }
+  dd { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .numbers { gap: 0.1rem; padding: 0.6rem 1rem; border-radius: var(--radius-lg); background: var(--demo-stage); }
+  .numbers dd { font-weight: 400; }
+  .numbers .big { font-weight: 700; color: var(--ink-red-text); }
 
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input[type='range'] { width: 100%; accent-color: var(--ink-red); }
-
-  .snap-note {
-    margin: 0;
-    padding: 0.45rem 0.7rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink-coral) 10%, transparent);
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
   }
-  .snap-note strong { color: var(--ink-coral); margin-right: 0.35rem; }
-  .snap-note em {
-    color: var(--site-fg);
-    font-style: normal;
-    font-family: var(--font-mono);
-    font-size: 0.85em;
-  }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+  .again { justify-self: start; }
 
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
-  }
-  .caption em {
-    color: var(--site-fg); font-style: normal;
-    font-family: var(--font-mono); font-size: 0.85em;
+  .sliders label { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; }
+
+  @media (max-width: 34rem) {
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.1rem 1.6rem; }
+    .sliders label { grid-template-columns: 1fr; }
   }
 </style>

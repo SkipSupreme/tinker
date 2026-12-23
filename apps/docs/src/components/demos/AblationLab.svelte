@@ -1,413 +1,192 @@
 <script lang="ts">
-  // Click-to-ablate a sub-layer. NLL on a held-out passage updates from a
-  // pre-recorded table of (ablation_set → ΔNLL) values. Scripted: faithful
-  // to the qualitative claim "FFNs matter more than individual heads, the
-  // final LN matters most" without running a real model.
+  /**
+   * The trained model with pieces switched off. What it loses was measured beforehand,
+   * on held-out text. What it writes is made here, with the same pieces missing.
+   */
+  import { onMount, tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { M18_CONFIG } from '../../lib/m18/engine/config';
+  import type { ModelParamData } from '../../lib/m18/engine/core';
+  import { seededRng } from '../../lib/m18/engine/rng';
+  import { write } from '../../lib/m18/sampler';
+  import { COUNTING, decode, encode } from '../../lib/m18/text';
+  import { LAST_NORM, LOSS } from './ablation';
+  import { trainedModel } from './attention';
+  import { ADDED, pieces, running, scores } from './stream';
 
-  const N_BLOCKS = 4;
-  const TOKENS = ['T', 'h', 'e', ' ', 'c', 'a', 't']; // a tiny held-out string
+  const { contextLen, vocabSize } = M18_CONFIG;
+  const PIECES = [...ADDED, 'last LayerNorm'];
+  const PROMPT = 'ROMEO:\n';
+  const LETTERS = 90;
+  const BLIND = Math.log(vocabSize);
 
-  type SubLayerKey = `b${number}-${'attn' | 'ffn'}` | 'final-ln';
+  const loss = (off: Iterable<number>): number => LOSS[[...off].reduce((bits, i) => bits + (1 << i), 0)] / 1000;
+  /** What the loss goes up by when one piece alone is off. */
+  const COSTS = PIECES.map((_, i) => loss([i]) - loss([]));
+  const worst = Math.max(...COSTS);
 
-  // Pre-recorded ΔNLL when ONLY this sub-layer is ablated.
-  // Pattern: early blocks small, late blocks big, FFN > attn on average,
-  // final LN catastrophic.
-  const SOLO_DELTA: Record<SubLayerKey, number> = {
-    'b1-attn': 0.04,
-    'b1-ffn': 0.05,
-    'b2-attn': 0.08,
-    'b2-ffn': 0.12,
-    'b3-attn': 0.10,
-    'b3-ffn': 0.22,
-    'b4-attn': 0.18,
-    'b4-ffn': 0.27,
-    'final-ln': 1.2,
-  };
-
-  // Per-token deltas for each ablation (indexed [pos]).
-  const SOLO_TOKEN_DELTAS: Record<SubLayerKey, number[]> = {
-    'b1-attn': [0.02, 0.05, 0.04, 0.06, 0.04, 0.03, 0.04],
-    'b1-ffn': [0.04, 0.05, 0.04, 0.07, 0.05, 0.04, 0.06],
-    'b2-attn': [0.05, 0.07, 0.10, 0.12, 0.08, 0.07, 0.08],
-    'b2-ffn': [0.07, 0.10, 0.13, 0.15, 0.13, 0.12, 0.14],
-    'b3-attn': [0.06, 0.10, 0.10, 0.13, 0.10, 0.10, 0.11],
-    'b3-ffn': [0.12, 0.18, 0.22, 0.28, 0.22, 0.21, 0.27],
-    'b4-attn': [0.10, 0.16, 0.18, 0.22, 0.18, 0.18, 0.22],
-    'b4-ffn': [0.15, 0.22, 0.28, 0.35, 0.28, 0.27, 0.33],
-    'final-ln': [0.9, 1.1, 1.2, 1.4, 1.2, 1.2, 1.4],
-  };
-
-  const BASELINE_PER_TOKEN = [1.6, 1.3, 1.4, 1.5, 1.6, 1.5, 1.7];
-  const BASELINE_NLL = BASELINE_PER_TOKEN.reduce((a, b) => a + b, 0) / BASELINE_PER_TOKEN.length;
-
-  let ablated = $state(new Set<SubLayerKey>());
-
-  function toggle(key: SubLayerKey) {
-    const next = new Set(ablated);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    ablated = next;
-  }
-  function reset() {
-    ablated = new Set();
-  }
-  function isOff(key: SubLayerKey) {
-    return ablated.has(key);
+  const off = new SvelteSet<number>();
+  /** The pieces that have been switched off on their own. Their bars stay. */
+  const tried = new SvelteSet<number>();
+  function flip(i: number) {
+    if (!off.delete(i)) off.add(i);
+    if (off.size === 1) for (const only of off) tried.add(only);
   }
 
-  const totalDelta = $derived.by(() => {
-    let s = 0;
-    for (const k of ablated) s += SOLO_DELTA[k];
-    return s;
-  });
-  const currentNLL = $derived(BASELINE_NLL + totalDelta);
-  const perTokenLoss = $derived.by(() => {
-    const result = [...BASELINE_PER_TOKEN];
-    for (const k of ablated) {
-      const tokDelta = SOLO_TOKEN_DELTAS[k];
-      for (let i = 0; i < result.length; i++) result[i] += tokDelta[i];
+  const now = $derived(loss(off));
+  const verdict = $derived(
+    off.size === 0
+      ? 'That is the whole model.'
+      : now > BLIND
+        ? `A blind guess among ${vocabSize} characters costs ${BLIND.toFixed(2)}, so this is worse than knowing nothing.`
+        : now > COUNTING[0]
+          ? `Going only by how common each letter is costs ${COUNTING[0].toFixed(2)}, and that is better than this.`
+          : now > COUNTING[1]
+            ? `A table of letter pairs costs ${COUNTING[1].toFixed(2)}, and that is better than this.`
+            : `Still better than a table of letter pairs, which costs ${COUNTING[1].toFixed(2)}.`,
+  );
+
+  let weights = $state.raw<ModelParamData | null>(null);
+  let failed = $state(false);
+  let written = $state('');
+  /** An empty line is a character it chose too, and without a sign for it the page can look blank. */
+  const page = $derived(written.replace(/(?<=^|\n)\n/g, '↵\n'));
+  let sheet = $state<HTMLElement>();
+
+  onMount(async () => {
+    try {
+      weights = await trainedModel();
+    } catch (e) {
+      console.warn(e);
+      failed = true;
     }
-    return result;
   });
-  const maxLoss = $derived(Math.max(...perTokenLoss, ...BASELINE_PER_TOKEN));
+
+  $effect(() => {
+    if (!weights) return;
+    const model = weights;
+    const missing = new Set(off);
+    let stopped = false;
+    written = '';
+    void (async () => {
+      const next = async (ids: number[]) => {
+        await new Promise((resolve) => setTimeout(resolve));
+        const stream = running(pieces(model, ids.slice(-contextLen), missing))[ADDED.length];
+        return scores(model, stream, !missing.has(LAST_NORM)).slice(-vocabSize);
+      };
+      const dice = seededRng('hamlet:text');
+      for await (const { id } of write(next, encode(PROMPT), LETTERS, { temperature: 0.8, topK: vocabSize, topP: 1 }, dice)) {
+        if (stopped) return;
+        written += decode([id]);
+        await tick();
+        if (stopped || !sheet) return;
+        if (sheet.scrollHeight > sheet.clientHeight) {
+          // The page is full, so the letter that didn't fit comes off again.
+          written = written.slice(0, -1);
+          return;
+        }
+      }
+    })();
+    return () => (stopped = true);
+  });
 </script>
 
 <div class="widget">
-  <div class="header">
-    <div class="passage">
-      <span class="label">held-out passage</span>
-      <div class="tokens">
-        {#each TOKENS as t}
-          <span class="token">{t === ' ' ? '·' : t}</span>
-        {/each}
-      </div>
-    </div>
-    <button type="button" class="ghost" onclick={reset} disabled={ablated.size === 0}>reset</button>
-  </div>
+  <p class="try">Switch one piece off, then switch it back on and try another. Which one can't it do without?</p>
 
-  <div class="stack">
-    <span class="stack-label">click any sub-layer to ablate</span>
-    {#each Array(N_BLOCKS) as _, idx}
-      {@const blockIdx = N_BLOCKS - idx}
-      <div class="block">
-        <div class="block-tag">block {blockIdx}</div>
-        <button
-          type="button"
-          class="layer attn"
-          class:off={isOff(`b${blockIdx}-attn`)}
-          onclick={() => toggle(`b${blockIdx}-attn`)}
-        >
-          attention
-          {#if isOff(`b${blockIdx}-attn`)}<span class="strike">ablated</span>{/if}
-        </button>
-        <button
-          type="button"
-          class="layer ffn"
-          class:off={isOff(`b${blockIdx}-ffn`)}
-          onclick={() => toggle(`b${blockIdx}-ffn`)}
-        >
-          FFN
-          {#if isOff(`b${blockIdx}-ffn`)}<span class="strike">ablated</span>{/if}
-        </button>
-      </div>
-    {/each}
-
-    <button
-      type="button"
-      class="layer final-ln"
-      class:off={isOff('final-ln')}
-      onclick={() => toggle('final-ln')}
-    >
-      final LayerNorm
-      {#if isOff('final-ln')}<span class="strike">ablated</span>{/if}
-    </button>
-    <div class="head-tag">→ unembed → softmax</div>
-  </div>
-
-  <div class="metrics">
-    <div class="metric">
-      <span class="metric-label">baseline NLL</span>
-      <span class="metric-val">{BASELINE_NLL.toFixed(3)}</span>
-    </div>
-    <div class="metric current" data-state={ablated.size === 0 ? 'ok' : totalDelta > 0.5 ? 'bad' : 'warn'}>
-      <span class="metric-label">current NLL</span>
-      <span class="metric-val">{currentNLL.toFixed(3)}</span>
-    </div>
-    <div class="metric delta" data-state={ablated.size === 0 ? 'ok' : totalDelta > 0.5 ? 'bad' : 'warn'}>
-      <span class="metric-label">Δ from baseline</span>
-      <span class="metric-val">+{totalDelta.toFixed(3)}</span>
-    </div>
-  </div>
-
-  <div class="loss-row">
-    <span class="loss-label">per-token loss</span>
-    <div class="loss-bars">
-      {#each TOKENS as tok, i}
-        <div class="lossbar">
-          <span class="losstok">{tok === ' ' ? '·' : tok}</span>
-          <div class="losstrack">
-            <div class="lossfill base" style="width:{(BASELINE_PER_TOKEN[i] / maxLoss) * 100}%"></div>
-            <div class="lossfill bump" style="width:{((perTokenLoss[i] - BASELINE_PER_TOKEN[i]) / maxLoss) * 100}%; left:{(BASELINE_PER_TOKEN[i] / maxLoss) * 100}%;"></div>
-          </div>
-          <span class="lossval">{perTokenLoss[i].toFixed(2)}</span>
-        </div>
+  <div class="sides">
+    <!-- Written from the bottom up, and drawn that way too. -->
+    <ol class="stack">
+      <li class="end"><span class="line first"><i></i></span><span>the start</span></li>
+      {#each PIECES as piece, i (piece)}
+        <li>
+          <span class={['line', { off: off.has(i) }]}><i>{i === LAST_NORM ? '' : '+'}</i></span>
+          <button type="button" aria-pressed={!off.has(i)} onclick={() => flip(i)}>{piece}</button>
+          <span class="cost">
+            {#if tried.has(i)}<i style:width="calc((100% - 3.2rem) * {COSTS[i] / worst})"></i><span>+{COSTS[i].toFixed(2)}</span>{/if}
+          </span>
+        </li>
       {/each}
+      <li class="end"><span class="line last"><i></i></span><span>the token table, and a guess</span></li>
+    </ol>
+
+    <div class="result">
+      <div class="loss" role="status">
+        <p class="big">Loss <b>{now.toFixed(2)}</b></p>
+        <p>{verdict}</p>
+      </div>
+      <div class="page" role="group" aria-label="What it writes now" bind:this={sheet}><b>{PROMPT}</b>{page}</div>
+      {#if failed}<p>The model didn't load, so it can't write. Check your connection and reload the page.</p>{/if}
+      <button type="button" class="button quiet" disabled={off.size === 0} onclick={() => off.clear()}>Switch everything back on</button>
     </div>
   </div>
-
-  <p class="footnote">
-    pre-recorded NLL deltas; faithful to "<em>FFN ablations hurt more than attention ablations on average; ablating the final LN is catastrophic.</em>" qualitative claim.
-  </p>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
-  }
-
-  .header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .passage {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .label {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    font-weight: 700;
-  }
-  .tokens {
-    display: flex;
-    gap: 0.25rem;
-  }
-  .token {
-    padding: 0.25rem 0.5rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-  }
-  .ghost {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    background: transparent;
-    color: var(--site-fg-muted);
-    padding: 0.4rem 0.8rem;
-    border-radius: 10px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    cursor: pointer;
-  }
-  .ghost:disabled { opacity: 0.4; cursor: not-allowed; }
-  .ghost:not(:disabled):hover { background: color-mix(in srgb, var(--site-fg) 5%, transparent); }
-
-  .stack {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.35rem;
-    padding: 0.6rem 0.7rem;
-    background: color-mix(in srgb, var(--site-fg) 3%, transparent);
-    border-radius: 12px;
-  }
-  .stack-label {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    text-align: center;
-    font-weight: 700;
-    margin-bottom: 0.15rem;
-  }
-  .block {
-    display: grid;
-    grid-template-columns: 4rem 1fr 1fr;
-    gap: 0.3rem;
-    align-items: stretch;
-  }
-  .block-tag {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .layer {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    color: var(--site-fg);
-    padding: 0.45rem 0.65rem;
-    border-radius: 8px;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    cursor: pointer;
-    transition: background 220ms ease, border-color 220ms ease;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .layer:hover:not(.off) {
-    background: color-mix(in srgb, var(--ink-sea) 12%, transparent);
-    border-color: var(--ink-sea);
-  }
-  .layer.attn { border-left: 3px solid var(--ink-sea); }
-  .layer.ffn { border-left: 3px solid var(--ink-coral); }
-  .layer.final-ln {
-    border-left: 3px solid var(--ink-sun);
-    margin-top: 0.4rem;
-  }
-  .layer.off {
-    background: color-mix(in srgb, var(--ink-coral) 14%, transparent);
-    color: var(--site-fg-muted);
-    border-color: var(--ink-coral);
-    text-decoration: line-through;
-  }
-  .strike {
-    font-size: 0.7rem;
-    background: var(--ink-coral);
-    color: white;
-    padding: 0.1rem 0.35rem;
-    border-radius: 4px;
-    text-decoration: none;
-  }
-  .head-tag {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    text-align: center;
-    color: var(--site-fg-muted);
-    margin-top: 0.2rem;
-  }
-
-  .metrics {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-  }
-  .metric {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.55rem 0.7rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-left: 3px solid var(--site-fg-muted);
-  }
-  .metric.current[data-state='ok'],
-  .metric.delta[data-state='ok'] {
-    border-left-color: var(--cta-hover);
-    background: color-mix(in srgb, var(--cta-hover) 10%, transparent);
-  }
-  .metric.current[data-state='warn'],
-  .metric.delta[data-state='warn'] {
-    border-left-color: var(--ink-sun);
-    background: color-mix(in srgb, var(--ink-sun) 12%, transparent);
-  }
-  .metric.current[data-state='bad'],
-  .metric.delta[data-state='bad'] {
-    border-left-color: var(--ink-coral);
-    background: color-mix(in srgb, var(--ink-coral) 12%, transparent);
-  }
-  .metric-label {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
-  }
-  .metric-val {
-    font-family: var(--font-mono);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
     font-variant-numeric: tabular-nums;
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--site-fg);
+  }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+
+  .sides { display: grid; gap: 1.25rem 1.75rem; }
+  .sides > * { min-width: 0; }
+  @media (min-width: 680px) {
+    .sides { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   }
 
-  .loss-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .loss-label {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+  .stack { display: flex; flex-direction: column-reverse; margin: 0; padding: 0; list-style: none; }
+  .stack li { display: grid; grid-template-columns: 1.75rem 8.6rem minmax(0, 1fr); align-items: center; gap: 0 0.6rem; min-height: 3.1rem; margin: 0; }
+  .stack .end { grid-template-columns: 1.75rem 1fr; min-height: 2rem; color: var(--site-fg-muted); }
+  .stack button {
+    min-height: 44px;
+    padding: 0.2rem 0.75rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: none;
     color: var(--site-fg-muted);
-    font-weight: 700;
+    font-size: 0.9375rem;
+    cursor: pointer;
   }
-  .loss-bars {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .lossbar {
-    display: grid;
-    grid-template-columns: 1.5rem 1fr 3rem;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-  }
-  .losstok {
-    color: var(--site-fg-muted);
-    text-align: center;
-  }
-  .losstrack {
-    height: 12px;
-    background: color-mix(in srgb, var(--site-fg) 6%, transparent);
-    border-radius: 6px;
-    position: relative;
+  .stack button:hover { border-color: var(--river); }
+  .stack button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+
+  /* The stream, with a plus wherever a piece adds something to it. */
+  .line { position: relative; align-self: stretch; display: grid; place-items: center; }
+  .line::before { content: ''; position: absolute; inset: 0 auto 0 50%; width: 3px; transform: translateX(-50%); background: var(--ink-sea); }
+  .line.first::before { bottom: 50%; }
+  .line.last::before { top: 50%; }
+  .line i { position: relative; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--ink-sea-text); color: var(--on-ink); font-style: normal; font-weight: 700; line-height: 1; }
+  .line:is(.first, .last) i { width: 0.7rem; height: 0.7rem; }
+  .line i:empty:not(.first i, .last i) { height: 0.5rem; border-radius: 2px; }
+  .line.off i { visibility: hidden; }
+
+  .cost { display: flex; align-items: center; gap: 0.4rem; }
+  .cost i { flex: none; height: 0.9rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--ink-red); }
+
+  .result { display: grid; align-content: start; justify-items: start; gap: 0.75rem; }
+  .big { font-size: 1.6rem; line-height: 1.3; }
+  .loss { min-height: 7rem; }
+  .page {
+    box-sizing: content-box;
+    justify-self: stretch;
+    height: 7lh;
+    padding: 0.9rem 1.1rem;
     overflow: hidden;
-  }
-  .lossfill {
-    position: absolute;
-    top: 0;
-    height: 100%;
-    transition: width 220ms ease;
-  }
-  .lossfill.base { background: var(--ink-sea); border-radius: 6px 0 0 6px; }
-  .lossfill.bump { background: var(--ink-coral); }
-  .lossval {
-    text-align: right;
-    color: var(--site-fg);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .footnote {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-  .footnote em {
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
     font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-    color: var(--site-fg);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

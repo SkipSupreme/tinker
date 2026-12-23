@@ -1,8 +1,9 @@
 ---
-title: One block, top to bottom
+title: One block, from the bottom up
 module: m16-transformer-block
-summary: Build the canonical transformer block from already-known parts. Two sub-layers (attention then a position-wise MLP), each wrapped in residual + layer norm. The block doesn't transform the residual stream; it adds a delta to it.
-estimatedMinutes: 15
+summary: "Attention looks around, the MLP thinks it over, and each of them adds a row of numbers to the one that came in. That's a transformer block, and it fits in two lines of code."
+transformer: "Your model is a stack of four of these blocks. Each one has 49,408 numbers to learn. The MLP has 32,768 of them, attention has 16,384, and the two LayerNorms share the last 256."
+estimatedMinutes: 11
 order: 1
 prereqs:
   - cost-and-the-cache
@@ -17,108 +18,118 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import ResidualStreamScope from '../../components/demos/ResidualStreamScope.svelte';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ParamBudgetPie from '../../components/demos/ParamBudgetPie.svelte';
+import ResidualStreamScope from '../../components/demos/ResidualStreamScope.svelte';
 
-<Step title="Two halves of one rule">
-M15 ended with a complete attention layer. M13 taught residual connections and layer normalization. M11 taught the MLP. M16's job is to put those three pieces in the right order, twice, around a residual stream, and then stack the result $N$ times.
+<Step title="Follow one letter">
+<ResidualStreamScope blocks={1} client:visible />
 
-The canonical pre-LN transformer block, written compactly:
+The text is "that they saw the kin", and you're following its last letter through the first block of a trained model. The n is a row of 64 numbers, and that row goes in at the bottom. Read the picture upward from there. Papers draw it that way too.
 
-$$
-\tilde x = x + \mathrm{MHA}(\mathrm{LN}(x)),\qquad y = \tilde x + \mathrm{FFN}(\mathrm{LN}(\tilde x))
-$$
+Attention looks back at the other letters and makes a row of its own, and that gets added. The MLP reads the sum and makes another row, and that gets added too.
 
-Two sub-layers. Each one normalizes its input, computes a delta, and adds the delta to the residual stream. That's the entire shape. Everything that follows in this module is *why* it's shaped this way and *what happens* when you stack it.
+Every column adds up, whichever one you pick. Nothing got replaced on the way. What comes out is what went in, plus two rows.
 </Step>
 
-<Step title="Sub-layer one: attention you already built">
-The first sub-layer's delta is the multi-head attention from M15:
+<Step title="The same thing in code">
+```python
+x = x + attn(ln1(x))
+x = x + mlp(ln2(x))
+```
 
-$$
-\Delta_{\text{attn}}(x) = \mathrm{MHA}(\mathrm{LN}(x))
-$$
+That's a **transformer block**, all of it, and you've met every piece. Attention is Module 15 and the MLP is Module 11. The two LayerNorms and the shortcuts around them, which are the `x +`, come from Module 13.
 
-Layer-normalize the residual stream first, then run scaled dot-product self-attention with however many heads, the causal mask, the positional encoding of your choice, all the way through to multi-head concat and $W_O$. Whatever that produces is *added* to $x$, not used to *replace* $x$.
-
-This is the move that lets you stack: each layer's contribution rides on top of every prior layer's contribution. The information from earlier layers doesn't get overwritten; it gets added to.
-</Step>
-
-<Step title="Sub-layer two: a position-wise MLP">
-The second sub-layer is a 2-layer MLP, applied independently to every token's residual-stream vector:
-
-$$
-\mathrm{FFN}(z) = \mathrm{GELU}(z W_1 + b_1)\, W_2 + b_2,\qquad W_1 \in \mathbb{R}^{d \times 4d},\ W_2 \in \mathbb{R}^{4d \times d}
-$$
-
-Two linear layers with one nonlinearity between them. *Position-wise* means there is no token axis in this computation: each row of the input is processed in isolation. If attention's job is cross-token mixing, the FFN's job is per-token computation. They split the labor cleanly.
-
-Two design choices to call out:
-
-- **The hidden dimension is $4 \times d_{\text{model}}$.** This is a 2017 convention that ablations validated and every standard transformer keeps. Modern gated FFNs (SwiGLU in LLaMA) use a smaller ratio because the gate adds a third matrix; the 4× rule applies to the dense two-matrix FFN.
-- **GELU instead of ReLU.** GELU is $x \cdot \Phi(x)$, the input scaled by the standard normal CDF. It's smooth where ReLU is kinked, which gives slightly better gradient flow and very slightly better final loss. Hendrycks-Gimpel 2016 proposed it; modern transformers default to it.
-</Step>
-
-<StepCheck
-  id="one-block-top-to-bottom#ffn-expansion-d-512"
-  title="The 4× expansion"
-  prompt="d_ff = "
-  answer={2048}
-  tolerance={0.5}
-  hint="d_ff = 4 · d_model. Here 4 · 512."
->
-With $d_{\text{model}} = 512$, **what is the standard hidden dimension $d_{\text{ff}}$ of the FFN's first linear layer?**
-</StepCheck>
-
-<Step title="Why the FFN doesn't mix tokens">
-A common assumption: the FFN is the *biggest* matrix in the block, so surely it's where the heavy interaction happens between tokens. It isn't. The FFN has no token axis. Each token's vector goes into `Linear(d, 4d) → GELU → Linear(4d, d)` independently of every other token's vector. If you shuffled the rows of the FFN's input, its output would shuffle the same way, exactly like permutation equivariance, but on purpose this time.
-
-Cross-token mixing is *exclusively* attention's job in a transformer block. The FFN is per-token computation: take whatever attention just deposited into this position's residual-stream vector, and run it through a learnable nonlinear function.
-
-This split is more important than it sounds. It's what makes the block so easy to parallelize, and it's what makes interpretability tractable: you can study what attention does (token routing) and what the FFN does (per-token feature computation) as two largely independent things.
-</Step>
-
-<Step title="A vector flowing through the stream">
-The block doesn't *transform* the residual stream. It *adds a delta* to it. A whole stack of blocks is, structurally, just a sum:
-
-$$
-h_N = h_0 + \sum_{\ell=1}^{N} \Delta_\ell
-$$
-
-where each $\Delta_\ell$ is the sum of that block's two sub-layer contributions. This is the framing M16's lesson 3 will lean on hard. For now, just see it move.
-
-<ResidualStreamScope client:visible />
-
-The widget shows a tiny scripted model: 4 blocks, 5 token positions, $d = 16$. Click any cell in the grid to inspect that residual-stream state at that token. The bottom row is the embedding $h_0$; each row above adds another sub-layer's delta to it. Each cell's color encodes its overall magnitude. The vector itself appears below: sea bars are positive components, coral are negative. Notice that the embedding rows look small, the deeper rows look bigger, and the position with the most recent token (the last column) tends to accumulate the most.
+`x` has one row for every character. You get back exactly as many rows as you put in, and they're as wide as before. So whatever comes out of one block can go straight into another.
 </Step>
 
 <StepCheck
   id="one-block-top-to-bottom#residual-add-dim-one"
-  title="Trace the addition"
-  prompt="y[1] = "
+  title="Add it up"
+  prompt="second number ="
   answer={0.5}
-  tolerance={0.001}
-  hint="Pre-LN: y = x + Δ_attn + Δ_ffn (in vector form, component-wise). Dim 1: 0 + 0.5 + 0 = 0.5."
+  hint="A block adds two rows to the one it got. You only need the second number of each."
+  why="$0 + 0.5 + 0 = 0.5$. The whole row is $[1, 0.5, -0.75]$. The MLP left this number alone, and so it stays the way attention left it."
+  mistakes={{
+    0: "That's what went in. Attention adds something to it.",
+    "-0.75": "That's the third number.",
+    1: "That's the first number. Neither of the two adds anything to it.",
+  }}
 >
-At one position, $x = (1, 0, -1)$, $\Delta_{\text{attn}} = (0, 0.5, 0)$, $\Delta_{\text{ffn}} = (0, 0, 0.25)$ (collapsing each sub-layer into one delta for this exercise). **What is component 1 of $y$**, the block output?
+A small block gets the row $[1, 0, -1]$. Its attention makes $[0, 0.5, 0]$, and its MLP makes $[0, 0, 0.25]$. What's the second number of the row that comes out?
 </StepCheck>
 
-<Step title="Where does the block's mass live?">
-The block has four matrices that dominate its parameter count: the four attention projections $W_Q, W_K, W_V, W_O$ (each $d \times d$, totalling $4d^2$) and the two FFN matrices ($d \times 4d$ and $4d \times d$, totalling $8d^2$). Twelve $d^2$ blocks of mass per block, two-thirds of which is in the FFN.
+<Step title="Look around, then think">
+The two halves of a block have different jobs.
 
-<ParamBudgetPie client:visible />
+Attention is the only place where a character finds out about the others. Its row asks a question, looks back over the text, and brings something home.
 
-Snap the preset to **GPT-2 small** to anchor the picture. Then drag $d_{\text{model}}$ from 64 to 4096 and watch the FFN's coral slice eat the screen as $d$ grows: the embedding's relative share collapses, and at frontier-scale models, the FFN dominates. This will matter again in lesson 16.5 when we count the cost.
+The MLP never looks sideways. It takes the rows one at a time and puts each of them through the same small network, from 64 numbers up to 256, through a GELU, and back down to 64. All it knows about the rest of the text is what attention has brought in.
+
+So a block looks around first, and then every row thinks by itself. Papers call this MLP a feed-forward network, or FFN, and sometimes "position-wise", which means one position at a time.
 </Step>
 
-<Step title="Where does dropout sit?">
-The standard recipe puts dropout in three places, all of them on a *delta*, never on the residual trunk itself:
+<StepChoice
+  id="one-block-top-to-bottom#where-a-change-shows-first"
+  title="Where does it show first?"
+  single
+  hint="Which part of a block can see a letter other than its own?"
+  why="Only attention reads other rows. If you took it out, the last letter would never hear about the first one, no matter how many MLPs you gave it."
+>
+You change the first letter of a text and leave the rest alone. Then you follow the row of the last letter up through the first block. What's the first thing you see change?
 
-1. After the embedding-plus-positional sum, before the first block.
-2. On each sub-layer's output, after the sub-layer computes its delta and before that delta is added to the residual stream.
-3. On the attention weights inside MHA, before the weighted sum of values.
+<Choice why="That one stands for the last letter and its position. You didn't touch either of them.">The row that goes in at the bottom</Choice>
+<Choice correct>The row that attention adds</Choice>
+<Choice why="It does change, but only because it reads what attention has already added.">The row that the MLP adds</Choice>
+<Choice why="The mask hides what comes later. The first letter came before.">Nothing, because of the mask</Choice>
+</StepChoice>
 
-Dropping anywhere on the residual trunk would break the gradient highway that makes deep stacks trainable, the whole reason residuals exist (m13). Don't do it.
+<Step title="Where the numbers are">
+<ParamBudgetPie show="block" client:visible />
 
-That's the block. Two sub-layers, each a delta added to the residual stream; layer norm before each sub-layer; dropout on the deltas; the FFN is 4× wide and uses GELU. Next lesson: why the layer norm is *before* and not *after* the sub-layer.
+Two thirds of the block is the MLP, which goes up to 256 numbers and back down. Attention's first matrix makes the queries, keys and values for all four heads at once, and its second one mixes what the heads found. The LayerNorms hardly count.
+
+Make the row twice as wide and all four matrices get four times as big, because the width is in each of them twice, once in its rows and once in its columns.
+
+Why does the MLP go up to four times the width? The first transformer did that in 2017 and it worked, so most people never changed it. The [first Llama](https://arxiv.org/abs/2302.13971) has three matrices in its MLP and goes up to only $2\tfrac{2}{3}$ times the width. Count the weights and it's a tie.
+</Step>
+
+<StepCheck
+  id="one-block-top-to-bottom#ffn-expansion-d-512"
+  title="The first transformer"
+  prompt="hidden units ="
+  answer={2048}
+  hint="The MLP goes up to four times the width of the row."
+  why="$4 \times 512 = 2{,}048$. So its MLP had matrices of 512 × 2,048 and 2,048 × 512, about two million weights in every block."
+  mistakes={{
+    128: "That's a quarter of 512. The MLP is wider on the inside than the row, by a factor of 4.",
+    256: "That's your model, with rows of 64. These rows have 512 numbers.",
+    1048576: "That's how many weights one of its two matrices has. The question is how wide it is on the inside.",
+    2097152: "That's how many weights its two matrices have. The question is how wide it is on the inside.",
+  }}
+>
+In the transformer from 2017, the row for each token has 512 numbers. The MLP is four times as wide on the inside. How many hidden units does it have?
+</StepCheck>
+
+<StepCheck
+  id="one-block-top-to-bottom#rows-half-as-wide"
+  title="Half as wide"
+  prompt="weights ="
+  answer={12288}
+  hint="Take one matrix, say 64 × 64. How big is it when both numbers are cut in half?"
+  why="$49{,}152 \div 4 = 12{,}288$. Both sides of every matrix get cut in half, so a quarter of each one is left."
+  mistakes={{
+    24576: "Half as wide sounds like half as many. Every matrix gets shorter as well as narrower, though.",
+    98304: "That's twice as many. The rows got narrower.",
+    196608: "That's four times as many, which is what you'd get for rows of 128.",
+  }}
+>
+With rows of 64 numbers, the four matrices in a block have 49,152 weights together. You build one with rows of 32 instead, and cut the inside of the MLP in half as well. How many weights are left?
+</StepCheck>
+
+<Step title="What has changed since 2017">
+The first transformer had dropout in its blocks. It hit each new row right before the row got added. Your model does without.
+
+The other difference is a bigger deal, and it gets a lesson of its own. In 2017 the LayerNorms sat somewhere else.
 </Step>

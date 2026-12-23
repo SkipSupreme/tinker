@@ -1,316 +1,133 @@
 <script lang="ts">
-  // Discrete d_model values that span small toy models → frontier.
-  const D_OPTIONS = [64, 128, 256, 512, 768, 1024, 2048, 4096, 8192, 12288] as const;
-  const N_MIN = 1;
-  const N_MAX = 96;
-  const V_OPTIONS = [256, 1024, 4096, 16384, 32768, 50257] as const;
-  const FFN_RATIO_OPTIONS = [2, 4, 8] as const;
-  const T_MAX = 2048;
+  /** Where the numbers of a transformer are, as bars on one scale. */
+  import { untrack } from 'svelte';
+  import { M18_CONFIG } from '../../lib/m18/engine/config';
+  import { budget, matrices, readable, type Shape } from './budget';
 
-  let dIndex = $state(4); // d=768
-  let n = $state(12);
-  let vIndex = $state(5); // V=50257
-  let ffnRatioIndex = $state(1); // 4×
-  let tied = $state(true);
-
-  const d = $derived(D_OPTIONS[dIndex]);
-  const v = $derived(V_OPTIONS[vIndex]);
-  const ffnRatio = $derived(FFN_RATIO_OPTIONS[ffnRatioIndex]);
-
-  // Components (no biases; small terms included for accounting completeness).
-  const embedding = $derived(v * d);
-  const positional = $derived(T_MAX * d);
-  const lmHead = $derived(tied ? 0 : v * d);
-  const attentionPerBlock = $derived(4 * d * d);
-  const ffnPerBlock = $derived(2 * ffnRatio * d * d);
-  const lnPerBlock = $derived(4 * d); // 2 LayerNorms × 2 params per dim
-  const finalLn = $derived(2 * d);
-
-  const attentionTotal = $derived(n * attentionPerBlock);
-  const ffnTotal = $derived(n * ffnPerBlock);
-  const lnTotal = $derived(n * lnPerBlock + finalLn);
-
-  const total = $derived(
-    embedding + positional + lmHead + attentionTotal + ffnTotal + lnTotal
-  );
-
-  const segments = $derived([
-    { key: 'embed', label: 'token embed' + (tied ? ' (tied)' : ''), value: embedding, color: 'var(--ink-red)' },
-    { key: 'pos', label: 'positional', value: positional, color: 'var(--ink-orange)' },
-    ...(tied
-      ? []
-      : [{ key: 'lmhead', label: 'LM head', value: lmHead, color: 'var(--ink-pink)' }]),
-    { key: 'attn', label: `attention × ${n}`, value: attentionTotal, color: 'var(--ink-sea)' },
-    { key: 'ffn', label: `FFN × ${n}`, value: ffnTotal, color: 'var(--ink-coral)' },
-    { key: 'ln', label: 'layer norms', value: lnTotal, color: 'var(--ink-teal)' },
-  ]);
-
-  function fmtParams(p: number): string {
-    if (p >= 1e9) return `${(p / 1e9).toFixed(2)} B`;
-    if (p >= 1e6) return `${(p / 1e6).toFixed(1)} M`;
-    if (p >= 1e3) return `${(p / 1e3).toFixed(1)} K`;
-    return `${p}`;
+  interface Props {
+    /**
+     * block  the four matrices of one block
+     * model  everything, for this course's model and for some famous ones
+     */
+    show?: 'block' | 'model';
   }
+  let { show = 'model' }: Props = $props();
 
-  function pct(p: number): string {
-    return `${((p / total) * 100).toFixed(1)}%`;
-  }
-
-  const presets = [
-    { name: 'GPT-2 small', dIdx: 4, n: 12, vIdx: 5, ratioIdx: 1, tied: true },
-    { name: 'GPT-2 medium', dIdx: 5, n: 24, vIdx: 5, ratioIdx: 1, tied: true },
-    { name: 'GPT-2 XL', dIdx: 6, n: 48, vIdx: 5, ratioIdx: 1, tied: true },
-    { name: 'GPT-3 175B', dIdx: 9, n: 96, vIdx: 5, ratioIdx: 1, tied: false },
+  const { vocabSize, contextLen, dModel, nLayer, dFF } = M18_CONFIG;
+  const YOURS: Shape = { vocab: vocabSize, context: contextLen, width: dModel, blocks: nLayer, times: dFF / dModel };
+  const GPT2: Shape = { vocab: 50_257, context: 1024, width: 768, blocks: 12, times: 4, biases: true };
+  const MODELS: { name: string; shape: Shape }[] = [
+    { name: 'your model', shape: YOURS },
+    { name: 'GPT-2 small', shape: GPT2 },
+    { name: 'GPT-2 XL', shape: { ...GPT2, width: 1600, blocks: 48 } },
+    { name: 'GPT-3', shape: { ...GPT2, context: 2048, width: 12_288, blocks: 96 } },
   ];
-  function loadPreset(p: (typeof presets)[number]) {
-    dIndex = p.dIdx;
-    n = p.n;
-    vIndex = p.vIdx;
-    ffnRatioIndex = p.ratioIdx;
-    tied = p.tied;
-  }
+  const WIDTHS = [16, 32, 64, 128, 256, 512, 768, 1024, 1600, 2048, 4096, 8192, 12_288];
+  const BLOCKS = [1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96];
+
+  let shape = $state.raw<Shape>(untrack(() => YOURS));
+  const isOpen = (s: Shape) => s.vocab === shape.vocab && s.width === shape.width && s.blocks === shape.blocks;
+
+  const count = (n: number) => n.toLocaleString('en-US');
+  const whole = $derived(budget(shape));
+  const bars = $derived.by(() => {
+    if (show === 'model') {
+      return [
+        { name: 'token table', numbers: whole.tokens },
+        { name: 'positions', numbers: whole.positions },
+        { name: 'attention', numbers: whole.attention },
+        { name: 'MLPs', numbers: whole.mlp },
+        { name: 'LayerNorms', numbers: whole.norms },
+      ];
+    }
+    const four = matrices(shape).map(({ name, rows, cols }, i) => ({ name: `${i < 2 ? 'attention' : 'MLP'}, ${name}`, sum: `${count(rows)} × ${count(cols)}`, numbers: rows * cols }));
+    return [...four, { name: 'two LayerNorms', sum: `4 × ${count(shape.width)}`, numbers: 4 * shape.width }];
+  });
+  const total = $derived(bars.reduce((sum, { numbers }) => sum + numbers, 0));
+  const share = (numbers: number) => {
+    const percent = (100 * numbers) / total;
+    return percent < 0.1 ? '<0.1%' : `${percent.toFixed(percent < 9.95 ? 1 : 0)}%`;
+  };
 </script>
 
+{#snippet slider(label: string, stops: number[], value: number, set: (n: number) => void)}
+  <label>
+    <span>{label} <b>{count(value)}</b></span>
+    <input type="range" min="0" max={stops.length - 1} value={stops.indexOf(value)} oninput={(e) => set(stops[Number(e.currentTarget.value)])} aria-valuetext={count(value)} />
+  </label>
+{/snippet}
+
 <div class="widget">
-  <div class="presets">
-    <span class="preset-label">presets</span>
-    {#each presets as p}
-      <button type="button" class="preset" onclick={() => loadPreset(p)}>{p.name}</button>
+  {#if show === 'block'}
+    <p class="try">Make the row twice as wide. What happens to the total?</p>
+  {:else}
+    <p class="try">Go through the four models. Which part is always the biggest? And what becomes of the token table?</p>
+    <div class="chips">
+      {#each MODELS as { name, shape: s } (name)}
+        <button type="button" aria-pressed={isOpen(s)} onclick={() => (shape = s)}>{name}</button>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="sliders">
+    {@render slider('Numbers in a row:', show === 'block' ? WIDTHS.slice(0, 8) : WIDTHS, shape.width, (width) => (shape = { ...shape, width }))}
+    {#if show === 'model'}{@render slider('Blocks:', BLOCKS, shape.blocks, (blocks) => (shape = { ...shape, blocks }))}{/if}
+  </div>
+
+  <dl>
+    {#each bars as { name, numbers, ...bar } (name)}
+      <div>
+        <dt>{name}{#if 'sum' in bar}<small>{bar.sum}</small>{/if}</dt>
+        <dd><span class="track"><i style:width="{(100 * numbers) / total}%"></i></span><b>{readable(numbers)}</b><span class="share">{share(numbers)}</span></dd>
+      </div>
     {/each}
-  </div>
+  </dl>
 
-  <div class="controls">
-    <label class="ctrl">
-      <span class="ctrl-label">d<sub>model</sub></span>
-      <input type="range" min="0" max={D_OPTIONS.length - 1} step="1" bind:value={dIndex} />
-      <output class="ctrl-val">{d.toLocaleString()}</output>
-    </label>
-    <label class="ctrl">
-      <span class="ctrl-label">N (blocks)</span>
-      <input type="range" min={N_MIN} max={N_MAX} step="1" bind:value={n} />
-      <output class="ctrl-val">{n}</output>
-    </label>
-    <label class="ctrl">
-      <span class="ctrl-label">|V|</span>
-      <input type="range" min="0" max={V_OPTIONS.length - 1} step="1" bind:value={vIndex} />
-      <output class="ctrl-val">{v.toLocaleString()}</output>
-    </label>
-    <label class="ctrl">
-      <span class="ctrl-label">FFN ratio</span>
-      <input type="range" min="0" max={FFN_RATIO_OPTIONS.length - 1} step="1" bind:value={ffnRatioIndex} />
-      <output class="ctrl-val">{ffnRatio}×</output>
-    </label>
-    <label class="ctrl tying">
-      <input type="checkbox" bind:checked={tied} />
-      <span>weight tying</span>
-    </label>
-  </div>
-
-  <div class="total">
-    <span class="total-label">total parameters</span>
-    <span class="total-value">{fmtParams(total)}</span>
-  </div>
-
-  <div class="bar" role="img" aria-label="parameter breakdown">
-    {#each segments as seg}
-      {#if seg.value > 0}
-        <div
-          class="seg"
-          style="flex: {seg.value}; background: {seg.color}"
-          title="{seg.label}: {fmtParams(seg.value)} ({pct(seg.value)})"
-        ></div>
-      {/if}
-    {/each}
-  </div>
-
-  <ul class="legend">
-    {#each segments as seg}
-      {#if seg.value > 0}
-        <li>
-          <span class="dot" style="background: {seg.color}"></span>
-          <span class="legend-label">{seg.label}</span>
-          <span class="legend-val">{fmtParams(seg.value)}</span>
-          <span class="legend-pct">{pct(seg.value)}</span>
-        </li>
-      {/if}
-    {/each}
-  </ul>
-
-  <div class="footnote">
-    per-block: <strong>{fmtParams(attentionPerBlock + ffnPerBlock)}</strong>
-    ({(((attentionPerBlock) / (attentionPerBlock + ffnPerBlock)) * 100).toFixed(0)}% attention,
-    {((ffnPerBlock / (attentionPerBlock + ffnPerBlock)) * 100).toFixed(0)}% FFN)
-  </div>
+  <p class="total" role="status">{readable(total)} <span>numbers to learn{show === 'block' ? ' in one block' : ''}</span></p>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 1rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
+    font-variant-numeric: tabular-nums;
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .presets {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .preset-label {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    margin-right: 0.25rem;
-  }
-  .preset {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    background: transparent;
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    padding: 0.3rem 0.6rem;
-    border-radius: 8px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    cursor: pointer;
-    transition: background 160ms ease, border-color 160ms ease;
-  }
-  .preset:hover {
-    background: color-mix(in srgb, var(--ink-sea) 12%, transparent);
-    border-color: var(--ink-sea);
-  }
-
-  .controls {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 0.6rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-  }
-  .ctrl {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-  }
-  .ctrl-label {
-    color: var(--site-fg-muted);
     font-weight: 600;
-    min-width: 4.5rem;
+    cursor: pointer;
   }
-  .ctrl-label sub {
-    font-size: 0.75em;
-  }
-  .ctrl input[type='range'] {
-    flex: 1;
-    accent-color: var(--ink-sea);
-    min-width: 0;
-  }
-  .ctrl-val {
-    min-width: 4rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-    color: var(--site-fg);
-  }
-  .ctrl.tying {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
-  .ctrl.tying input {
-    accent-color: var(--ink-sea);
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+
+  .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0.25rem 2rem; }
+  label { display: grid; }
+  label b { color: var(--ink-orange-text); }
+
+  dl { display: grid; gap: 0.55rem; margin: 0; }
+  dt small { margin-left: 0.6rem; font: 0.875rem var(--font-mono); color: var(--site-fg-muted); }
+  dd { display: grid; grid-template-columns: minmax(0, 1fr) 7.4rem 3.6rem; align-items: center; gap: 0.75rem; margin: 0; }
+  dd > :not(.track) { text-align: right; white-space: nowrap; }
+  .share { color: var(--site-fg-muted); }
+  .track { height: 1rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: color-mix(in srgb, var(--site-fg) 8%, transparent); }
+  .track i { display: block; min-width: 1px; height: 100%; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--ink-sea); }
+  @media (max-width: 480px) {
+    dd { grid-template-columns: minmax(0, 1fr) 6.6rem 3.4rem; gap: 0.5rem; }
   }
 
-  .total {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    padding: 0.7rem 1rem;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--ink-sun) 14%, transparent);
-    border-left: 4px solid var(--ink-sun);
-  }
-  .total-label {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: 700;
-  }
-  .total-value {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 1.6rem;
-    font-weight: 800;
-    color: var(--site-fg);
-  }
-
-  .bar {
-    display: flex;
-    height: 32px;
-    border-radius: 10px;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 8%, transparent);
-  }
-  .seg {
-    transition: flex 220ms ease;
-    min-width: 1px;
-  }
-
-  .legend {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 0.4rem 1rem;
-  }
-  .legend li {
-    display: grid;
-    grid-template-columns: 0.7rem 1fr auto auto;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-  }
-  .dot {
-    width: 0.7rem;
-    height: 0.7rem;
-    border-radius: 3px;
-  }
-  .legend-label {
-    color: var(--site-fg);
-  }
-  .legend-val {
-    color: var(--site-fg-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .legend-pct {
-    color: var(--site-fg-muted);
-    font-variant-numeric: tabular-nums;
-    min-width: 3rem;
-    text-align: right;
-  }
-
-  .footnote {
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-  }
-  .footnote strong {
-    color: var(--site-fg);
-    font-weight: 700;
-  }
+  .total { font-size: 1.6rem; font-weight: 700; line-height: 1.3; }
+  .total span { font-size: 1rem; font-weight: 400; }
 </style>

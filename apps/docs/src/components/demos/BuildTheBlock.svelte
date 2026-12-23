@@ -1,255 +1,179 @@
 <script lang="ts">
-  type LnPos = 'pre' | 'post' | 'off';
-  type On = 'on' | 'off';
+  /**
+   * One block to wire up: where the LayerNorm goes, and whether anything goes around the
+   * layers. Both halves are always wired alike. Every wiring has been trained for real.
+   */
+  import { SvelteSet } from 'svelte/reactivity';
+  import { Tex } from 'svelte-mafs';
 
-  let ln1 = $state<LnPos>('pre');
-  let ln2 = $state<LnPos>('pre');
-  let res1 = $state<On>('on');
-  let res2 = $state<On>('on');
+  type Norm = 'front' | 'after' | 'none';
 
-  function subLayerCode(name: 'MHA' | 'FFN', ln: LnPos, res: On): string {
-    const inputArg = ln === 'pre' ? 'LN(x)' : 'x';
-    const sublayer = `${name}(${inputArg})`;
-    const wrapped = ln === 'post' ? `LN(x + ${sublayer})` : `x + ${sublayer}`;
-    if (res === 'off') {
-      // Residual missing: trunk is replaced, not added to.
-      return ln === 'post'
-        ? `x = LN(${name}(x))   # no residual`
-        : ln === 'pre'
-          ? `x = ${name}(LN(x))   # no residual`
-          : `x = ${name}(x)   # no residual, no LN`;
-    }
-    return ln === 'off'
-      ? `x = x + ${name}(x)   # no LN`
-      : `x = ${wrapped}`;
-  }
-
-  const code1 = $derived(subLayerCode('MHA', ln1, res1));
-  const code2 = $derived(subLayerCode('FFN', ln2, res2));
-
-  type Verdict = {
-    state: 'pre' | 'post' | 'inconsistent' | 'no-residual' | 'no-ln';
-    label: string;
-    explain: string;
+  /**
+   * Held-out losses after the whole recipe: four blocks, 2,000 steps, the same starting
+   * draws and the same text. scripts/m13/record_runs.py trains four of them, and
+   * scripts/m16/depth_runs.py the two with the LayerNorm after the addition.
+   */
+  const LOSS: Record<Norm, { shortcut: number; bare: number }> = {
+    front: { shortcut: 1.79, bare: 3.34 },
+    after: { shortcut: 1.82, bare: 3.36 },
+    none: { shortcut: 2.04, bare: 4.17 },
   };
+  const COLUMNS: { norm: Norm; name: string }[] = [
+    { norm: 'none', name: 'none' },
+    { norm: 'after', name: 'after' },
+    { norm: 'front', name: 'in front' },
+  ];
+  /** Where each half ends in the picture, in pixels from the top. */
+  const HALVES = [
+    { name: 'MLP', call: 'mlp', bottom: 228 },
+    { name: 'attention', call: 'attn', bottom: 444 },
+  ];
+  /** And how far above that end things are: where the branch leaves, where it comes back, and the middle of every piece. */
+  const LEAVES = 12;
+  const JOINS = 146;
+  const MIDDLE = { front: 50, layer: 102, shortcut: 79, after: 184 };
 
-  const verdict = $derived.by<Verdict>(() => {
-    if (res1 === 'off' || res2 === 'off') {
-      return {
-        state: 'no-residual',
-        label: 'broken: missing residual',
-        explain:
-          'A sub-layer without a residual replaces the stream rather than writing into it. Gradients no longer route around the sub-layer; deep stacks become untrainable. Restore both residual adds.',
-      };
-    }
-    if (ln1 === 'off' || ln2 === 'off') {
-      return {
-        state: 'no-ln',
-        label: 'broken: missing LayerNorm',
-        explain:
-          'Without LayerNorm, the magnitude of the residual stream grows as more deltas are added. Gradients to early layers either explode or vanish depending on initialization. Add LN to both sub-layers.',
-      };
-    }
-    if (ln1 === 'pre' && ln2 === 'pre') {
-      return {
-        state: 'pre',
-        label: '✓ pre-LN block',
-        explain:
-          'Modern default. Each sub-layer normalizes its input, computes a delta, and adds the unnormalized delta to the residual trunk. Gradient norm stays O(1/√L) at depth, no warmup needed. You will need a final LN at the top of the stack.',
-      };
-    }
-    if (ln1 === 'post' && ln2 === 'post') {
-      return {
-        state: 'post',
-        label: '✓ post-LN block',
-        explain:
-          'The original 2017 wiring. LN sits on the trunk after each residual add. Gradient norm at the output grows with depth; it requires a learning-rate warmup of ~4–10k steps to train stably above L = 12 or so. No final LN needed.',
-      };
-    }
-    return {
-      state: 'inconsistent',
-      label: '✗ inconsistent: mixing pre and post',
-      explain:
-        'Real transformers pick one convention per block. Mixing pre-LN on one sub-layer and post-LN on the other produces an architecture that nobody trains, with the worst of both: needs warmup and still has no normalized output.',
-    };
-  });
+  /** A narrow phone has less than the 300 pixels this is drawn for. Everything moves closer together there, and nothing gets smaller to tap. */
+  let width = $state(300);
+  const line = $derived(0.213 * width);
+  const branch = $derived(0.707 * width);
+
+  let norm = $state<Norm>('none');
+  let isAround = $state(false);
+
+  const key = (n: Norm, around: boolean) => `${n} ${around}`;
+  const built = new SvelteSet([key('none', false)]);
+  function wire(n: Norm, around: boolean) {
+    norm = n;
+    isAround = around;
+    built.add(key(n, around));
+  }
+  const place = (n: Norm) => wire(norm === n ? 'none' : n, isAround);
+
+  const loss = $derived(LOSS[norm][isAround ? 'shortcut' : 'bare']);
+  const out = $derived(
+    isAround
+      ? norm === 'after' ? 'N(N(N(N(x + a_1) + m_1) + a_2) + m_2)' : 'x + a_1 + m_1 + a_2 + m_2'
+      : norm === 'after' ? 'N(m_2)' : 'm_2',
+  );
+  const says = $derived(
+    !isAround
+      ? 'Only what the last layer made. There is no way around any of them.'
+      : norm === 'after'
+        ? 'Everything is in there, and the bottom of it has been through four norms.'
+        : 'A plain sum. Everything that went in is still there, untouched.',
+  );
 </script>
 
 <div class="widget">
-  <div class="grid">
-    <div class="config-card">
-      <h4>sub-layer 1 (attention)</h4>
-      <label class="row">
-        <span class="row-label">LayerNorm</span>
-        <div class="seg">
-          <button class="seg-btn" class:active={ln1 === 'pre'} onclick={() => (ln1 = 'pre')}>pre</button>
-          <button class="seg-btn" class:active={ln1 === 'post'} onclick={() => (ln1 = 'post')}>post</button>
-          <button class="seg-btn" class:active={ln1 === 'off'} onclick={() => (ln1 = 'off')}>off</button>
-        </div>
-      </label>
-      <label class="row">
-        <span class="row-label">residual</span>
-        <div class="seg">
-          <button class="seg-btn" class:active={res1 === 'on'} onclick={() => (res1 = 'on')}>on</button>
-          <button class="seg-btn" class:active={res1 === 'off'} onclick={() => (res1 = 'off')}>off</button>
-        </div>
-      </label>
+  <p class="try">Two of the six ways to wire this block are good. Tap the dashed pieces and find them.</p>
+
+  <div class="sides">
+    <div class="diagram" bind:clientWidth={width}>
+      <svg {width} height="456" aria-hidden="true">
+        <path class="stream" d="M{line} 456V{HALVES[1].bottom - LEAVES}m0 {LEAVES - JOINS}V{HALVES[0].bottom - LEAVES}m0 {LEAVES - JOINS}V8" />
+        <path class="tip" d="M{line - 7} 14l7 -12l7 12z" />
+        {#each HALVES as { bottom } (bottom)}
+          <path class="branch" d="M{line} {bottom - LEAVES}H{branch}V{bottom - JOINS}H{line}" />
+          {#if isAround}
+            <path class="stream" d="M{line} {bottom - LEAVES}V{bottom - JOINS}" />
+            <circle cx={line} cy={bottom - JOINS} r="11" />
+            <path class="plus" d="M{line - 6} {bottom - JOINS}h12m-6 -6v12" />
+          {/if}
+        {/each}
+      </svg>
+      {#each HALVES as { name, bottom } (name)}
+        <button type="button" style:left="{line}px" style:top="{bottom - MIDDLE.after}px" aria-pressed={norm === 'after'} aria-label="LayerNorm after the {name}" onclick={() => place('after')}>LayerNorm</button>
+        <button type="button" style:left="{line}px" style:top="{bottom - MIDDLE.shortcut}px" aria-pressed={isAround} aria-label="shortcut around the {name}" onclick={() => wire(norm, !isAround)}>shortcut</button>
+        <span class="layer" style:left="{branch}px" style:top="{bottom - MIDDLE.layer}px">{name}</span>
+        <button type="button" style:left="{branch}px" style:top="{bottom - MIDDLE.front}px" aria-pressed={norm === 'front'} aria-label="LayerNorm in front of the {name}" onclick={() => place('front')}>LayerNorm</button>
+      {/each}
     </div>
 
-    <div class="config-card">
-      <h4>sub-layer 2 (FFN)</h4>
-      <label class="row">
-        <span class="row-label">LayerNorm</span>
-        <div class="seg">
-          <button class="seg-btn" class:active={ln2 === 'pre'} onclick={() => (ln2 = 'pre')}>pre</button>
-          <button class="seg-btn" class:active={ln2 === 'post'} onclick={() => (ln2 = 'post')}>post</button>
-          <button class="seg-btn" class:active={ln2 === 'off'} onclick={() => (ln2 = 'off')}>off</button>
-        </div>
-      </label>
-      <label class="row">
-        <span class="row-label">residual</span>
-        <div class="seg">
-          <button class="seg-btn" class:active={res2 === 'on'} onclick={() => (res2 = 'on')}>on</button>
-          <button class="seg-btn" class:active={res2 === 'off'} onclick={() => (res2 = 'off')}>off</button>
-        </div>
-      </label>
+    <div class="result">
+      <pre>{#each HALVES.toReversed() as { call }, i (call)}x = {#if norm === 'after'}<b class="norm">ln{i + 1}(</b>{/if}{#if isAround}<b class="sum">x + </b>{/if}{call}({#if norm === 'front'}<b class="norm">ln{i + 1}(</b>x<b class="norm">)</b>{:else}x{/if}){#if norm === 'after'}<b class="norm">)</b>{/if}{'\n'}{/each}</pre>
+      <div role="status">
+        <p>Two of these blocks in a row make</p>
+        <p class="out"><Tex math={out} /></p>
+        <p>{says}</p>
+        <p class="note"><Tex math="a" /> is a row that attention made, <Tex math="m" /> one from an MLP, and <Tex math="N" /> is a LayerNorm.</p>
+      </div>
+      <table>
+        <caption>Loss with four of them, trained</caption>
+        <thead>
+          <tr><th scope="col">LayerNorm</th>{#each COLUMNS as { name } (name)}<th scope="col">{name}</th>{/each}</tr>
+        </thead>
+        <tbody>
+          {#each [false, true] as around (around)}
+            <tr>
+              <th scope="row">{around ? 'shortcut' : 'no shortcut'}</th>
+              {#each COLUMNS as { norm: n } (n)}
+                <td class={{ here: n === norm && around === isAround }}>{built.has(key(n, around)) ? LOSS[n][around ? 'shortcut' : 'bare'].toFixed(2) : '?'}</td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
-  </div>
-
-  <pre class="code"><code>{code1}
-{code2}</code></pre>
-
-  <div class="verdict" data-state={verdict.state}>
-    <div class="verdict-label">{verdict.label}</div>
-    <div class="verdict-explain">{verdict.explain}</div>
   </div>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
-  }
-
-  .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 0.6rem;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .config-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.65rem 0.85rem;
-    background: color-mix(in srgb, var(--site-fg) 3%, transparent);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 8%, transparent);
-    border-radius: 12px;
-  }
-  .config-card h4 {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    font-weight: 700;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .row-label {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-  .seg-btn {
-    appearance: none;
-    border: 0;
-    padding: 0.3rem 0.65rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    background: transparent;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    transition: background 160ms ease;
-  }
-  .seg-btn + .seg-btn {
-    border-left: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-  }
-  .seg-btn.active {
-    background: color-mix(in srgb, var(--ink-sea) 18%, transparent);
-    color: var(--site-fg);
-    font-weight: 600;
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+
+  .sides { display: grid; gap: 1.25rem 2rem; justify-items: center; }
+  .sides > * { min-width: 0; }
+  @media (min-width: 680px) {
+    .sides { grid-template-columns: 300px minmax(0, 1fr); align-items: center; }
   }
 
-  .code {
-    margin: 0;
-    padding: 0.85rem 1rem;
-    background: color-mix(in srgb, var(--site-fg) 95%, var(--site-bg));
-    color: var(--site-bg);
-    border-radius: 12px;
-    overflow-x: auto;
+  .diagram { position: relative; width: min(300px, 100%); height: 456px; }
+  svg { display: block; }
+  path { fill: none; stroke-width: 3; stroke-linejoin: round; }
+  .stream { stroke: var(--ink-sea); }
+  .branch { stroke: color-mix(in srgb, var(--ink-sea) 45%, var(--demo-card)); }
+  .tip { fill: var(--ink-sea); }
+  circle { fill: var(--ink-sea-text); }
+  .plus { stroke: var(--on-ink); stroke-width: 2.5; }
+  .diagram :is(button, .layer) {
+    position: absolute;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 40%;
+    height: 44px;
+    padding: 0;
+    border-radius: var(--radius-pill);
+    font-size: 0.9375rem;
+    transform: translate(-50%, -50%);
   }
-  .code code {
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
-    line-height: 1.55;
-    white-space: pre;
-  }
+  button { border: 1.5px dashed var(--site-fg-muted); background: var(--demo-card); color: var(--site-fg-muted); cursor: pointer; }
+  button:hover { border-color: var(--river); color: var(--site-fg); }
+  button[aria-pressed='true'] { border: 1.5px solid var(--river); background: var(--river); color: var(--river-fg); }
+  .diagram .layer { height: 40px; border-radius: var(--radius-md); background: var(--ink-sea-text); color: var(--on-ink); font-weight: 600; }
 
-  .verdict {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.7rem 0.95rem;
-    border-radius: 12px;
-    border-left: 4px solid var(--site-fg-muted);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-  }
-  .verdict-label {
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--site-fg);
-  }
-  .verdict-explain {
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    color: var(--site-fg);
-    line-height: 1.55;
-  }
-  .verdict[data-state='pre'] {
-    border-left-color: var(--cta-hover);
-    background: color-mix(in srgb, var(--cta-hover) 10%, transparent);
-  }
-  .verdict[data-state='post'] {
-    border-left-color: var(--ink-sun);
-    background: color-mix(in srgb, var(--ink-sun) 12%, transparent);
-  }
-  .verdict[data-state='inconsistent'] {
-    border-left-color: var(--ink-orange);
-    background: color-mix(in srgb, var(--ink-orange) 12%, transparent);
-  }
-  .verdict[data-state='no-residual'],
-  .verdict[data-state='no-ln'] {
-    border-left-color: var(--ink-coral);
-    background: color-mix(in srgb, var(--ink-coral) 12%, transparent);
-  }
+  .result { display: grid; gap: 1rem; width: 100%; }
+  pre { margin: 0; padding: 0.8rem 1rem; overflow-x: auto; border-radius: var(--radius-lg); background: var(--demo-stage); color: var(--site-fg); font: 1rem/1.7 var(--font-mono); }
+  .norm { color: var(--ink-teal-text); }
+  .sum { color: var(--ink-sea-text); }
+  .result > div { display: grid; align-content: start; gap: 0.4rem; min-height: 11.5rem; }
+  .note { font-size: 0.875rem; color: var(--site-fg-muted); }
+  .out { font-size: clamp(0.8rem, 4.1vw, 1rem); }
+
+  table { display: table; width: 100%; margin: 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { padding-bottom: 0.3rem; text-align: left; font-weight: 600; }
+  :is(th, td) { padding: 0.35rem 0.4rem; border: 0; border-bottom: 1px solid var(--site-border); text-align: center; font-weight: 400; }
+  tr > :first-child { padding-left: 0; text-align: left; color: var(--site-fg-muted); }
+  td { font-weight: 600; }
+  .here { background: color-mix(in srgb, var(--ink-orange) 25%, transparent); }
 </style>

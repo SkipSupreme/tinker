@@ -1,8 +1,9 @@
 ---
 title: When your model memorizes the training set
 module: m13-training-dynamics
-summary: Train and validation curves are diagnostic instruments. Learn to read them, and learn why touching the test set is a sin.
-estimatedMinutes: 12
+summary: "A model can do well on its own examples by learning them by heart. Keep some text back that it never trains on, and two loss curves side by side tell you what's going wrong and what to try."
+transformer: "Your model trains on the first nine tenths of tiny Shakespeare and gets tested on the last tenth. In the run we recorded, its loss ends at 1.62 on the part it trains on and at 1.79 on the part it never sees."
+estimatedMinutes: 13
 order: 1
 conceptsCovered:
   - overfitting-underfitting
@@ -14,102 +15,134 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import LossCurveDoctor from '../../components/demos/LossCurveDoctor.svelte';
 
-<Step title="A 5-parameter and a 5000-parameter polynomial walk into a bar">
-Twenty noisy points on a roughly-quadratic curve. Fit a degree-2 polynomial to them: three parameters, intercept included. The fit is approximate. Some points sit above the curve, some below. It misses on purpose. Three parameters cannot memorize twenty points; there isn't enough wiggle room.
+<Step title="A curve with too much freedom">
+<LossCurveDoctor show="fit" client:visible />
 
-Now fit a degree-19 polynomial to the same twenty points. It hits every one. It contorts itself between them with bumps and dips that exist only because they happen to fall between data points. It is *perfect* on the training set.
+The curve is a model, and the numbers in it are its weights. With two of them it's a straight line, with three it can bend once, and with ten it can go through all ten of its points. So the blue miss goes down with every number you add, all the way to 0.
 
-Ask each fit to predict point twenty-one. Which one is closer?
+The teal points come from the same place, but the curve never got to see them. On those it does best with three or four numbers. With ten it's hopeless.
 
-The boring quadratic.
-
-That is the entire module in one paragraph.
+There's a smooth curve behind all of these points, with some noise on top. The first few numbers go into getting the smooth part right. After that the only thing left to learn is the noise, and the next ten points come with other noise.
 </Step>
 
-<Step title="Bias and variance: the two ways to be wrong">
-The expected squared error of a model on test data, averaged over which training set you happened to draw, decomposes into three pieces:
+<Step title="Two ways to be wrong">
+With one or two numbers, the curve is too stiff. It misses its own points and the new ones by about the same amount. That's called **underfitting**. With ten it's perfect on its own points and far off on the others, and that's **overfitting**.
 
-$$
-\mathbb{E}\!\left[(y - \hat{f}(x))^2\right] \;=\; \sigma^2 \;+\; \text{bias}^2 \;+\; \text{variance}.
-$$
-
-- **$\sigma^2$**: irreducible noise in the data itself. You cannot fix this without better data.
-- **bias**: how wrong your model class is on average. A linear model trying to fit a parabola has high bias before noise gets anywhere near it.
-- **variance**: how much your fit jumps when you swap in a different training set. A degree-19 polynomial has huge variance: twenty fresh noisy points produce a wildly different curve.
-
-Simple model: high bias, low variance. Flexible model: low bias, high variance. The whole sport is finding a sweet spot in between.
+Press *Ten other points* a few times with the curve at 2, and then at 10. The stiff one hardly moves. The loose one looks different every time, because it follows whatever noise it happened to get. Those are the two mistakes from Module 8. Too stiff is bias, and too loose is variance.
 </Step>
 
-<Step title="Two failure modes, both bad">
-**Underfitting.** Train loss is high, validation loss is high. Your model is too limited to fit the data. Make it bigger, train it longer, give it richer features.
+<StepChoice
+  id="when-your-model-memorizes#which-model-to-keep"
+  title="Which one do you keep?"
+  single
+  hint="What is the model going to be used on?"
+  why="It'll be used on new text, and on new text B is better by more than 1. The 0.40 only says how well A remembers what it has read."
+>
+You trained two models on the same text. Model A has a loss of 0.40 on that text and 2.90 on text it has never seen. Model B has 1.70 and 1.80. Which one do you use?
 
-**Overfitting.** Train loss is low, validation loss is high. Your model fit the training set plus the noise that came stapled to it. Add regularization, get more data, or stop training earlier.
+<Choice why="That's its loss on text it has read many times. Nobody needs help with that text.">A, because 0.40 is by far the lowest loss</Choice>
+<Choice correct>B</Choice>
+<Choice why="The gap is how much of what it learned is no use on other text.">A, because the bigger gap shows how much it has learned</Choice>
+</StepChoice>
 
-The diagnosis lives in the *gap*. If train error is 0.05 and validation error is 0.50, the model memorized something it shouldn't have. The gap *is* the diagnosis.
+<Step title="Keep some of it back">
+A loss on text the model trains on can't tell you whether it's learning or memorizing. So before training starts, you put part of the text away and never train on it. The loss on that part is the **held-out loss**, or validation loss.
+
+You'll use it for every decision. Which size of model, which learning rate, when to stop. And each time you pick the best of several, you also pick the luckiest.
 </Step>
 
 <StepCheck
-  id="when-your-model-memorizes#gen-gap-train-0-05-val-0-5"
-  title="Generalization gap"
-  prompt="gap = "
-  answer={0.45}
-  tolerance={0.001}
-  hint="Generalization gap = val_loss − train_loss."
+  id="when-your-model-memorizes#best-of-fifty"
+  title="The best of fifty"
+  prompt="expected score ="
+  answer={50}
+  hint="What does that model do when a question comes in?"
+  why="It flips a coin, so it gets half of them. The luckiest of 50 usually ends up with about 61, and luck doesn't come along to the next test."
+  mistakes={{
+    61: "That's what the luckiest of 50 got. It still answers by flipping a coin.",
+    55.5: "That's halfway between its score and a coin flip. Its old score doesn't help it here at all."
+  }}
 >
-Train loss = 0.05. Validation loss = 0.50. **What is the generalization gap?**
+Fifty models each answer the same 100 yes-or-no questions, and all of them do it by flipping a coin. The best one gets 61 right. You keep that one and give it 100 new questions. How many do you expect it to get right?
 </StepCheck>
 
-<Step title="Three jobs, three sets">
-You need three disjoint subsets of your data, each doing a different job:
+<Step title="A third pile">
+That's why careful people keep a third pile, the **test set**, and use it once, at the very end, when there's nothing left to choose. The score on that one is the one you tell people about.
 
-- **Training set.** Fits the model's parameters. The optimizer sees these examples; gradients come from them.
-- **Validation set.** Picks hyperparameters and architectures. You train ten models with different learning rates and pick the best validation loss. The *model* never learns from these examples directly. *You* do.
-- **Test set.** Reports the final number. You touch it once, at the end. You never let it touch your decision-making before that.
-
-If you peek at the test set every time you re-train, you have turned it into a second validation set. Now you have nothing left to honestly report.
+The run you'll do at the end has only two piles. The first nine tenths of the text are for training and the last tenth is held out. That's fine for one run. Try fifty recipes, though, and the best of them will look a little better than it is.
 </Step>
 
-<Step title="The cardinal sin">
-A team reports 92% test accuracy on a public benchmark. Sounds great.
-
-After publication, somebody finds out they ran 50 different learning-rate schedules and reported the best one. Each run was scored on the test set. They picked the maximum.
-
-The 92% is no longer an unbiased estimate of generalization. It is the *maximum* of 50 noisy estimates. With enough runs you can hit 92% by luck on a model that genuinely averages 87. The reported number is a lottery winner.
-
-The fix is not elaborate. Lock your hyperparameter sweep to the validation set. Touch the test set once, after everything is decided. Treat it like a sealed envelope.
-</Step>
-
-<StepCheck
-  id="when-your-model-memorizes#test-set-size-15-percent-10k"
-  title="The split"
-  prompt="test = "
-  answer={1500}
-  tolerance={0}
-  hint="15% of 10,000."
->
-You have 10,000 labeled examples and want a 70/15/15 split. **How many examples go in the test set?**
-</StepCheck>
-
-<Step title="The shape of failure">
-Train and validation curves over training steps tell you exactly what's going wrong. Five canonical shapes you should recognize on sight:
-
-1. **Clean fit.** Both curves drop, both plateau, the gap stays small. Ship it.
-2. **Overfitting fork.** Train keeps dropping; validation bottoms out and starts *climbing*. The fork point is where you should have stopped. That's early stopping.
-3. **Plateau.** Both curves stop dropping at a high value. Underfitting, or an optimization problem (too small a learning rate, too small a model, dead activations).
-4. **Divergence spike.** Loss is dropping; suddenly it shoots up to a huge number, often NaN. Learning rate too high, missing warmup, exploded gradient.
-5. **Dead curve.** Loss never moves from its initial value. The network is not learning at all. Almost always bad initialization, or the wrong loss for the problem.
-
-Read curves the way a doctor reads a chart. The shape tells you what the bug is, before you've even looked at code.
-
+<Step title="Five runs to look at">
 <LossCurveDoctor client:visible />
 
-Six unlabeled cases. Pick the diagnosis, get feedback. The point is the *perception* skill: pattern-match the shape before you know what fixed it.
+All five are real. They're from the model you'll train at the end of this course, or from a tiny copy of it, with something changed each time.
+
+| What you see | What it is | What to try |
+|---|---|---|
+| The line falls and the dots turn back up | Overfitting | More data, dropout, stopping sooner |
+| Both level off too high, close together | Underfitting | A bigger model, more steps |
+| It was fine, and then it jumps | Divergence | A lower learning rate, clipping |
+| It never moves | Dead | Find out what cuts the slopes off |
+| Both come down, with a small gap | Healthy | Nothing |
+
+Always look at both curves. Go by the line alone, and the first of these runs is the best of all five.
 </Step>
 
-<Step title="What you'll do with this">
-You will train a tiny char-level transformer later in this course. You will watch its train and validation loss in real time. The next four lessons hand you the tools (regularization, initialization, normalization, residuals) that turn each of the failure shapes above back into a clean fit.
+<StepCheck
+  id="when-your-model-memorizes#three-tests-without-a-new-low"
+  title="When to stop"
+  prompt="step"
+  answer={1800}
+  hint="Go through the tests in order, and keep an eye on the lowest one so far."
+  why="The lowest is 2.37, at step 900. The next three tests don't beat it, and the third of those is at step 1,800. You only find out that it was the lowest once you're past it, so you save the model on the way and go back to that copy."
+  mistakes={{
+    900: "That's the copy you'll want to keep. When you get there, nobody knows yet that it won't get any better.",
+    1200: "That's the first test that doesn't beat the best one. It takes three in a row."
+  }}
+>
+You train a model on a short text, and every 300 steps you test it on text it has never seen. The training stops by itself once three tests in a row haven't beaten the best one so far. The tests come out as 2.49, 2.40, 2.37, 2.42, 2.53 and 2.63. At which step does it stop?
+</StepCheck>
 
-Recognizing the failure shape *while it is happening* is the diagnostic skill. The rest of this module is the toolbox.
+<StepChoice
+  id="when-your-model-memorizes#both-losses-level-off"
+  title="Stuck at 2.5"
+  single
+  hint="How big is the gap between the two losses?"
+  why="It does no better on the text it has read than on new text, so it isn't memorizing. It has learned what it can hold, and to do better it needs room for more."
+>
+Your model's loss has leveled off at 2.5 on the text it trains on, and also at 2.5 on text it has never seen. You know a good model gets to 1.8. What do you try?
+
+<Choice correct>A bigger model</Choice>
+<Choice why="More text helps a model that does well on its own text and badly on new text. This one does equally badly on both.">More text to train on</Choice>
+<Choice why="That's for a held-out loss that has turned back up. This one is as low as it has ever been.">Stopping the training earlier</Choice>
+</StepChoice>
+
+<Step title="More to read">
+For a model that memorizes, nothing beats more data. We gave the same model less and less of the text, and trained it for 2,000 steps every time. These are losses on text it never saw.
+
+| It could read | At its best | At the end |
+|---|---|---|
+| 5,000 characters | 2.83, at step 100 | 6.28 |
+| 20,000 | 2.56, at step 300 | 4.67 |
+| 50,000 | 2.37, at step 900 | 2.67 |
+| 200,000 | 2.09, at step 1,800 | 2.09 |
+| All of it, a million | 1.79, at the end | 1.79 |
+
+Stopping early saves a run like the first ones from getting worse. It can't make up for what the model never got to read.
+</Step>
+
+<Step title="Bigger, and better again">
+There's a twist. Your curve was at its worst with ten numbers for ten points, when it could only just get through all of them. Give a model far more numbers than that, and on new data it can get better again. [Belkin and colleagues](https://arxiv.org/abs/1812.11118) described this in 2018, and [Nakkiran and colleagues](https://arxiv.org/abs/1912.02292) found it in modern networks a year later. It's called **double descent**.
+
+So "too many numbers" is a good first guess when a model memorizes. It isn't a law.
+</Step>
+
+<Step title="What yours will look like">
+Your model has 206,016 numbers and a million characters to read. In our run it ended at 1.62 on the text it trains on, and at 1.79 on the part it never sees. When you get a gap of about that size, leave it alone.
+
+You'll draw these curves yourself at the end of this course, and [four broken runs](/lessons/watch-it-learn/) are waiting there for you to name. Until then, the next lessons are about where the medicine comes from, and why some of it is already built into your model.
 </Step>

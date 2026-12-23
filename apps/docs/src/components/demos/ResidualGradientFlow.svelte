@@ -1,282 +1,151 @@
 <script lang="ts">
-  interface Props {
-    /** Number of stacked sub-blocks. */
-    depth?: number;
-    /** Initial state of the residual shortcut. */
-    initialResidual?: boolean;
-    /** Initial activation function. */
-    initialActivation?: 'tanh' | 'relu';
-  }
+  /**
+   * Thirty layers with random weights, wired up in three ways. The numbers are run
+   * forward and the slopes backward for real, and one slider says how big the weights are.
+   */
+  import { Mafs, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { sizesOf, WIDTH } from './deep-stack';
+  import { fmt } from './row-vectors';
 
-  let {
-    depth = 12,
-    initialResidual = true,
-    initialActivation = 'tanh',
-  }: Props = $props();
+  const LAYERS = 30;
+  const WIRINGS = [
+    { name: 'Layer after layer', math: 'x \\to F(x)', shortcut: false, norm: false },
+    { name: 'With shortcuts', math: 'x \\to x + F(x)', shortcut: true, norm: false },
+    { name: 'Shortcuts and LayerNorm', math: 'x \\to x + F(\\text{norm}(x))', shortcut: true, norm: true },
+  ];
 
-  let residual: boolean = $state(initialResidual);
-  let activation: 'tanh' | 'relu' = $state(initialActivation);
+  let at = $state(0);
+  /** The slider moves in powers of ten, from 0.01 to 0.5. */
+  let power = $state(-1.3);
+  const spread = $derived(10 ** power);
+  const wiring = $derived(WIRINGS[at]);
+  const sizes = $derived(sizesOf({ layers: LAYERS, spread, bend: 'ReLU', shortcut: wiring.shortcut, norm: wiring.norm }));
+  const lines = $derived([
+    { ink: 'sea', name: 'numbers going forward', change: sizes.forward[LAYERS] / sizes.forward[0], sizes: sizes.forward },
+    { ink: 'red', name: 'slopes coming back', change: sizes.backward[0], sizes: sizes.backward },
+  ]);
 
-  // Per-layer multiplicative factor on gradient magnitude during backprop.
-  // Numbers are pedagogical, chosen so the lesson's "ten to twenty orders
-  // of magnitude" claim shows up at depth ~12 with no residual + tanh.
-  function factor(): number {
-    if (residual) {
-      // Identity path dominates: ∂h_i/∂h_{i-1} ≈ I + small. Gradient roughly preserved.
-      return activation === 'tanh' ? 1.02 : 1.05;
-    }
-    // No identity path: ∂h_i/∂h_{i-1} = W · diag(act'(z)). Saturation kills tanh harder.
-    return activation === 'tanh' ? 0.20 : 0.55;
-  }
+  const rounded = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 1 });
+  /** How far a change is from none at all, in powers of ten. */
+  const far = (change: number) => Math.abs(Math.log10(change));
 
-  // Gradient magnitude at the input of layer k (1-indexed from the top, where
-  // the loss is). At the top (loss layer), magnitude = 1 by convention.
-  // At the bottom (input), magnitude = factor^depth.
-  const grads = $derived.by(() => {
-    const f = factor();
-    const out: number[] = [];
-    for (let i = 0; i < depth; i++) {
-      // Layer i counted from the top (i=0 is closest to loss; i=depth-1 is input layer).
-      out.push(Math.pow(f, i + 1));
-    }
-    return out;
-  });
-
-  // Convert gradient magnitude to a log10 bar fraction. Range [10^-25, 10^2].
-  const LOG_MIN = -25;
-  const LOG_MAX = 2;
-  function barWidth(g: number): string {
-    if (g <= 0) return '0%';
-    const lg = Math.log10(g);
-    const t = (lg - LOG_MIN) / (LOG_MAX - LOG_MIN);
-    return `${Math.max(0, Math.min(100, t * 100)).toFixed(2)}%`;
-  }
-  function fmtSci(g: number): string {
-    if (g <= 0) return '0';
-    if (g >= 0.01 && g <= 100) return g.toFixed(3);
-    return g.toExponential(1);
-  }
-
-  const inputGrad = $derived(grads[grads.length - 1]);
-  const ratio = $derived(grads[0] / grads[grads.length - 1]);
-  const ordersOfMag = $derived(Math.log10(ratio));
-
-  const dead = $derived(inputGrad < 1e-6);
+  // Drawing. A line that leaves the chart stops at its edge, and doesn't run through the numbers there.
+  const inside = $props.id();
+  let width = $state(740);
+  const perPx = $derived(LAYERS / (width - 70));
+  const xRange = $derived<Vec2>([-50 * perPx, LAYERS + 20 * perPx]);
+  /** A phone gets a taller chart. Up and across have nothing to do with each other here, so nothing is distorted. */
+  const tall = $derived(width < 480 ? 1.8 : 1);
 </script>
 
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">depth</span>
-      <span class="meta-val">{depth}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">∂L/∂x at layer 1</span>
-      <span class="meta-val" class:dead>{fmtSci(inputGrad)}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">orders of magnitude lost</span>
-      <span class="meta-val" class:dead={ordersOfMag > 6}>
-        {ordersOfMag >= 0 ? `−${ordersOfMag.toFixed(1)}` : `+${(-ordersOfMag).toFixed(1)}`}
-      </span>
-    </div>
-  </header>
+  <p class="try">Make the weights much too small, then much too big. Which wiring can take both?</p>
 
-  <div class="stack" role="figure" aria-label="Gradient magnitude at each layer of a deep network, drawn in log scale.">
-    <div class="stack-axis" aria-hidden="true">
-      <span>10⁻²⁵</span>
-      <span>10⁻²⁰</span>
-      <span>10⁻¹⁵</span>
-      <span>10⁻¹⁰</span>
-      <span>10⁻⁵</span>
-      <span>10⁰</span>
-    </div>
-    {#each grads as g, i}
-      {@const layerNum = depth - i}
-      <div class="row" class:loss-side={i === 0} class:input-side={i === depth - 1}>
-        <span class="row-label">
-          {#if i === 0}
-            ↑ loss
-          {:else if i === depth - 1}
-            ↓ input
-          {:else}
-            layer {layerNum}
-          {/if}
-        </span>
-        <div class="bar-track">
-          <div
-            class="bar"
-            class:dead={g < 1e-6}
-            class:hot={g > 10}
-            style="width:{barWidth(g)};"
-          ></div>
-          <span class="bar-num">{fmtSci(g)}</span>
-        </div>
-      </div>
+  <div class="chips" role="group" aria-label="How the layers are wired up">
+    {#each WIRINGS as { name }, k (name)}
+      <button type="button" aria-pressed={k === at} onclick={() => (at = k)}>{name}</button>
     {/each}
   </div>
 
-  <div class="controls">
-    <div class="ctl-row">
-      <button
-        type="button"
-        class="btn btn-toggle"
-        class:active={residual}
-        onclick={() => (residual = !residual)}
-      >
-        {residual ? 'residuals: ON' : 'residuals: OFF'}
-      </button>
-      <div class="seg">
-        <button
-          type="button"
-          class="seg-btn"
-          class:active={activation === 'tanh'}
-          onclick={() => (activation = 'tanh')}
-        >tanh</button>
-        <button
-          type="button"
-          class="seg-btn"
-          class:active={activation === 'relu'}
-          onclick={() => (activation = 'relu')}
-        >ReLU</button>
-      </div>
+  <div>
+    <p class="caption"><span>every layer does <Tex math={wiring.math} /></span><span>up: how big they typically are, across: layer</span></p>
+    <div class="stage" bind:clientWidth={width}>
+      <Mafs width={740} height={320 * tall} viewBox={{ x: xRange, y: [-18.5, 17] }} preserveAspectRatio={false} label="How big the numbers are after each of thirty layers, and how big the slopes are on the way back">
+        {#each [-15, -10, -5, 0, 5, 10, 15] as y (y)}
+          <path d="M0 {y}H{LAYERS}" class={y === 0 ? 'axis' : 'grid'} />
+          <Text x={xRange[0] / 2} {y} latex={y === 0 ? '1' : `10^{${y}}`} size={14} />
+        {/each}
+        {#each [0, 5, 10, 15, 20, 25, 30] as x (x)}
+          <path d="M{x} -15V15" class="grid" />
+          <Text {x} y={-17} latex={String(x)} size={14} />
+        {/each}
+        <clipPath id={inside}><rect x="0" y="-15" width={LAYERS} height="30" /></clipPath>
+        {#each lines as { ink, sizes: line }, i (ink)}
+          <path clip-path="url(#{inside})" d="M{line.map((size, l) => `${l} ${Math.log10(size)}`).join('L')}" class="line" class:under={i === 0} stroke="var(--ink-{ink})" />
+        {/each}
+      </Mafs>
     </div>
   </div>
 
-  <p class="caption">
-    Each row is one layer; bar width is its gradient magnitude on a log₁₀
-    axis. Backprop multiplies by ∂h<sub>i</sub>/∂h<sub>i−1</sub> at each
-    step. Without residuals, that Jacobian shrinks the gradient at every
-    layer (worse for tanh than ReLU); by the time you reach the input,
-    the signal is gone. Flip residuals ON and ∂h<sub>i</sub>/∂h<sub>i−1</sub>
-    becomes <em>I + ∂F/∂x</em> ≈ <em>I</em>, and the gradient cruises
-    through unchanged. The identity term in the Jacobian is the entire
-    point.
-  </p>
+  <div class="sliders">
+    <label>
+      <span>weights with <Tex math="\sigma" /> = {fmt(spread, 3)}</span>
+      <input type="range" min="-2" max="-0.3" step="0.02" bind:value={power} aria-label="Standard deviation of the weights" aria-valuetext={fmt(spread, 3)} />
+    </label>
+  </div>
+
+  <dl role="status">
+    {#each lines as { ink, name, change } (ink)}
+      <div>
+        <dt><i class={ink}></i>{name}</dt>
+        <dd>
+          {#if far(change) < 0.5}
+            about the same size
+          {:else}
+            {#if far(change) < 4}{rounded.format(10 ** far(change))}{:else}<Tex math={`10^{${Math.round(far(change))}}`} />{/if}
+            times {change > 1 ? 'bigger' : 'smaller'}
+          {/if}
+        </dd>
+      </div>
+    {/each}
+  </dl>
+  <p class="note">{WIDTH} numbers in every layer, with a ReLU. The weights are random draws around 0, before any training.</p>
 </div>
 
 <style>
+  /* One column that never asks how wide its content is. Safari measures that once and keeps the answer, even when the words change. */
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .meta-val.dead { color: var(--ink-coral); }
-
-  .stack {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 0.6rem 0.85rem 0.85rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .stack-axis {
-    display: flex;
-    justify-content: space-between;
-    padding: 0 0 0.45rem 5.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    color: var(--site-fg-muted);
-  }
-
-  .row {
     display: grid;
-    grid-template-columns: 5rem 1fr;
-    gap: 0.55rem;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .row-label {
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--site-fg-muted);
-    text-align: right;
-  }
-  .row.loss-side .row-label { color: var(--ink-sea); font-weight: 600; }
-  .row.input-side .row-label { color: var(--ink-coral); font-weight: 600; }
-
-  .bar-track {
-    position: relative;
-    height: 16px;
-    background: color-mix(in srgb, var(--site-fg) 5%, transparent);
-    border-radius: 4px;
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--site-fg-muted); }
+  .stage {
     overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .bar {
-    height: 100%;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--ink-red) 60%, transparent),
-      var(--ink-red)
-    );
-    border-radius: 4px;
-    transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  .bar.dead {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--ink-coral) 30%, transparent),
-      var(--ink-coral)
-    );
-  }
-  .bar.hot {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--ink-sun) 60%, transparent),
-      var(--ink-sun)
-    );
-  }
-  .bar-num {
-    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-    font-family: var(--font-mono); font-size: 0.68rem;
+  .stage :global(svg) { width: 100%; height: auto; }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .grid { stroke: var(--mafs-grid-color); }
+  .axis { stroke: var(--mafs-line-color); stroke-dasharray: 5 5; }
+  .line { stroke-width: 2.5; stroke-linejoin: round; }
+  /* Wide enough to show on both sides when the other line lies on top of it. */
+  .under { stroke-width: 5.5; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-    text-shadow: 0 0 2px var(--demo-stage);
-    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    cursor: pointer;
   }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .controls { display: flex; flex-direction: column; gap: 0.4rem; }
-  .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-  .btn {
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: transparent; color: var(--site-fg);
-    border-radius: 999px; padding: 0.35rem 0.85rem;
-    font-size: 0.83rem; font-weight: 600; cursor: pointer;
-    transition: background 160ms ease, transform 120ms ease, border-color 160ms ease;
-  }
-  .btn:hover { transform: translateY(-1px); border-color: var(--site-fg); }
-  .btn-toggle.active { background: var(--cta); color: var(--cta-fg); border-color: var(--cta); }
+  .sliders label { display: grid; grid-template-columns: 13rem 1fr; align-items: center; font-variant-numeric: tabular-nums; }
 
-  .seg {
-    display: inline-flex; gap: 0;
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    border-radius: 999px; padding: 3px;
-  }
-  .seg-btn {
-    border: none; background: transparent; color: var(--site-fg-muted);
-    padding: 0.32rem 0.85rem; border-radius: 999px; cursor: pointer;
-    font-size: 0.83rem; font-weight: 600;
-    transition: background 160ms ease, color 160ms ease;
-  }
-  .seg-btn.active { background: var(--ink-red); color: var(--on-color-fg); }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; }
+  dd { font-weight: 700; text-align: right; }
+  dt i { display: inline-block; width: 18px; height: 3px; margin-right: 0.6rem; border-radius: 2px; vertical-align: middle; }
+  i.sea { background: var(--ink-sea); }
+  i.red { background: var(--ink-red); }
+  .note { font-size: 0.9rem; color: var(--site-fg-muted); }
 
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
+  @media (max-width: 30rem) {
+    .sliders label { grid-template-columns: 1fr; }
+    dl div { grid-template-columns: minmax(0, 1fr); }
+    dd { padding-left: calc(18px + 0.6rem); text-align: left; }
   }
-  .caption em {
-    color: var(--site-fg); font-style: normal;
-    font-family: var(--font-mono); font-size: 0.85em;
-  }
-
-  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
 </style>

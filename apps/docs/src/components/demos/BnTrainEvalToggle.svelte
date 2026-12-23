@@ -1,349 +1,262 @@
 <script lang="ts">
+  /**
+   * Which numbers does yours get measured against? In a batch it depends on the
+   * company, and in a table of characters it depends on whether you average down
+   * a column or along a row.
+   */
+  import { Mafs, MovablePoint, Tex, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { boxMuller, seededRng } from '../../lib/m18/engine/rng';
+  import { mean, spread } from './chance';
+  import { clamp, fmt, tenths } from './row-vectors';
+
   interface Props {
-    /** True feature distribution N(μ_true, σ_true). */
-    muTrue?: number;
-    sigmaTrue?: number;
-    /** Test-point feature value to normalize. */
-    testValue?: number;
-    /** EMA momentum for the running stats. */
-    alpha?: number;
+    /**
+     * batch  one number to drag, and the batch it comes with
+     * axes   a table of numbers, normalized down the columns or along the rows
+     */
+    show?: 'batch' | 'axes';
   }
+  let { show = 'batch' }: Props = $props();
 
-  let {
-    muTrue = 4.5,
-    sigmaTrue = 1.4,
-    testValue = 7.0,
-    alpha = 0.1,
-  }: Props = $props();
+  /** The same as in PyTorch and in the capstone. It keeps a batch of one from dividing by 0. */
+  const EPSILON = 1e-5;
+  const normalize = (x: number, middle: number, wide: number) => (x - middle) / Math.sqrt(wide * wide + EPSILON);
 
-  const EPS = 1e-5;
-
-  let mode: 'train' | 'eval' = $state('train');
-  let batchSize: number = $state(8);
-  let batch: number[] = $state(sampleBatch(8));
-  let muRun: number = $state(muTrue);
-  let varRun: number = $state(sigmaTrue * sigmaTrue);
-  let stepsTaken: number = $state(0);
-
-  function sampleBatch(n: number): number[] {
-    const out = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      // Box–Muller
-      const u = Math.random() || 1e-9;
-      const v = Math.random() || 1e-9;
-      out[i] = muTrue + sigmaTrue * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  // batch
+  /** What this feature is like over all the training data, and so what BatchNorm's stored averages settle at. */
+  const STORED = { middle: 4.5, wide: 1.4 };
+  let training = $state(true);
+  let size = $state(8);
+  let turn = $state(1);
+  let mine = $state(7);
+  const others = $derived.by(() => {
+    const dice = seededRng(`batch ${turn}`);
+    const drawn: number[] = [];
+    while (drawn.length < 31) {
+      const x = STORED.middle + STORED.wide * boxMuller(dice)[0];
+      if (x > 0.3 && x < 9.7) drawn.push(x);
     }
-    return out;
-  }
-
-  // Recompute the batch whenever the size changes.
-  let lastBatchSize = batchSize;
-  $effect(() => {
-    if (batchSize !== lastBatchSize) {
-      lastBatchSize = batchSize;
-      batch = sampleBatch(batchSize);
-    }
+    return drawn;
   });
+  const batch = $derived(training ? [mine, ...others.slice(0, size - 1)] : [mine]);
+  const middle = $derived(training ? mean(batch) : STORED.middle);
+  const wide = $derived(training ? spread(batch) : STORED.wide);
+  const out = $derived(normalize(mine, middle, wide));
 
-  const muBatch = $derived.by(() => {
-    if (batch.length === 0) return 0;
-    return batch.reduce((a, b) => a + b, 0) / batch.length;
-  });
-  const varBatch = $derived.by(() => {
-    if (batch.length === 0) return 0;
-    const m = muBatch;
-    return batch.reduce((s, x) => s + (x - m) * (x - m), 0) / batch.length;
-  });
+  /** Both number lines are as wide as the chart. The lower one runs from -4 to 4. */
+  const below = (z: number) => 5 + 1.25 * z;
+  const [TOP, LOW] = [3, 0.6];
+  const alongTop: Constraint = ([x]) => [clamp(tenths(x), 0.2, 9.8), TOP];
+  let width = $state(740);
+  const dot = $derived<Vec2>([(10.8 * 5) / width, (4.4 * 5) / 260]);
 
-  // Normalized values
-  const xhatTrain = $derived((testValue - muBatch) / Math.sqrt(varBatch + EPS));
-  const xhatEval = $derived((testValue - muRun) / Math.sqrt(varRun + EPS));
-  const xhatActive = $derived(mode === 'train' ? xhatTrain : xhatEval);
-
-  function trainingStep(): void {
-    // Apply EMA update of running stats from the current batch, then resample.
-    muRun = (1 - alpha) * muRun + alpha * muBatch;
-    varRun = (1 - alpha) * varRun + alpha * varBatch;
-    stepsTaken += 1;
-    batch = sampleBatch(batchSize);
-  }
-
-  function resetRunning(): void {
-    muRun = 0;
-    varRun = 1;
-    stepsTaken = 0;
-    batch = sampleBatch(batchSize);
-  }
-
-  function reseedBatch(): void {
-    batch = sampleBatch(batchSize);
-  }
-
-  // Number-line geometry
-  const X_MIN = 0;
-  const X_MAX = 10;
-  function xToPct(x: number): number {
-    return Math.max(0, Math.min(100, ((x - X_MIN) / (X_MAX - X_MIN)) * 100));
-  }
-
-  const fmt = (n: number, d = 3) => {
-    if (!Number.isFinite(n)) return '∞';
-    if (Math.abs(n) > 1e4) return n.toExponential(2);
-    return n.toFixed(d);
-  };
-
-  const collapsed = $derived(
-    mode === 'train' && batchSize === 1 && Math.abs(xhatTrain) < 1e-2,
-  );
+  // axes
+  const NAMES = ['t', 'h', 'e', '␣'];
+  /** Arranged by hand, so that every row and every column has something to say. */
+  const START = [
+    [2.1, -0.6, 0.9, 3.0, -1.4],
+    [0.4, 1.7, -2.2, 0.8, 1.3],
+    [-1.1, 0.5, 1.6, -0.3, 2.4],
+    [1.2, -1.9, 0.2, 1.1, -0.7],
+  ];
+  const [ROW, COLUMN] = [1, 2];
+  let along = $state<'column' | 'row'>('column');
+  let changed = $state(START[ROW][COLUMN]);
+  const table = $derived(START.map((row, r) => row.map((x, c) => (r === ROW && c === COLUMN ? changed : x))));
+  const normalizeAll = (rows: number[][], way: 'column' | 'row') =>
+    rows.map((row) => row.map((x, c) => {
+      const company = way === 'row' ? row : rows.map((other) => other[c]);
+      return normalize(x, mean(company), spread(company));
+    }));
+  const result = $derived(normalizeAll(table, along));
+  const before = $derived(normalizeAll(START, along));
+  const noticed = (r: number, c: number) => Math.abs(result[r][c] - before[r][c]) > 0.005;
+  const count = $derived(result.flat().filter((_, k) => noticed(Math.floor(k / 5), k % 5)).length);
 </script>
 
 <div class="widget">
-  <div class="seg">
-    <button
-      type="button"
-      class="seg-btn"
-      class:active={mode === 'train'}
-      onclick={() => (mode = 'train')}
-    >train mode</button>
-    <button
-      type="button"
-      class="seg-btn"
-      class:active={mode === 'eval'}
-      onclick={() => (mode = 'eval')}
-    >eval mode</button>
-  </div>
+  {#if show === 'batch'}
+    <p class="try">The orange number is yours. Shrink its batch step by step, and drag it every time.</p>
 
-  <div class="strip">
-    <div class="track" aria-hidden="true">
-      {#each [0, 2, 4, 6, 8, 10] as tick}
-        <div class="tick" style="left:{xToPct(tick)}%">
-          <span class="tick-label">{tick}</span>
-        </div>
-      {/each}
-      <!-- batch points -->
-      {#each batch as b}
-        <div class="dot dot-batch" style="left:{xToPct(b)}%" title={`batch sample = ${b.toFixed(2)}`}></div>
-      {/each}
-      <!-- batch mean marker -->
-      <div class="marker marker-batch" style="left:{xToPct(muBatch)}%" title="μ_B">
-        <span class="marker-label">μ_B</span>
-      </div>
-      <!-- running mean marker -->
-      <div class="marker marker-run" style="left:{xToPct(muRun)}%" title="μ_run">
-        <span class="marker-label">μ_run</span>
-      </div>
-      <!-- test point -->
-      <div class="dot dot-test" style="left:{xToPct(testValue)}%" title={`test point x = ${testValue}`}>
-        <span class="dot-label">x = {testValue}</span>
+    <div class="chips" role="group" aria-label="What BatchNorm measures against">
+      <button type="button" aria-pressed={training} onclick={() => (training = true)}>In training</button>
+      <button type="button" aria-pressed={!training} onclick={() => (training = false)}>In use</button>
+    </div>
+
+    <div>
+      <p class="caption"><span>top: what comes in, with the mean and one <Tex math="\sigma" /> either side</span><span>bottom: what comes out</span></p>
+      <div class="stage" bind:clientWidth={width}>
+        <Mafs width={740} height={260} viewBox={{ x: [-0.4, 10.4], y: [-0.4, 4] }} preserveAspectRatio={false} label="The numbers in a batch on one number line, and what they become on another">
+          <path d="M0 {TOP}H10M0 {LOW}H10" class="axis" />
+          <rect x={middle - wide} y={TOP - 0.13} width={2 * wide} height="0.26" class="band" />
+          <path d="M{middle} {TOP - 0.3}V{TOP + 0.3}" class="middle" />
+          {#each [0, 2, 4, 6, 8, 10] as x (x)}<Text {x} y={TOP + 0.62} latex={String(x)} size={14} />{/each}
+          {#each [-4, -2, 0, 2, 4] as z (z)}
+            <path d="M{below(z)} {LOW - 0.1}V{LOW + 0.1}" class="axis" />
+            <Text x={below(z)} y={LOW - 0.55} latex={String(z)} size={14} />
+          {/each}
+          {#each batch.slice(1) as x, k (k)}
+            <path d="M{x} {TOP}L{below(normalize(x, middle, wide))} {LOW}" class="way" />
+            <ellipse cx={x} cy={TOP} rx={dot[0]} ry={dot[1]} class="other" />
+            <ellipse cx={below(normalize(x, middle, wide))} cy={LOW} rx={dot[0]} ry={dot[1]} class="other" />
+          {/each}
+          <path d="M{mine} {TOP}L{below(out)} {LOW}" class="way mine" />
+          <ellipse cx={below(out)} cy={LOW} rx={1.35 * dot[0]} ry={1.35 * dot[1]} class="mine-out" />
+          <MovablePoint bind:x={mine} y={TOP} constrain={alongTop} color="var(--ink-orange)" label="Your number" />
+        </Mafs>
       </div>
     </div>
-  </div>
 
-  <div class="readouts">
-    <div class="rd-col rd-batch" class:active={mode === 'train'}>
-      <h4>From this batch</h4>
-      <dl>
-        <div class="rd-row"><dt>μ_B</dt><dd>{fmt(muBatch)}</dd></div>
-        <div class="rd-row"><dt>σ²_B</dt><dd>{fmt(varBatch)}</dd></div>
-        <div class="rd-row hi" class:collapsed>
-          <dt>x̂ (train)</dt>
-          <dd>{fmt(xhatTrain)}</dd>
-        </div>
-      </dl>
+    <div class="sliders">
+      <label class:off={!training}>
+        <span>batch of {size}</span>
+        <input type="range" min="1" max="32" step="1" bind:value={size} disabled={!training} aria-label="Numbers in the batch" />
+      </label>
     </div>
-    <div class="rd-col rd-run" class:active={mode === 'eval'}>
-      <h4>Running stats (steps: {stepsTaken})</h4>
-      <dl>
-        <div class="rd-row"><dt>μ_run</dt><dd>{fmt(muRun)}</dd></div>
-        <div class="rd-row"><dt>σ²_run</dt><dd>{fmt(varRun)}</dd></div>
-        <div class="rd-row hi">
-          <dt>x̂ (eval)</dt>
-          <dd>{fmt(xhatEval)}</dd>
-        </div>
-      </dl>
-    </div>
-  </div>
 
-  {#if collapsed}
-    <p class="warn">
-      <strong>Collapse.</strong>
-      Batch size 1 in train mode: μ_B equals the single example, σ²_B is exactly 0.
-      x̂ = (x − x)/√ε ≈ 0. The signal is gone.
+    <dl role="status">
+      <div><dt>yours comes out as</dt><dd class="big">{fmt(out, 2)}</dd></div>
+      <div class="against">
+        <dt>measured against</dt>
+        <dd>
+          {#if training && size === 1}
+            itself
+          {:else}
+            {training ? 'this batch' : 'the stored averages'}, mean {fmt(middle, 2)} and <span class="pair"><Tex math="\sigma" /> {fmt(wide, 2)}</span>
+          {/if}
+        </dd>
+      </div>
+    </dl>
+    <button type="button" class="again" disabled={!training || size === 1} onclick={() => turn++}>Another batch</button>
+  {:else}
+    <p class="try">Change the orange number. Which of the numbers that come out can tell?</p>
+
+    <div class="chips" role="group" aria-label="Which norm">
+      <button type="button" aria-pressed={along === 'column'} onclick={() => (along = 'column')}>BatchNorm</button>
+      <button type="button" aria-pressed={along === 'row'} onclick={() => (along = 'row')}>LayerNorm</button>
+    </div>
+
+    <div class="tables">
+      <table>
+        <caption>what comes in</caption>
+        <tbody>
+          {#each table as row, r (r)}
+            <tr>
+              <th scope="row">{NAMES[r]}</th>
+              {#each row as x, c (c)}
+                <td class:company={along === 'row' ? r === ROW : c === COLUMN} class:yours={r === ROW && c === COLUMN}>{fmt(x)}</td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <table>
+        <caption>what comes out</caption>
+        <tbody>
+          {#each result as row, r (r)}
+            <tr>
+              <th scope="row">{NAMES[r]}</th>
+              {#each row as x, c (c)}<td class:noticed={noticed(r, c)}>{fmt(x, 2)}</td>{/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sliders">
+      <label>
+        <span>the orange number is {fmt(changed)}</span>
+        <input type="range" min="-6" max="6" step="0.1" bind:value={changed} aria-label="The orange number" />
+      </label>
+    </div>
+
+    <p class="status" role="status">
+      {#if count === 0}
+        This is where it started. Move it, and whatever changes turns yellow.
+      {:else if along === 'column'}
+        It averages down the blue column, and every character has a number there. So all four of them noticed.
+      {:else}
+        It averages along the blue row. Only the <code>h</code> noticed, and for the other three nothing happened.
+      {/if}
     </p>
   {/if}
-
-  <div class="controls">
-    <label class="slider">
-      <span class="slider-label">batch size = <strong>{batchSize}</strong></span>
-      <input type="range" min="1" max="32" step="1" bind:value={batchSize} aria-label="Batch size" />
-    </label>
-    <div class="ctl-row">
-      <button type="button" class="btn btn-primary" onclick={trainingStep}>training step</button>
-      <button type="button" class="btn" onclick={reseedBatch}>resample batch</button>
-      <button type="button" class="btn btn-ghost" onclick={resetRunning}>reset running stats</button>
-    </div>
-  </div>
-
-  <p class="caption">
-    The batch sits on the number line (small dots). <span class="lg-batch">μ_B</span>
-    moves with each resample; <span class="lg-run">μ_run</span> moves only when
-    you press <em>training step</em>. The active panel (train or eval) is
-    what BatchNorm uses depending on which mode the framework is in. Drop the
-    batch size to 1 in train mode and the output collapses to zero. Switch to
-    eval and the running stats save you.
-  </p>
 </div>
 
 <style>
+  /* One column that never asks how wide its content is. Safari measures that once and keeps the answer, even when the words change. */
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 50%, transparent);
-  }
-
-  .seg {
-    align-self: flex-start;
-    display: inline-flex; gap: 0;
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    border-radius: 999px; padding: 3px;
-  }
-  .seg-btn {
-    border: none; background: transparent; color: var(--site-fg-muted);
-    padding: 0.32rem 0.85rem; border-radius: 999px; cursor: pointer;
-    font-size: 0.83rem; font-weight: 600;
-    transition: background 160ms ease, color 160ms ease;
-  }
-  .seg-btn.active {
-    background: var(--ink-sea); color: var(--on-color-fg);
-  }
-
-  .strip {
-    background: var(--demo-stage); border-radius: 12px; padding: 1.5rem 1rem 2.4rem;
-  }
-  .track {
-    position: relative;
-    height: 60px;
-    border-bottom: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-  }
-  .tick {
-    position: absolute; bottom: -1px;
-    width: 1px; height: 6px;
-    background: color-mix(in srgb, var(--site-fg) 24%, transparent);
-    transform: translateX(-50%);
-  }
-  .tick-label {
-    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
-    font-family: var(--font-mono); font-size: 0.7rem; color: var(--site-fg-muted);
-  }
-  .dot {
-    position: absolute; bottom: 6px;
-    transform: translateX(-50%);
-    width: 8px; height: 8px;
-    border-radius: 50%;
-  }
-  .dot-batch {
-    background: color-mix(in srgb, var(--ink-sea) 75%, transparent);
-    width: 7px; height: 7px;
-  }
-  .dot-test {
-    background: var(--ink-red);
-    width: 12px; height: 12px;
-    bottom: 4px;
-    border: 2px solid var(--demo-stage);
-  }
-  .dot-test .dot-label {
-    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-red);
-    white-space: nowrap;
-  }
-  .marker {
-    position: absolute; bottom: -16px; transform: translateX(-50%);
-    font-family: var(--font-mono); font-size: 0.7rem;
-    width: 1px; height: 18px;
-  }
-  .marker-batch { background: var(--ink-sea); }
-  .marker-batch .marker-label { color: var(--ink-sea); }
-  .marker-run { background: var(--site-fg-muted); }
-  .marker-run .marker-label { color: var(--site-fg-muted); }
-  .marker-label {
-    position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-    margin-top: 1px; white-space: nowrap;
-  }
-
-  .readouts {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
+    font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 540px) { .readouts { grid-template-columns: 1fr; } }
-  .rd-col {
-    padding: 0.55rem 0.7rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-    transition: border-color 160ms ease, background 160ms ease;
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption, caption { font-size: 0.9rem; color: var(--site-fg-muted); }
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: 0.4rem; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .rd-col.active {
-    border-color: var(--ink-sea);
-    background: color-mix(in srgb, var(--ink-sea) 6%, transparent);
-  }
-  .rd-col h4 {
-    margin: 0 0 0.35rem;
-    font-size: 0.78rem;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
+  .stage :global(svg) { width: 100%; height: 260px; }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .axis { stroke: var(--mafs-line-color); }
+  .band { fill: var(--ink-sea); fill-opacity: 0.18; }
+  .middle { stroke: var(--ink-sea); stroke-width: 2.5; }
+  .way { stroke: var(--ink-sea); stroke-opacity: 0.3; }
+  .way.mine { stroke: var(--ink-orange); stroke-opacity: 1; stroke-width: 2.5; }
+  .other { fill: var(--ink-sea); }
+  .mine-out { fill: var(--ink-orange); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
     font-weight: 600;
+    cursor: pointer;
   }
-  .rd-col dl { margin: 0; display: flex; flex-direction: column; gap: 0.2rem; }
-  .rd-row { display: flex; justify-content: space-between; align-items: baseline;
-    font-family: var(--font-mono); font-size: 0.85rem;
-  }
-  .rd-row dt { color: var(--site-fg-muted); }
-  .rd-row dd { margin: 0; color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .rd-row.hi { padding-top: 0.3rem; border-top: 1px dashed color-mix(in srgb, var(--site-fg) 22%, transparent); margin-top: 0.15rem; }
-  .rd-row.hi dt { color: var(--site-fg); font-weight: 600; }
-  .rd-row.hi.collapsed dd { color: var(--ink-coral); }
+  button:hover:not(:disabled) { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .again { justify-self: start; }
 
-  .warn {
-    margin: 0; padding: 0.5rem 0.8rem;
-    background: color-mix(in srgb, var(--ink-coral) 10%, transparent);
-    border-radius: 8px;
-    font-size: 0.85rem; color: var(--site-fg);
-    line-height: 1.5;
-  }
-  .warn strong { color: var(--ink-coral); margin-right: 0.35rem; }
+  .sliders label { display: grid; grid-template-columns: 14.5rem 1fr; align-items: center; }
+  .off span { opacity: 0.75; }
 
-  .controls { display: flex; flex-direction: column; gap: 0.5rem; }
-  .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .btn {
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: transparent; color: var(--site-fg);
-    border-radius: 999px; padding: 0.35rem 0.85rem;
-    font-size: 0.83rem; font-weight: 600; cursor: pointer;
-    transition: background 160ms ease, transform 120ms ease, border-color 160ms ease;
-  }
-  .btn:hover { transform: translateY(-1px); border-color: var(--site-fg); }
-  .btn-primary { background: var(--ink-sea); color: var(--on-color-fg); border-color: var(--ink-sea); }
-  .btn-ghost { color: var(--site-fg-muted); font-weight: 500; }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; }
+  dd { font-weight: 600; text-align: right; }
+  /* There's room, but Safari would break the line anyway. */
+  .against dd { white-space: nowrap; }
+  .pair { display: inline-block; white-space: nowrap; }
+  .big { font-size: 1.25rem; font-weight: 700; }
 
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input[type='range'] { width: 100%; accent-color: var(--ink-sea); }
+  .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem 1.5rem; }
+  table { display: table; width: 100%; margin: 0; border-collapse: separate; border-spacing: 3px; table-layout: fixed; font-family: var(--font-mono); font-size: 0.875rem; }
+  caption { margin-bottom: 0.25rem; font-family: var(--font-body); text-align: left; }
+  th, td { padding: 0.45rem 0.1rem; border: 0; text-align: center; }
+  th { width: 1.6rem; background: none; font-weight: 600; color: var(--site-fg-muted); }
+  td { border-radius: var(--radius-sm); background: var(--demo-stage); color: var(--site-fg); }
+  .company { background: color-mix(in srgb, var(--ink-sea) 20%, var(--demo-card)); }
+  .yours { background: var(--ink-orange-text); color: var(--on-ink); font-weight: 700; }
+  .noticed { background: color-mix(in srgb, var(--ink-sun) 45%, var(--demo-card)); font-weight: 700; }
+  .status { min-height: 3em; }
 
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
+  @media (max-width: 30rem) {
+    .sliders label { grid-template-columns: 1fr; }
+    .against { grid-template-columns: minmax(0, 1fr); }
+    .against dd { text-align: left; white-space: normal; }
   }
-  .caption em {
-    color: var(--site-fg); font-style: normal;
-    font-family: var(--font-mono); font-size: 0.85em;
+  @media (max-width: 22rem) {
+    table { font-size: 0.78rem; }
   }
-  .lg-batch { color: var(--ink-sea); font-family: var(--font-mono); font-size: 0.85em; }
-  .lg-run { color: var(--site-fg); font-family: var(--font-mono); font-size: 0.85em; }
 </style>

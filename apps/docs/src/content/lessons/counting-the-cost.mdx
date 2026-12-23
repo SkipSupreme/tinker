@@ -1,8 +1,9 @@
 ---
 title: Counting the cost
 module: m16-transformer-block
-summary: Per-block, per-token, per-step. Where the parameters live (FFN, mostly), where the FLOPs live (FFN, also mostly), and the rule of thumb that lets you predict training compute from parameter count alone.
-estimatedMinutes: 12
+summary: "Where the numbers in a transformer are, how to get to the size of GPT-2 on the back of an envelope, and what it takes to train one."
+transformer: "Your model reads 4,096,000 characters while it trains, and every one of them costs about six operations for each of its 206,016 numbers. That makes five trillion operations, and a laptop does them in a minute or two. GPT-3 took 60 billion times as many."
+estimatedMinutes: 10
 order: 5
 prereqs:
   - stacking-n-and-the-full-forward-pass
@@ -16,112 +17,125 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import ParamBudgetPie from '../../components/demos/ParamBudgetPie.svelte';
 
-<Step title="The 12 d² rule">
-Per-block parameter count, ignoring biases and LayerNorm (both negligible):
+<Step title="Four models, five parts">
+<ParamBudgetPie client:visible />
 
-$$
-P_{\text{block}} \;=\; \underbrace{4 d^{2}}_{W_Q, W_K, W_V, W_O} \;+\; \underbrace{2 \cdot d \cdot 4d}_{W_1, W_2 \text{ in FFN}} \;=\; 12\, d^{2}
-$$
+In all four, the MLPs are the biggest part. They're twice as big as attention, and no slider can change that, because it's how a block is built.
 
-Two-thirds of this is FFN. The four attention projections (each $d \times d$) sum to $4 d^2$. The two FFN matrices (first $d \times 4d$, then $4d \times d$) sum to $8 d^2$. Per block, the FFN owns twice the parameter count of attention.
+The token table has its ups and downs. Yours has 65 rows and hardly counts. GPT-2 knows 50,257 different tokens and each of them needs a row, so in the small one the table is 31% of everything. In GPT-3 the rows are 16 times as long, and yet the table is less than half a percent. It grows with the width of the row. The blocks grow with its square.
+</Step>
 
-This is a 2017 convention that keeps holding up. Every standard pre-LN transformer follows it. Modern gated FFNs (SwiGLU in LLaMA) reduce the ratio to ~$8/3$ because the gate adds a third matrix; the underlying ratio of "FFN dominates" is preserved.
+<Step title="Twelve d squared">
+Call the width $d$, and count one block:
+
+| matrix | shape | numbers |
+|---|---|---|
+| to queries, keys and values | ${d \times 3d}$ | $3d^2$ |
+| back into the row | ${d \times d}$ | $d^2$ |
+| up | ${d \times 4d}$ | $4d^2$ |
+| down | ${4d \times d}$ | $4d^2$ |
+| together | | $12d^2$ |
+
+So a transformer has about $12d^2$ numbers for every block, plus one row for every token it knows. LayerNorms, positions and biases hardly matter once $d$ is large.
+
+For yours that's $12 \times 64^2 = 49{,}152$ per block, and 196,608 in four. The other 9,408 are the two tables and the LayerNorms. Each number takes four bytes, so the whole model fits in 824 KB. The last photo you took is probably bigger.
 </Step>
 
 <StepCheck
   id="counting-the-cost#gpt2-small-per-block-params"
-  title="Per-block params at GPT-2 dimensions"
-  prompt="params = "
+  title="A block of GPT-2"
+  prompt="numbers ="
   answer={7077888}
-  tolerance={1000}
-  hint="P_block = 12 · d² = 12 · 768² = 12 · 589,824 = 7,077,888."
+  hint="Three and one for attention, four and four for the MLP. How many times $d^2$ is that?"
+  why="$12 \times 768^2 = 12 \times 589{,}824 = 7{,}077{,}888$. Seven million in one block, 144 times as many as in yours."
+  mistakes={{
+    589824: "That's $768^2$. A block has twelve of those.",
+    2359296: "That's attention, $4 \\times 768^2$. The MLP has twice as many on top.",
+    4718592: "That's the MLP, $8 \\times 768^2$. Attention comes on top.",
+    84934656: "That's all twelve blocks. The question is about one.",
+  }}
 >
-GPT-2 small has $d = 768$. **What is the per-block parameter count** (assume no biases, ignore LayerNorm)?
+In GPT-2 small, a row has 768 numbers, and the MLP is four times as wide on the inside. How many numbers do the matrices of one block have? Leave out the biases and the LayerNorms.
 </StepCheck>
-
-<Step title="Where GPT-2 small's 124M actually goes">
-Walk the derivation, with the standard configuration ($V = 50{,}257$, $T_{\max} = 1024$, $N = 12$, $d_{\text{ff}} = 4d$, weight-tied):
-
-| Component | Formula | Value |
-|---|---|---|
-| Token embedding (tied with LM head) | $V \cdot d$ | 38.6 M |
-| Learned positional encoding | $T_{\max} \cdot d$ | 0.79 M |
-| 12 blocks of attention | $N \cdot 4 d^2$ | 28.3 M |
-| 12 blocks of FFN | $N \cdot 8 d^2$ | 56.6 M |
-| LayerNorms (per-block + final) | $\sim N \cdot 4d + 2d$ | 0.04 M (negligible) |
-| **Total** | | **≈ 124.4 M** |
-
-GPT-2 reports 124M for small. The arithmetic accounts for nearly every parameter; the small remainder is biases (which we ignored).
-
-Two things this table makes loud:
-
-1. **At GPT-2 small's scale, the embedding alone is 31% of the total.** That's a quirk of small models with large vocabularies. As $d$ grows, $V \cdot d$ stays linear in $d$ but $N \cdot 12 d^2$ goes quadratic, so embeddings shrink as a share of the budget.
-2. **Of the non-embedding parameters, two-thirds live in the FFN** (56.6 / (28.3 + 56.6) ≈ 67%). Attention is the famous part of a transformer. The FFN is where the weight is.
-
-Now scale this up. Snap the widget below to **GPT-2 small** and watch it land near 124 M. Then snap to **GPT-2 medium** ($d = 1024$, $N = 24$, ~355 M). Then **GPT-2 XL** ($d = 1600$, $N = 48$, ~1.5 B). Then **GPT-3 175B**. Notice the embedding's relative slice collapsing as you go.
-
-<ParamBudgetPie client:visible />
-</Step>
 
 <StepCheck
   id="counting-the-cost#gpt2-small-total-params"
-  title="GPT-2 small total"
-  prompt="≈ "
+  title="All of GPT-2 small"
+  prompt="numbers ="
   answer={124000000}
   tolerance={2000000}
-  hint="V · d (tied) + T · d + 12 · 12d² ≈ 38.6M + 0.79M + ~85M ≈ 124M."
+  hint="Do the blocks first. Then the token table, which is a big one here. Every token has a row of 768."
+  why="The blocks have 84.9 million, the token table 38.6 million, and the positions 0.8 million. That's 124.3 million, and with the biases it's 124.4. The paper says 117 million. OpenAI later wrote that they had miscounted."
+  mistakes={{
+    84934656: "Those are the blocks. The token table is nearly half as big again.",
+    162915840: "That counts the token table twice. The last line of the model uses the same one as the first.",
+    46461696: "That's the two tables and one block. There are twelve blocks.",
+  }}
 >
-With $V = 50{,}257$, $d = 768$, $N = 12$, $T_{\max} = 1024$, weight tying on, **estimate the total parameter count of GPT-2 small** to the nearest million.
+GPT-2 small has 12 blocks with rows of 768, and 7,077,888 numbers in the matrices of each. It knows 50,257 tokens and 1,024 positions, and it uses its token table twice. Roughly how many numbers is that in all? Anything within two million is fine.
 </StepCheck>
 
-<Step title="FLOPs follow params, almost exactly">
-The Kaplan-and-friends rule of thumb (Kaplan et al. 2020 and follow-ups):
+<StepCheck
+  id="counting-the-cost#how-wide-for-nine-times"
+  title="Spend it on width"
+  prompt="width ="
+  answer={192}
+  hint="The matrices grow with the square of the width. Which number, squared, gives 9?"
+  why="Three times as wide makes every matrix $3^2 = 9$ times as big. Going from 64 to 192 costs as much as going from 4 blocks to 36."
+  mistakes={{
+    576: "Rows that are nine times as wide make matrices that are 81 times as big.",
+    288: "That's 4.5 times as wide, and the matrices would be about 20 times as big.",
+    128: "That's twice as wide, and it makes the matrices 4 times as big. You can afford more.",
+  }}
+>
+Your blocks have rows of 64. You can afford 9 times as many numbers in their matrices, and you want to keep the number of blocks. How wide can the rows be?
+</StepCheck>
+
+<Step title="What one guess costs">
+When a row goes through a matrix, every number in the matrix gets used once. It's multiplied with something, and the result is added to something. So sending one character through your model takes about as many multiplications as the model has numbers. It's 200,768, to be exact, plus another 8% for the scores and blends in attention.
+
+Training goes the other way as well, and the way back is twice the work. Every matrix needs slopes for its own numbers, and it has to pass slopes on to whatever is below it. That's three trips in all, with one multiplication and one addition for each number on each trip:
 
 $$
-C_{\text{train per token}} \;\approx\; 6 \cdot P_{\text{non-emb}}
+\text{operations} \approx 6 \times \text{numbers} \times \text{tokens}
 $$
 
-That is: training compute per token, in FLOPs, is roughly six times the non-embedding parameter count. The factor of 6 comes from one forward pass (≈ $2P$ FLOPs) plus a backward pass (≈ $4P$ FLOPs, accounting for gradients with respect to both inputs and parameters). Within a small constant, training one token through any transformer costs $6P$ FLOPs of arithmetic.
-
-This rule of thumb is what makes scaling laws so clean. Total training compute = (FLOPs per token) × (tokens trained on) = $6 \cdot P \cdot D$. Predict performance from $P$ and $D$ alone, ignoring most architectural details. It's why "Chinchilla-optimal" training ratios talk about $D \approx 20 P$; they're statements about the $P$-vs-$D$ trade-off in a constant-FLOPs budget, derived from this approximation.
+[Kaplan and colleagues](https://arxiv.org/abs/2001.08361) used this rule in 2020 to compare models of all sizes, and it's good enough that people still do.
 </Step>
 
-<Step title="The T² term: when it actually dominates">
-M15 ended on the cost of attention being $O(T^2 \cdot d_k)$, quadratic in sequence length. Time to put that in context.
+<Step title="From your laptop to GPT-3">
+Your model reads 2,000 batches of 32 texts with 64 characters each. That's 4,096,000 characters, so
 
-Attention's per-block cost has two parts:
+$$
+6 \times 206{,}016 \times 4{,}096{,}000 \approx 5 \times 10^{12}
+$$
 
-- **Projections** ($Q, K, V, O$): $\sim 4 \cdot 2 \cdot T \cdot d^2 = 8 \, T d^2$
-- **The matmul mixing** ($QK^\top$ and $\alpha V$): $\sim 4 \, T^2 \, d$
+operations, or five trillion. A laptop needs a minute or two for that.
 
-The crossover is where $8 T d^2 \approx 4 T^2 d$, i.e., $T \approx 2d$. Below that, projection FLOPs dominate. Above that, the $T^2$ matmul dominates.
+[GPT-3](https://arxiv.org/abs/2005.14165) has 175 billion numbers and read 300 billion tokens. The rule says $3.15 \times 10^{23}$, and the table at the back of the paper says $3.14 \times 10^{23}$. That's about 60 billion times what yours takes.
 
-For GPT-2 small with $d = 768$, the crossover is at $T \approx 1500$. Below that (including the standard $T = 1024$ context) attention FLOPs are dominated by *projections*, not by $T^2$. This is why "long context" is a research-frontier problem: at $T = 32{,}768$ and the same $d$, the matmul dominates and grows quadratically forever. Below the crossover, scaling $T$ is cheap; above it, scaling $T$ is expensive.
-
-The FFN, meanwhile, is $\sim 16 \, T d^2$, linear in $T$, dominant at all reasonable contexts at GPT-2-small scale. As we said: FFN is where the weight is, *and* where most of the FLOPs are.
+Say your laptop did its run in a minute and a half. Then GPT-3 would keep it busy for 177,000 years. It would still be the same six lines of code.
 </Step>
 
 <StepCheck
-  id="counting-the-cost#double-T-attention-flops"
-  title="Doubling sequence length"
-  prompt="factor = "
-  answer={4}
-  tolerance={0.01}
-  hint="The T² term scales as T². Doubling T multiplies it by 4. (The projection terms scale as T and double; the FFN scales as T and doubles. The bottleneck term grows fastest.)"
+  id="counting-the-cost#ten-times-the-model-ten-times-the-text"
+  title="Ten times everything"
+  prompt="times as many ="
+  answer={100}
+  hint="Put both changes into $6 \times \text{numbers} \times \text{tokens}$."
+  why="$10 \times 10 = 100$. Bigger models also want more text, so labs usually pay twice. That's how the bill goes from a minute on a laptop to months in a data center."
+  mistakes={{
+    10: "Ten times as many numbers, and each of them works on ten times as many tokens.",
+    20: "The two get multiplied, not added.",
+    60: "The 6 is there before and after, so it cancels.",
+    600: "The 6 is there before and after, so it cancels.",
+  }}
 >
-At long enough context that the $T^2$ matmul dominates, **by what factor does attention compute grow when you double sequence length** $T$?
+A lab trains a second model. It has 10 times as many numbers as the first, and it reads 10 times as many tokens. About how many times as many operations does the training take?
 </StepCheck>
 
-<Step title="What's already done, and what's next">
-You have the entire transformer architecture. Six lessons in this module:
+<Step title="All that's missing is text">
+You've now counted every number in the model and seen what each of them is for. It eats whole numbers and gives you scores.
 
-- **One block, top to bottom:** what a transformer block is.
-- **Why pre-LN:** why modern wirings put LayerNorm where they do.
-- **The residual stream as the object:** the framing that makes everything that follows tractable.
-- **Stacking N and the full forward pass:** the seven-line forward pass.
-- **Counting the cost:** where parameters and FLOPs go.
-
-Plus everything from earlier modules that this module just *reused*: token embeddings (m14), softmax cross-entropy loss (m14), gradients flowing through residuals (m13), layer norm (m13), the MLP (m11), full multi-head attention (m15). The transformer is small. The transformer is six modules of prerequisites and one module of assembly.
-
-The last thing left for the language-model arc is *how to actually use* the trained model. M17 covers tokenization (BPE, that is, byte-pair encoding, the boundary between "raw text" and "token IDs the model sees") and sampling (temperature, top-k, top-p, beam search, the decisions you make at inference time about how to turn the next-token *distribution* into the next *token*). Then the M18 capstone trains a tiny GPT in your browser, end-to-end.
+What it needs next is somebody who turns *Romeo and Juliet* into whole numbers, and a loop that shows it 4,096,000 characters without losing its place. That's Module 17. In Module 18 you press start.
 </Step>

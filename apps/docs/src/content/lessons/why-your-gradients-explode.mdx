@@ -1,8 +1,9 @@
 ---
 title: Why your gradients explode
 module: m13-training-dynamics
-summary: Initialization is not folklore. It falls out of one line of variance algebra, and it's the difference between a network that trains and a network that sits dead at step zero.
-estimatedMinutes: 15
+summary: "Random starting weights have to be the right size. A bit too big and the numbers double at every layer, a bit too small and they fade away to nothing. One line of algebra says which size is right."
+transformer: "Every weight in your model starts as a random draw with $\\sigma = 0.02$. This lesson's rule asks for 0.125, six times as much. Your model gets away with it because of its LayerNorms and shortcuts, which come next."
+estimatedMinutes: 16
 order: 3
 prereqs:
   - ways-to-keep-weights-small
@@ -11,107 +12,184 @@ conceptsCovered:
   - variance-preservation
   - xavier-glorot-init
   - he-kaiming-init
-  - residual-init-scaling
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import VarianceFanOut from '../../components/demos/VarianceFanOut.svelte';
 
-<Step title="A network that won't move">
-Build a 10-layer MLP. 200 hidden units per layer. Tanh activations. Initialize every weight from $\mathcal{N}(0, 1)$, a "reasonable" looking standard-normal sample. Now feed in a batch of unit-variance inputs.
-
-By layer 2 or 3, every tanh is pinned at $\pm 1$. By layer 10, every neuron is fully saturated; derivatives are essentially zero everywhere. Now run backprop. The gradient is the chain of all those tiny derivatives multiplied together. It vanishes. The optimizer cannot move parameters whose gradient is numerically zero. The loss does nothing. Your network is dead, and the loss curve looks like the "dead curve" pathology from the previous lesson.
-
-There is no error message. No NaN. The optimizer ran "successfully." It just produced no learning. And the bug is one number: the standard deviation of the initial weights.
-
-Why does it matter so much? Algebra.
-
+<Step title="Ten layers and one slider">
 <VarianceFanOut client:visible />
 
-Drag the slider all the way to the right (σ_W ≈ 0.4) and watch every layer's histogram collapse to a wall at $\pm 1$: that's tanh saturation. Drag to the far left (σ_W ≈ 0.01) and the activations decay toward zero. Hit the *He* preset and the histograms stabilize to a clean Gaussian at every depth. The layer-1 gradient readout in the corner tells you whether the network can learn at all.
+Weights have to start somewhere, and they start as random draws around 0. The slider says how big the draws are.
+
+At 0.1 the numbers come out of the tenth layer about as big as they went in. At 0.2 they come out a thousand times bigger, and at 0.05 a thousand times smaller. Every layer does the same thing to them again, and twice as big, ten times over, is $2^{10} = 1024$.
+
+A weight of 0.2 doesn't look dangerous. Ten layers make it dangerous.
 </Step>
 
-<Step title="Variance through one linear layer">
-A linear layer computes $z = \sum_{i=1}^{n} w_i x_i$, where the $x_i$ are i.i.d. with mean 0 and variance $\sigma_x^2$, and the $w_i$ are i.i.d. with mean 0 and variance $\sigma_w^2$, all independent.
-
-Compute the variance of $z$. Independence lets us drop cross-covariance terms:
+<Step title="Where the 0.1 comes from">
+Pick one number in the second layer. It's a sum of 100 products, one for each number in the first:
 
 $$
-\text{Var}(z) \;=\; \sum_{i=1}^n \text{Var}(w_i x_i) \;=\; \sum_{i=1}^n \mathbb{E}[w_i^2]\,\mathbb{E}[x_i^2] \;=\; n\,\sigma_w^2\,\sigma_x^2.
+z = x_1 w_1 + x_2 w_2 + \dots + x_{100}\, w_{100}
 $$
 
-So $\text{Var}(z) = n \cdot \text{Var}(W) \cdot \text{Var}(x)$. The variance of the output of one layer is $n$ times the variance of the inputs, scaled by the variance of the weights.
-
-That extra factor of $n$ is what kills you. With $\sigma_w^2 = 1$ (the bad init we started with) and $n = 200$, every layer multiplies variance by 200. After ten layers, variance is $200^{10}$. Tanh saturates; gradients die.
-</Step>
-
-<Step title="The variance-preservation rule">
-You want activations to keep roughly the same scale, layer after layer. So pick the variance of the weights to *kill* the factor of $n$:
+Some of the products are positive and some are negative, so most of it cancels. Module 8 had the rule for what's left over. When you add independent things up, their variances add. Here each product has the variance $\sigma^2$ times the typical square of $x$, and there are $n$ of them. Take the root to get back from variance to size:
 
 $$
-\sigma_w^2 \;=\; \frac{1}{n}.
+\text{size of } z = \sigma\sqrt{n} \times \text{size of } x
 $$
 
-Now $\text{Var}(z) = n \cdot \tfrac{1}{n} \cdot \text{Var}(x) = \text{Var}(x)$. Activation variance is preserved across the layer. Stack ten and the input still looks like the input.
+With 100 numbers in a layer that's $10\sigma$, and 0.1 is the one setting that changes nothing. For any other width it's $\sigma = \frac{1}{\sqrt n}$.
 
-This is **Xavier initialization** in its simplest form (also called Glorot, after Xavier Glorot). The forward-only version is $\sigma_w^2 = 1/n_{\text{in}}$. The symmetric version, which considers both forward and backward variance preservation, is $\sigma_w^2 = 2/(n_{\text{in}} + n_{\text{out}})$. Either works; modern libraries default to the symmetric form.
+By size we mean the root of the average square. For numbers that spread around 0, that's their standard deviation.
 </Step>
 
 <StepCheck
-  id="why-your-gradients-explode#xavier-256-input-var"
-  title="Xavier in numbers"
-  prompt="Var(W) = "
-  answer={0.00390625}
-  tolerance={0.0001}
-  hint="Forward-only Xavier: Var(W) = 1/n_in = 1/256."
+  id="why-your-gradients-explode#one-layer-factor"
+  title="One layer"
+  prompt="factor ="
+  answer={3}
+  hint="The products partly cancel. What adds up is their variance."
+  why="The variances add up to $100 \times 0.3^2 = 9$, and the root of 9 is 3. Ten layers of that make the numbers $3^{10}$ times bigger, which is 59,049."
+  mistakes={{
+    30: "That's 100 × 0.3, which is what you'd get if all the products had the same sign. Random ones mostly cancel.",
+    9: "That's how much the variance grows. The size is its root.",
+    0.3: "That's the size of one product. Each new number adds up 100 of them."
+  }}
 >
-A fully-connected layer has 256 inputs and a tanh nonlinearity. Using Xavier (forward-only) initialization, **what is $\text{Var}(W)$?** (Answer to four decimal places is fine.)
+A layer turns 100 numbers into 100 new ones. Each new number adds up all the old ones, every one of them times its own random weight. The weights are draws around 0 with a standard deviation of 0.3. How many times bigger are the new numbers, typically?
 </StepCheck>
 
-<Step title="Why Xavier breaks for ReLU">
-The variance derivation assumed activations had mean 0. Tanh roughly does, since it's symmetric around the origin. But ReLU is *not* symmetric. ReLU zeros out everything below zero. Half the inputs, in expectation, go to zero. So the actual variance of the output of a ReLU layer is *half* what the linear analysis predicts.
+<StepCheck
+  id="why-your-gradients-explode#xavier-256-input-var"
+  title="A wider layer"
+  prompt="variance ="
+  answer={0.00390625}
+  tolerance={0.0001}
+  hint="256 variances add up, and together they should come to 1."
+  why="$256 \times \text{variance} = 1$, so it's $\frac{1}{256}$. The standard deviation is the root of that, $\frac{1}{16}$ or 0.0625."
+  mistakes={{
+    '1/16': "That's the standard deviation, $\\frac{1}{16}$. The variance is its square.",
+    '2/256': "That's $\\frac{2}{256}$, which is for a layer with a ReLU behind it. This one has none."
+  }}
+>
+Each number a layer makes is a sum over 256 inputs, every one of them times a random weight around 0. What variance should the weights have, so that the numbers come out as big as they went in?
+</StepCheck>
 
-If you use Xavier with ReLU, you've lost half your variance per layer, and your activations decay toward zero exponentially with depth. Same kind of failure, opposite direction.
+<Step title="And the way back">
+<VarianceFanOut show="back" client:visible />
 
-The fix is to compensate. Double the weight variance to make up for what ReLU eats:
+There's a ReLU after every layer now. The red line is the slope of the loss, on its way from the last layer to the first. You know from Module 12 that the way back goes through the same weights, so it gets multiplied by the same kind of factor.
+
+At 0.1 both lines sink. A ReLU turns the negative numbers into 0, and that's about half of them. Half of the squares are gone, so the size shrinks by $\sqrt{\frac12} \approx 0.71$ at every layer. To make up for that, double the variance:
 
 $$
-\sigma_w^2 \;=\; \frac{2}{n_{\text{in}}}.
+\sigma = \sqrt{\frac{2}{n}}
 $$
 
-This is **He initialization** (also called Kaiming, after Kaiming He). It is the default for any layer followed by a ReLU or ReLU variant, which means it is the default for almost everything you'll build.
+For 100 numbers that's 0.14, and there both lines run level.
+
+The two rules are named after people. $\frac{1}{\sqrt n}$ is called Xavier or Glorot initialization, after Xavier Glorot, and $\sqrt{\frac2n}$ is He or Kaiming initialization, after Kaiming He. On the way back $n$ counts the numbers that come out of a layer instead of the ones that go in. If those two differ you can't please both directions, so Glorot's version uses their average.
 </Step>
 
 <StepCheck
   id="why-your-gradients-explode#he-512-input-var"
-  title="He in numbers"
-  prompt="Var(W) = "
+  title="With a ReLU"
+  prompt="variance ="
   answer={0.00390625}
   tolerance={0.0001}
-  hint="He init: Var(W) = 2/n_in = 2/512."
+  hint="Without the ReLU it would be one over the number of inputs. What does the ReLU take away?"
+  why="It's $\frac{2}{512}$, because the ReLU throws half of the squares away. That's the same as $\frac{1}{256}$. A layer with a ReLU needs the weights of one that's half as wide."
+  mistakes={{
+    '1/512': "That's $\\frac{1}{512}$. The ReLU throws half of the squares away, so make up for it.",
+    '1/16': "That's the standard deviation. The variance is its square."
+  }}
 >
-A fully-connected layer has 512 inputs and a ReLU nonlinearity. Using He initialization, **what is $\text{Var}(W)$?**
+Each number in a layer is a sum over 512 inputs, every one of them times a random weight around 0. Behind the layer sits a ReLU. What variance should the weights have, so that the typical size stays the same from layer to layer?
 </StepCheck>
 
-<Step title="Why you can't initialize to zero">
-You might think "if random matters, what about all-zeros? It's symmetric, deterministic, easy."
+<StepCheck
+  id="why-your-gradients-explode#relu-ten-layers-wrong-rule"
+  title="The wrong rule, ten times"
+  prompt="size ="
+  answer={0.03125}
+  tolerance={0.0003}
+  hint="How much of the squares is left after ten layers? Then go from squares back to size."
+  why="Every layer keeps half of the squares, so after ten there's $\frac{1}{1024}$ of them. The size is the root of that, $\frac{1}{32}$."
+  mistakes={{
+    '1/1024': "That's $\\frac{1}{1024}$, what's left of the squares. The size is its root.",
+    '√2/2': "That's after one layer. There are ten."
+  }}
+>
+A stack has ten layers with a ReLU behind each. Its weights were started with $\sigma = \frac{1}{\sqrt n}$, the rule for layers without a ReLU. Numbers of typical size 1 go in. How big are they, typically, after the tenth layer?
+</StepCheck>
 
-It does not work. If every weight is zero (or any constant), every neuron in a layer computes the same output. Forward pass: identical activations. Backward pass: identical gradients. Update: identical step. The neurons stay identical *forever*. You haven't built a hidden layer of $n$ neurons; you've built one neuron $n$ times, and the layer collapses to a single effective unit.
+<Step title="Half asleep, and it still explodes">
+Go back to that last slider, pick tanh and pull it all the way to the right.
 
-This is *symmetry breaking*: randomness exists not for any deep statistical reason but because two neurons that start the same and see the same gradients will always be the same. Random init kicks the network out of that symmetry on the first step.
+The blue line looks perfect. A tanh never lets a number past 1, so nothing can blow up on the way forward. Look at the red one, though. By the time it reaches the first layer, the slope is 8,000 times bigger.
+
+That surprised us too. With weights that big, three out of four tanhs are pushed so far out that their slope is under 0.01, and you'd expect the gradient to die there. But the few that are still awake pass their slopes on through huge weights, and that's more than enough. Module 11 said to keep the product of slopes and weights in a good range. Here the slopes are tiny, and the weights win.
+
+A healthy forward pass doesn't promise a healthy way back. Check both.
 </Step>
 
-<Step title="The transformer's initialization, exactly">
-Modern transformers add one more wrinkle. Even with He init in each individual layer, the *residual stream* (the running sum $x + F_1(x) + F_2(x) + \dots$) has variance that grows with depth. The fix from the GPT-2 paper, used by every nanoGPT-shaped codebase since:
+<StepChoice
+  id="why-your-gradients-explode#same-start-for-all"
+  title="Without the dice"
+  single
+  hint="Take two of the neurons on the first step. What goes into each one, and what slope comes back?"
+  why="They get the same inputs, make the same number and get the same slope back. So they take the same step, and that never ends. We ran it, and after 1,000 steps the eight agreed to the last digit. The dice are there to tell neurons apart."
+>
+Someone finds random numbers untidy, and starts every weight in a small network at 0.3. It has one hidden layer with eight neurons in it. What do those eight look like after 1,000 steps of training?
 
-$$
-\sigma_W \;=\; \frac{0.02}{\sqrt{2 N_{\text{layers}}}}
-$$
+<Choice correct>All eight have exactly the same weights as each other</Choice>
+<Choice why="Each neuron's slope is worked out from its inputs and weights. Those are the same for all eight, so the slopes are too.">They've drifted apart, because each one gets its own slopes</Choice>
+<Choice why="They do learn. All eight of them learn the same thing.">Every weight is still 0.3</Choice>
+</StepChoice>
 
-applied to the *output projection* of each residual sub-block. (The factor of 2 is because each transformer block has two residual additions: one around attention, one around the MLP.) Everything else in the network uses standard $\mathcal{N}(0, 0.02^2)$.
+<Step title="Five starts for your model">
+We took the model you'll train at the end of this course, and started it in five different ways. Nothing else changed. These are losses on text it had never seen, before the first step and after the last one.
 
-This is what `c_proj.weight` in a nanoGPT codebase is doing when it scales by $1/\sqrt{2N}$: it's keeping the variance of the residual stream constant with depth, regardless of how many blocks you stack.
+| Weights with $\sigma$ | Before | After |
+|---|---|---|
+| 0 | 4.17 | 4.17 |
+| 0.002 | 4.17 | 1.89 |
+| 0.02, yours | 4.18 | 1.79 |
+| 0.1 | 4.46 | 1.71 |
+| 1 | 20.04 | 2.54 |
 
-Initialization is one line of variance algebra. It is also the difference between a 12-layer transformer that converges and one that sits at chance forever.
+With 0 every slope is 0 as well, and nothing ever moves. That was the second of the five runs in this module's first lesson.
+
+With 1 the model starts out very sure of itself, and wrong. It scores 20 where a blind guess gets 4.17, and 2,000 steps aren't enough to make up for that. So look at the first loss of every run. A model that hasn't learned anything should score about what a blind guess does.
+
+And 0.1 beats ours. That wasn't luck. We did both again with two more sets of random draws, and it won every time. It's also the closest to this lesson's rule, which asks for 0.125 when a layer has 64 inputs.
+</Step>
+
+<StepChoice
+  id="why-your-gradients-explode#first-loss-far-too-high"
+  title="The first number it prints"
+  single
+  hint="What would a model score that knows nothing and guesses blindly?"
+  why="A blind guess between 100 characters scores $\ln 100 = 4.61$, and before the first step no model knows more than that. A loss of 35 means that it's very sure of itself, and wrong. Weights that start too big do that, because they blow up its scores for every character."
+>
+You start a training run on text with 100 different characters. The first loss it prints, before it has taken a single step, is 35. What do you look at first?
+
+<Choice correct>How big the weights start</Choice>
+<Choice why="That decides how far a step goes, and it hasn't taken one yet.">The learning rate</Choice>
+<Choice why="It hasn't read anything yet, so it can't know any of it by heart.">Whether it's overfitting</Choice>
+</StepChoice>
+
+<Step title="Yours start far too small">
+Every weight in the model you'll train starts with $\sigma = 0.02$, and that's six times smaller than the rule says. A single multiplication leaves 0.16 of the size.
+
+Follow that through the model's 8 layers, and the numbers are down to $3 \times 10^{-15}$. That's what happens if you take out two parts that we haven't talked about yet. We trained it that way for the full 2,000 steps. The loss never left 4.17, which is what a blind guess between 65 characters scores.
+
+With those two parts in place it goes to 1.79. The 0.02 is from the first GPT paper, which explains it in one sentence. "Since layernorm is used extensively throughout the model, a simple weight initialization of N(0, 0.02) was sufficient." Their layers had 768 inputs, and for those the rule says 0.036. Yours have 64, so 0.02 is further off for you, and as you've seen, it isn't the best.
+
+So LayerNorm is where we go next.
 </Step>

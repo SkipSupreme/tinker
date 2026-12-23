@@ -1,8 +1,9 @@
 ---
 title: The tricks that make depth possible
 module: m13-training-dynamics
-summary: Residual connections, learning-rate warmup, gradient clipping. The three things that turn a 12-layer transformer from "diverges in 200 steps" into "converges cleanly."
-estimatedMinutes: 16
+summary: "A shortcut around every layer lets a deep network keep what it already knows and carries the slopes back to the bottom. A LayerNorm keeps the numbers in range. Warmup and clipping are insurance, and bigger models need it more than yours does."
+transformer: "Each of your model's 8 layers adds what it makes to what it was given, as in `x = x + mlp(norm(x))`. Take those shortcuts out and it ends at a loss of 3.34 instead of 1.79. You score about that much by knowing how common each letter is."
+estimatedMinutes: 12
 order: 5
 prereqs:
   - normalize-what-exactly
@@ -17,136 +18,123 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ResidualGradientFlow from '../../components/demos/ResidualGradientFlow.svelte';
 import WarmupStabilizer from '../../components/demos/WarmupStabilizer.svelte';
 
-<Step title="The degradation problem">
-Around 2014–2015, papers kept reporting the same uncomfortable result. You'd train a 20-layer network on ImageNet. It worked. You'd add more layers (30, 50, 56) and the loss got *worse*. Not just worse on the test set: worse on the *training* set. Adding capacity to the model was making optimization harder, not easier.
+<Step title="Take it apart">
+<WarmupStabilizer client:visible />
 
-Predict before you read further: what should happen if you take a working 20-layer network and stack 36 more identity-like layers on top? Surely the network can learn to make the extra layers do nothing useful and recover the 20-layer performance.
+These are real runs. We took the model you'll train at the end of this course, and trained it eight times, once for every combination, always from the same draws and on the same text.
 
-It can't. The optimizer can't *find* the identity mapping in those extra layers. By the time gradient information has flowed back through 36 more layers of saturating nonlinearities, it's noise. The deeper network is harder to optimize than the shallower one, even though the shallower one is technically a special case of it.
+The warmup hardly shows. Take the LayerNorms out and the model ends at 2.04 instead of 1.79.
 
-This is the *degradation problem*, and the fix that solves it is one of the simplest ideas in deep learning.
+Switch off the **shortcuts** and it's another story. Within a hundred steps the loss is stuck, and after 2,000 it's at 3.34. You score about that much by knowing how common each letter is. Take both out, and the model never learns a thing.
 </Step>
 
-<Step title="Residuals: y = x + F(x)">
-Instead of asking each block to compute the output directly, ask it to compute the *correction* you should add to the input:
+<Step title="What a shortcut is">
+A plain layer hands on whatever it made, $F(x)$. With a shortcut it hands on what it was given, plus what it made:
 
 $$
-y \;=\; x \;+\; F(x;\, \theta).
+y = x + F(x)
 $$
 
-The block has an explicit identity path (the bare $x$) plus a correction path ($F(x)$). If the correction is useless, $F$ can learn to output zero (easy), and the block reduces to the identity. If the correction is useful, $F$ learns it. Either way, the optimizer doesn't have to reconstruct an identity from scratch through layers of nonlinearity.
+That's all there is to it. In your model's code it's the `x +` in `x = x + mlp(norm(x))`, and its proper name is a **residual connection**.
 
-This is the structural change that lets you go from 30 layers to 150 layers without the degradation problem. Everything modern, including the transformer, is built on it.
+[Kaiming He and colleagues](https://arxiv.org/abs/1512.03385) made it famous in 2015. They'd noticed something odd about networks that look at pictures. A plain one with 56 layers did worse than one with 20, even on the pictures it was trained on. It had every chance to do as well. It could have copied the 20 layers and let the other 36 pass everything on untouched. Training never found that.
+
+With a shortcut, passing things on is the easy part. A layer that has nothing to say makes zeros. They went on to train one with 152 layers.
 </Step>
 
-<Step title="The gradient identity (one line; the whole point)">
-Backprop through a residual block:
+<StepChoice
+  id="tricks-that-make-depth-possible#deeper-and-worse"
+  title="Deeper and worse"
+  single
+  hint="How does an overfitted model do on its own data?"
+  why="An overfitted model is great on its own data and poor on new data. This one got worse at both. The layers are there, and the training doesn't manage to use them."
+>
+You add 20 plain layers to a network and train it again. Its loss on new data goes up, and so does its loss on the data it was trained on. What happened?
 
-$$
-\frac{\partial L}{\partial x} \;=\; \frac{\partial L}{\partial y}\,\bigl(I \;+\; \tfrac{\partial F}{\partial x}\bigr).
-$$
+<Choice why="Then the loss on its own data would have gone down.">It's overfitting, because it has too many weights now</Choice>
+<Choice correct>It has become harder to train</Choice>
+<Choice why="It had enough before, and there's the same amount now. Too little data shows up as a gap between the two losses.">It doesn't have enough data</Choice>
+</StepChoice>
 
-The identity matrix in there is the entire reason this works.
+<Step title="What your model forgets without them">
+Why does yours need them so badly? We changed the last character of a text and measured how far that moved the model's numbers for its position, compared with how big they are. This is before any training, and it's an average over five sets of starting weights.
 
-At initialization, the residual block's $F$ is small (especially with the GPT-2 init scaling from the previous lesson, where its output projection is initialized near zero). So $\partial F/\partial x \approx 0$, and
+| | after 2 layers | after 4 | after all 8 |
+|---|---|---|---|
+| With shortcuts | 95% | 96% | 91% |
+| Without | 8% | 0.1% | 0.00006% |
 
-$$
-\frac{\partial L}{\partial x} \;\approx\; \frac{\partial L}{\partial y}.
-$$
+Every other layer in your model mixes in the characters that came before, and Module 15 is about how. At the start it hasn't learned what to look for, so the mix is close to a plain average of all 64. One character hardly shows in that. Average the averages, and it's gone.
 
-Gradient passes through *unattenuated*. It doesn't matter how saturated the nonlinearity inside $F$ is, doesn't matter how deep the stack is. The identity term guarantees the gradient never has to multiply through $F$ to reach earlier layers. Vanishing gradients can no longer kill you.
+So without shortcuts, the model can't tell which character it's looking at. All that's left to learn is how common each letter is, and whoever knows that and nothing else scores 3.35.
 
-Residuals are not "letting the network ignore layers." They are *gradient highways*. The Jacobian on the shortcut is the identity, and backprop cannot break that.
+With a shortcut the character itself rides along, and each layer adds what it found. People call that running total the **residual stream**.
+</Step>
 
+<Step title="And a way back for the slopes">
 <ResidualGradientFlow client:visible />
 
-Toggle the residual shortcuts off. Switch to tanh. The gradient at the input side collapses by ten or twenty orders of magnitude: that's vanishing gradients, made visible. Toggle them back on and the bar stays roughly uniform from top to bottom.
+This is a bare stack again, thirty layers of it. Differentiate a layer with a shortcut and you see what it does for the way back:
+
+$$
+\frac{dy}{dx} = 1 + F'(x)
+$$
+
+Whatever goes on inside $F$, the slope has a way around it, and that way multiplies by 1. So with shortcuts the red line never sinks. It can still shoot up, because every layer adds to a pile that the next one works on, and with big weights the pile doubles and doubles.
+
+A LayerNorm in front of each layer stops that. What goes into $F$ is always the same size, so every layer adds about the same amount, and adding thirty times is a lot tamer than multiplying thirty times.
+
+Say you can live with a factor of 100. Then the plain stack works for weights from 0.13 to 0.16, the one with shortcuts for anything up to 0.04, and the one with both on the whole slider.
 </Step>
 
-<Step title="Pre-LN beats post-LN, full stop">
-There are two places you can put the LayerNorm. The original Transformer paper put it *after* the residual addition:
+<StepCheck
+  id="tricks-that-make-depth-possible#ten-shortcuts-slope"
+  title="Ten weak layers"
+  prompt="slope ="
+  answer={2.59374}
+  tolerance={0.01}
+  hint="What's the slope of $x + F(x)$, if $F$ has a slope of 0.1?"
+  why="Each layer's slope is $1 + 0.1$, and ten in a row multiply to $1.1^{10}$. Without the shortcuts it would be $0.1^{10}$, which is 0.0000000001."
+  mistakes={{
+    2: "That adds the ten 0.1s to 1. Slopes of layers in a row multiply.",
+    1.1: "That's one layer. There are ten in a row.",
+    11: "That adds up ten times 1.1. Slopes of layers in a row multiply."
+  }}
+>
+Ten layers in a row each compute an $F$ with a slope of 0.1. Around every one of them goes a shortcut, so each layer hands on $x + F(x)$. What's the slope through all ten?
+</StepCheck>
 
-$$
-\text{post-LN:}\qquad y \;=\; \text{LN}(x \;+\; F(x)).
-$$
+<Step title="In front or behind">
+Your model normalizes what goes into a layer, as in $x + F(\text{norm}(x))$. Nothing ever touches the running total, so whatever a layer adds stays in there, and the slopes have a straight road back.
 
-Modern transformers (GPT-2, GPT-3, LLaMA, every paper since 2019) put it *inside* the residual branch, before $F$:
-
-$$
-\text{pre-LN:}\qquad y \;=\; x \;+\; F(\text{LN}(x)).
-$$
-
-Pre-LN is unambiguously better. The original post-LN architecture required learning-rate warmup just to *not diverge* in the first 200 steps, and even then it became progressively harder to train as depth increased. Pre-LN trains stably without warmup at much greater depth. The reason: post-LN normalizes the residual stream itself, breaking the variance-bound argument; pre-LN keeps the residual stream pristine and only normalizes what flows into the sub-block.
-
-We will use pre-LN for the transformer in this course. Unconditionally.
+The first transformer had it the other way round, $\text{norm}(x + F(x))$, and set the whole total back to size 1 after every layer. In a model with four blocks you'd hardly notice. With 24 blocks you would, and [Module 16 has a lesson on why](/lessons/why-pre-ln/).
 </Step>
 
 <StepCheck
   id="tricks-that-make-depth-possible#residual-init-12-layer-std"
-  title="Residual init scaling"
-  prompt="σ_W = "
-  answer={0.00408}
+  title="GPT-2 starts even smaller"
+  prompt="$\sigma =$"
+  answer={0.0040825}
   tolerance={0.0001}
-  hint="σ = 0.02 / √(2·N_layers) = 0.02 / √(24) ≈ 0.00408."
+  hint="How many additions are there in all? And what do variances do when you add?"
+  why="Twelve blocks make 24 additions. Their variances add up, so each one gets $\frac{1}{24}$ of the variance, and that's $\frac{1}{\sqrt{24}}$ of the standard deviation."
+  mistakes={{
+    '0.00577350': "That's for 12 additions. Every block has two layers, and each of them adds something.",
+    '1/1200': "That divides by 24. It's the variance that shrinks 24 times, so the standard deviation shrinks by the root of that."
+  }}
 >
-A 12-layer transformer has two residual additions per block (attention + MLP). Following the GPT-2 prescription with base std 0.02, **what std should the output projections of each residual sub-block be initialized with?** Answer to four decimal places is fine.
+GPT-2's smallest model has 12 blocks with two layers each, and every layer adds its result to a running total. So that the total doesn't grow with depth, it starts the last weights of each layer smaller than the usual 0.02. All the additions together should have the variance that a single one would have with 0.02. What standard deviation do those weights get?
 </StepCheck>
 
-<Step title="Adam's early instability, and why warmup is principled">
-Adam keeps a running estimate of the second moment of each parameter's gradient (call it $\hat v_t$) and divides each step by $\sqrt{\hat v_t}$. This adaptive rescaling is most of why Adam works.
+<Step title="What the tricks are worth to your model">
+Your model doesn't do what GPT-2 does there. We tried it and got 1.82 instead of 1.79, but another set of random starting weights moves it by as much.
 
-For small $t$, that estimate is built from very few gradient samples. Its variance is high. The per-parameter step sizes are unreliable. If a noisy gradient at step 5 happens to be much larger than typical, Adam interprets that as "this parameter has high gradient variance" and dampens future steps for it, even though the original signal was just noise.
+The rest of the recipe is from Module 10, a warmup over the first 100 steps and clipping at length 1. [We trained it without them there](/lessons/schedules-and-pathologies/), and leaving out either one moved the final loss by 0.01. That's a tie. Clipping did step in, at 924 of the 2,000 steps, and the end came out the same. For 206,016 numbers both are a safety net.
 
-The fix is to take small steps until the statistics stabilize. *Linear warmup* ramps the learning rate from zero to its peak over the first $t_{\text{warmup}}$ steps:
-
-$$
-\eta_t \;=\; \eta_{\max} \cdot \min\!\left(\frac{t}{t_{\text{warmup}}},\; 1\right).
-$$
-
-After that the LR usually decays; cosine, linear, or 1/√t schedules are all reasonable. Warmup is not folklore; it is what you do when your second-moment estimator is still unreliable.
-
-<WarmupStabilizer client:visible />
-
-Start in **post-LN** mode with warmup at 0. Loss diverges within twenty steps. Drag warmup up to ~30; the first step is small, the gradient amplifier has time to decay, and the run survives. Switch to **pre-LN** and the run is stable even with no warmup. Two routes to the same fix; pre-LN is the cleaner one, which is why the field landed there.
-</Step>
-
-<StepCheck
-  id="tricks-that-make-depth-possible#warmup-step-50-of-200"
-  title="Where on the warmup ramp"
-  prompt="η = "
-  answer={0.00015}
-  tolerance={0.000005}
-  hint="At step 50 of a 200-step warmup, you're 25% of the way up. So η = 0.25 × 6e-4 = 1.5e-4."
->
-We use 200 steps of linear warmup with peak learning rate $\eta_{\max} = 6 \times 10^{-4}$. **What is the learning rate at step 50?** Express as a decimal (for example, 0.00015 for $1.5 \times 10^{-4}$).
-</StepCheck>
-
-<Step title="Gradient clipping: the seatbelt, not the brakes">
-Sometimes a gradient comes back enormous, orders of magnitude bigger than usual. A single such step can push your weights so far from a good region that loss diverges and you cannot recover. The pragmatic guardrail is *gradient clipping*: if the global gradient norm exceeds some threshold $\tau$, rescale the gradient down to that threshold.
-
-$$
-g \;\leftarrow\; g \cdot \min\!\left(1,\; \frac{\tau}{\lVert g \rVert_2}\right).
-$$
-
-A typical value is $\tau = 1.0$ for transformers. This is a *symptom-fix*, not a cure. Exploding gradients are usually caused by something more fundamental: bad init, a missing normalization layer, a recurrent dynamic with eigenvalues greater than 1. Clipping is the seatbelt. The seatbelt does not fix bad driving; it just keeps a single bad moment from killing you.
-
-Use it. But do not assume that adding it has solved your problem if you needed it.
-</Step>
-
-<Step title="Putting it all together">
-The transformer block we will train later in this course looks like this, conceptually:
-
-```
-x = x + Attention(LayerNorm(x))
-x = x + MLP(LayerNorm(x))
-```
-
-Pre-LN inside each branch. Identity shortcut on the outside. Output projections initialized with std = 0.02/√(2·N_layers) so the residual stream stays bounded with depth. AdamW with weight decay around 0.1, linear warmup over the first couple hundred steps, cosine decay after that. Gradient clipping at norm 1.0.
-
-Every line of that comes from this module. None of it is optional polish. Without residuals the gradient dies in the deeper layers; without LayerNorm the activations drift and saturate; without the scaled init the residual stream's variance grows with depth; without warmup AdamW's first step is unreliable; without clipping a single bad batch can take you out.
-
-You now have the toolbox. The next module starts the descent into actual sequence modeling.
+They start to matter as models get bigger and deeper. In Module 16 you can try your model [with 12 blocks and with 24](/lessons/why-pre-ln/), and there the runs without a warmup fall behind. [Wortsman and colleagues](https://arxiv.org/abs/2309.14322) tried warmups of several lengths in 2023, and a long one helped their largest models most. And while Meta trained [OPT](https://arxiv.org/abs/2205.01068), with 175 billion numbers, its loss blew up more than once. Lowering the clipping limit from 1 to 0.3 helped keep it steady.
 </Step>

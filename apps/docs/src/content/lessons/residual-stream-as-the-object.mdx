@@ -1,8 +1,9 @@
 ---
-title: The residual stream as the object
+title: The residual stream
 module: m16-transformer-block
-summary: Stop thinking of the residual stream as plumbing and start thinking of it as the noun the model is operating on. Every block reads from it, computes a delta, writes the delta back. The forward pass is a sum of corrections layered onto a bigram floor.
-estimatedMinutes: 18
+summary: "Follow one row of 64 numbers through all four blocks. Something gets added to it eight times, and what goes in as a letter comes out as a guess for the next one."
+transformer: "In your model the stream is 64 numbers wide, and nine rows go into it for every character: the start, four from attention and four from the MLPs. Only the last LayerNorm and the token table ever read the finished sum, and what they read off is the guess."
+estimatedMinutes: 11
 order: 3
 prereqs:
   - why-pre-ln
@@ -13,103 +14,97 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import ResidualStreamScope from '../../components/demos/ResidualStreamScope.svelte';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import DirectPathInspector from '../../components/demos/DirectPathInspector.svelte';
+import ResidualStreamScope from '../../components/demos/ResidualStreamScope.svelte';
 
-<Step title="A reframe before the math">
-The previous two lessons treated the residual stream as plumbing: a wire that carries information between blocks, with the blocks doing the "real" work. That framing is fine for getting through the architecture diagram. It's wrong for understanding what the model is actually doing.
-
-The reframe (due to Anthropic's mech-interp lineage, Elhage et al. 2021) is this: **the residual stream is the noun**. The blocks are *read/write operations on it*. Every sub-layer reads the current state of the stream, computes a delta, and adds the delta back. The state of the model at any layer is *the stream*, not the block.
-
-This isn't a stylistic choice. It changes what you can do.
-</Step>
-
-<Step title="Composition by addition">
-Pre-LN's residual structure means every sub-layer's output is added to the trunk. So after $N$ blocks the residual stream is:
-
-$$
-h_N \;=\; h_0 \;+\; \sum_{\ell=1}^{N} \Delta_\ell
-$$
-
-where each $\Delta_\ell$ is the sum of that block's two sub-layer contributions. The whole forward pass, the entire computation that turns input embeddings into output logits, is *a sum of vectors*. There is no nonlinear composition between blocks; the only nonlinearity inside any one $\Delta_\ell$ is GELU and softmax-attention.
-
-This has two consequences worth pinning down:
-
-1. **You can attribute any final-layer activation to a particular block** by reading off that block's contribution to the relevant dimension. If block 3's $\Delta$ wrote $+0.7$ into dimension 17 of the residual stream at position 5, that contribution is unambiguous and additive.
-2. **You can decompose the forward pass into "paths"**: direct path (just embedding → unembedding), single-block paths, two-block paths. This is the substrate of circuit-level analysis.
-</Step>
-
-<Step title="Look at the stream">
-Below is the same scripted toy model from lesson 16.1, with a new mode flipped on: **decompose**. Click any cell in the grid to pick a residual-stream state. Then flip the toggle in the vector pane to see the full additive breakdown: which sources contributed what to that vector.
-
+<Step title="All the way up">
 <ResidualStreamScope client:visible />
 
-Pick a cell deep in the stack (say, position 4 at the top row). In *raw* mode you see the cumulative vector: sea bars positive, coral bars negative. Switch to *decompose*. The same vector is now split into one row per source: $h_0$ at the top (orange), then attn-1 (sea), ffn-1 (coral), attn-2, ffn-2, all the way up. Each row is one sub-layer's contribution to *this exact vector*. They sum component-wise to the raw vector you saw before.
+It's the same n as before, with all four blocks this time.
 
-Notice that block 3's FFN contributes much more to position 4 than to other positions; that's the scripted late-layer "output specialization" baked into the demo data. In a real trained model you would see real specialization, but the structural rule is the same: every block's contribution at every position is additive, isolated, and inspectable.
+At the bottom, the row says n and nothing else. No wonder, because it's the row that stands for an n, plus the row for its position. The first MLP turns that into a first idea of what might come next, and it isn't a bad one. After an n, an o or a space is quite likely. For a while the model wavers between a space and a d. The g only gets ahead when the last attention has had its say, at 42%, and then the last MLP is sure of it.
+
+Nobody ever took the row away and put a new one in its place. Nine rows got added up, and that running total is called the **residual stream**. It went in as "I'm an n" and came out as "a g is next".
+</Step>
+
+<Step title="How do you read a guess off halfway?">
+The model itself only guesses at the top. There the row goes through one last LayerNorm, and then it gets compared with each of the 65 rows in the token table, by a dot product. Those are the 65 scores, and the softmax turns them into chances.
+
+But the row has 64 numbers at every height. So you can take it out early and hand it to the last LayerNorm and the token table, as if there were no more blocks.
+
+People call this the **logit lens**, because another name for those scores is logits. It comes from [a blog post](https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens) from 2020. Somebody who goes by nostalgebraist wondered what GPT-2 would say if you interrupted it.
+</Step>
+
+<Step title="Every letter at once">
+<DirectPathInspector client:visible />
+
+At the bottom the model reads your text back to you. One block up, some of the guesses are right already, and the top row does best.
+
+Look at what it says after a t and an h. It's an e, from the first block up. That's right for "the". Type "that", and it still says e. And where nearly anything could come next, like after "the&nbsp;", it goes for an s and misses the k.
+
+We did the same with 40,960 characters that the model had never seen. At the start it has 2% of the next ones right. After the first block it's 25%, then 28%, then 34%, and at the top 47%.
+
+Don't read too much into the rows in the middle, though. Nobody trained the model to have a good guess ready halfway. It may keep things in there that this lens can't show, and in GPT-2 the lowest rows look like nonsense through it.
 </Step>
 
 <StepCheck
   id="residual-stream-as-the-object#zero-delta-block-zero-contribution"
-  title="When a block does nothing"
-  prompt="Δℓ contribution to that token = "
+  title="Nothing to say"
+  prompt="changes by"
   answer={0}
-  tolerance={0.0001}
-  hint="If a block's delta vector for a position is all zeros, the block has written nothing into that position's stream. Its scalar contribution to every dimension is zero."
+  hint="What does the shortcut do with a row of zeros?"
+  why="$x + 0 = x$. The row goes past as if the block weren't there. Without shortcuts, those zeros would be all that's left of it."
+  mistakes={{
+    1: "Adding zeros is what leaves a number alone. Multiplying by 1 does that too, but nothing gets multiplied here.",
+    64: "That's how many numbers are in the row. Zero gets added to each of them.",
+  }}
 >
-At some position, block $\ell$'s delta vector is exactly the zero vector. **What does block $\ell$ contribute to that token's residual stream**, in scalar terms?
+For some character, the attention and the MLP of block 3 both make a row of 64 zeros. By how much does block 3 change that character's row?
 </StepCheck>
 
-<Step title="The bigram floor">
-There is a particularly tidy special case of the additive picture: *what does the model predict if you turn off every block?*
+<Step title="Everybody writes in the same place">
+Attention and the MLPs never talk to each other directly. If the MLP in block 3 is to use something that attention found in block 1, it has to be in the stream, because that's all the MLP ever reads.
 
-With $N = 0$ (every block replaced by the identity map) the forward pass collapses to:
+[Elhage and colleagues](https://transformer-circuits.pub/2021/framework/index.html) put it that way in 2021. The stream doesn't work anything out. It's the channel that every part reads from and writes to, and the only way to get something to the parts above.
 
-$$
-\mathrm{logits} \;=\; \mathrm{LN}(W_E[t] + p_t)\, W_E^\top
-$$
-
-If we ignore the positional encoding and the LayerNorm gain, this is *exactly the bigram model* from m14: take the token embedding for the input token, dot it against every other token's embedding (because of weight tying, those are the same matrix), softmax. The result is $P(\text{next} \mid \text{this token})$ as a function of nothing but the current token.
-
-Every transformer is a bigram model with a stack of additive corrections. Each block buys you context-dependent edits to the bigram baseline. Turn the blocks off, you get the bigram. Turn them all on, you get a full transformer.
-
-<DirectPathInspector client:visible />
-
-Drag the block budget from $k = 0$ (bigram floor) to $k = 4$ (full model). At $k = 0$, the next-token distribution after "h" is whatever the embedding geometry gives you, basically random, because token embeddings at initialization don't know about co-occurrence. As $k$ grows, each block's delta nudges the residual stream toward the direction of the right next token. By $k = 4$, the model has committed to "e" with high probability.
-
-The point isn't which block does what: the answer is *built up additively* from a bigram baseline. You can stop the computation at any depth and read off "the model's current best guess." That trick is called the *logit lens* (nostalgebraist 2020) and it works because of weight tying plus pre-LN: every intermediate residual-stream vector is decodable by the same unembedding matrix.
-</Step>
-
-<Step title="Bandwidth contention">
-One more consequence of the additive framing, slightly more advanced but important enough to flag.
-
-The residual stream has $d$ dimensions. Each block's two sub-layers want to write into it. With $h$ heads per block and an FFN of width $4d$, the *number of computational dimensions that want to deposit information* into the stream at each layer is much larger than $d$. In GPT-2-small (with $h = 12$, $d_{\text{head}} = 64$, $d_{\text{ff}} = 3072$, $d = 768$):
-
-- Attention writes via $W_O$, which has $d \cdot d = d^2$ params and outputs $d$ dims.
-- FFN writes via $W_2$, which has $4d \cdot d = 4 d^2$ params and outputs $d$ dims.
-
-That's $5 d^2$ parameters trying to fit information into a $d$-dimensional output stream per block. They have to *negotiate*. The result, empirically, is that heads and FFN neurons specialize: some neurons appear to delete information already in the stream (writing in the negative of an existing direction), some heads' $W_O$ deliberately operates in subspaces that don't overlap with other heads.
-
-This bandwidth pressure is the reason architectures with very many small heads tend to underperform fewer larger ones at fixed parameter count: each head gets a tinier subspace to work in, and the residual stream is the same width regardless. Modern LLMs settle on $d_{\text{head}} \in [64, 128]$ for this reason.
+It gets crowded in there. An MLP has 256 hidden units, and each of them writes a row of its own. They all land on the same 64 numbers, together with 16 heads and the row that was there to begin with. So the parts have to share, and you shouldn't expect any one of the 64 numbers to mean one thing.
 </Step>
 
 <StepCheck
   id="residual-stream-as-the-object#ffn-to-stream-ratio-4"
-  title="How many ways into a stream?"
-  prompt="ratio = "
+  title="How crowded is GPT-2?"
+  prompt="units per number ="
   answer={4}
-  tolerance={0.01}
-  hint="FFN's W_2 has 4d output components writing into d output dims, so 4d / d = 4."
+  hint="How many times does 768 fit into the number of hidden units?"
+  why="$3{,}072 \div 768 = 4$. That's one block. GPT-2 small has twelve, so by the top there have been 48 units for every number in the row, not counting attention."
+  mistakes={{
+    "1/4": "That's how many numbers there are for each unit. It's the other way round.",
+    2304: "That's the difference. How many units would each number get, if you shared them out?",
+    48: "That's all twelve blocks. The question is about one.",
+  }}
 >
-GPT-2-small has $d = 768$ and FFN width $4d = 3072$. **What is the ratio (FFN output dims) : (residual-stream dims)**, i.e., how many "computational dimensions" want to write at each layer relative to $d$?
+In GPT-2 small, the row for a token has 768 numbers, and the MLP in each block has 3,072 hidden units. Every unit adds to the whole row. Share the units of one MLP out evenly. How many are there for each number in the row?
 </StepCheck>
 
-<Step title="Why this matters past M16">
-Three reasons to keep the residual-stream framing in your head, even though we won't directly use it for the next two lessons:
+<Step title="What if there were no blocks?">
+At the bottom of the picture, before anything gets added, your model repeats the letter it sees. That's useless as a guess, but don't blame the start. It was trained together with eight layers that do the guessing.
 
-1. **Interpretability research lives here.** Every interpretability technique worth knowing (logit lens, tuned lens, attribution patching, sparse autoencoders, induction-head circuits) is some operation on the residual stream. They don't make sense if you think of the model as "blocks transforming a vector."
-2. **Editing the model becomes possible.** Once you see that block 4 wrote a specific direction into the stream at position 5, you can intervene: zero out that specific direction and observe what changes. This is how Anthropic's circuits work proceeds.
-3. **Stacking is associative.** $h_N = h_0 + \sum_\ell \Delta_\ell$ doesn't care about order. The model does (each $\Delta_\ell$ depends on the cumulative state up to its layer), but the *bookkeeping* doesn't. This is why thinking in terms of paths through the stream is tractable.
-
-Lesson 16.4 takes the residual stream and the block as given, stacks the block $N$ times, adds the final LayerNorm and the unembedding, and finishes the architecture. Lesson 16.5 counts what it costs.
+What about a model that never had any? The row for a character plus the row for its position would go straight to the last LayerNorm and the token table. Before you read on, how good could that get?
 </Step>
+
+<StepChoice
+  id="residual-stream-as-the-object#no-blocks-at-all"
+  title="No blocks at all"
+  single
+  hint="What does this model know about the text when it makes its guess?"
+  why="It sees one character, so the best it can do is know what usually follows that one. That's a table of letter pairs, and Module 14 got 2.48 out of it. We trained a model like this one, and it ended at 2.54. To do better, it would have to look further back, and nothing in it can."
+>
+A model has no attention and no MLPs. All it has for its guess is the character it's looking at, and the position. It's trained for as long as you like. What's the best loss it could hope for?
+
+<Choice why="That takes the letters before this one as well, and only attention can look at those.">1.79, like the model with four blocks</Choice>
+<Choice correct>2.48, like a table of which letter follows which</Choice>
+<Choice why="That's what you get when you don't even know which letter you're looking at. This model knows that much.">3.35, like knowing how common each letter is</Choice>
+<Choice why="That's a blind guess among 65 characters. It can surely learn that an e is more common than a z.">4.17, like knowing nothing at all</Choice>
+</StepChoice>

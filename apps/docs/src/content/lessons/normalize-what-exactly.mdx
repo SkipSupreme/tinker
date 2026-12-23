@@ -1,8 +1,9 @@
 ---
 title: Normalize what, exactly?
 module: m13-training-dynamics
-summary: BatchNorm and LayerNorm are the same operation parameterized by which axes you reduce over. Pick the axis whose statistics are stable.
-estimatedMinutes: 15
+summary: "LayerNorm sets a row of numbers back to the same size in front of every layer, so the starting weights no longer have to be exactly right. BatchNorm does it down a column, and then your number depends on who else is in the batch."
+transformer: "Your model has nine LayerNorms, one in front of each of its 8 layers and one before the output. Each of them looks at the 64 numbers of a single character, so the model gives the same answer alone as it does in a batch of 32."
+estimatedMinutes: 16
 order: 4
 prereqs:
   - why-your-gradients-explode
@@ -16,151 +17,147 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
+import VarianceFanOut from '../../components/demos/VarianceFanOut.svelte';
 import BnTrainEvalToggle from '../../components/demos/BnTrainEvalToggle.svelte';
 
-<Step title="Good init isn't enough">
-You picked your weights with He scaling. Layer-1 activations have unit variance, layer-10 activations have unit variance. You start training. After a thousand steps, weights have moved. The careful variance-preservation argument from the previous lesson assumed *initial* weights. The trained ones are different.
+<Step title="Now try to spoil it">
+<VarianceFanOut show="norm" client:visible />
 
-In a deep network, even with perfect initialization, the activation distributions at each layer drift around during training. Some layers get systematically larger, some smaller, some skew. The next layer was happy with the *old* distribution; suddenly the inputs look different and it has to relearn how to use them. Training slows down or breaks.
+With LayerNorm off, this is the stack from the last lesson. One narrow setting works, and everything else runs away. Pull the slider all the way to the right and the numbers end up 300 million times bigger.
 
-The fix the field landed on, around 2015: at every layer, normalize the activations *during* training. Force them back to a known scale. This is what BatchNorm and LayerNorm do.
+Now switch LayerNorm on and leave the slider where it is. They're 7 times bigger, and the slopes about 50 times. That's the worst you can do to it.
+
+In front of every layer, LayerNorm measures the numbers and sets their size back to 1. A layer can still double them, but the next one starts over. Nothing gets to double ten times in a row.
+
+It also keeps an eye on things later. The rule from the last lesson is about the weights you start with, and training changes every one of them. LayerNorm measures again at every step.
 </Step>
 
-<Step title="BatchNorm: the formula">
-BatchNorm normalizes across the *batch* dimension, one feature at a time. For a minibatch of $m$ examples, with $x_i$ the value of one feature on the $i$-th example:
+<Step title="What it does to a row">
+It takes the numbers that belong to one character, subtracts their mean, and divides by their standard deviation:
 
 $$
-\mu_B \;=\; \frac{1}{m}\sum_{i=1}^m x_i, \qquad
-\sigma_B^2 \;=\; \frac{1}{m}\sum_{i=1}^m (x_i - \mu_B)^2.
+\hat x = \frac{x - \mu}{\sigma}
 $$
 
-Then normalize each example's value of that feature:
+Whatever went in, what comes out has a mean of 0 and a typical size of 1.
 
-$$
-\hat x_i \;=\; \frac{x_i - \mu_B}{\sqrt{\sigma_B^2 + \epsilon}}.
-$$
+Then it multiplies every feature by a number of its own, called the **gain**, and adds another one. It learns both of them. So if the model needs some feature to be big, it can still have that. The added number does the job of a bias, which is why the other layers in your model don't have any.
 
-The $\epsilon$ (typically $10^{-5}$) is a tiny constant that prevents divide-by-zero when the batch variance is zero. Now $\hat x$ has mean 0 and variance 1 across the batch, by construction.
-
-Finally (and this matters): BN learns a per-feature affine transform on top:
-
-$$
-y_i \;=\; \gamma\, \hat x_i \;+\; \beta.
-$$
-
-$\gamma$ and $\beta$ are trainable parameters. Why? So the network can *undo* the normalization if it turns out the original distribution was useful. With $\gamma = \sqrt{\sigma_B^2 + \epsilon}$ and $\beta = \mu_B$, you've recovered the input exactly. BN never destroys information; it just gives the network the option to choose a different scale.
-</Step>
-
-<Step title="Train mode and inference mode are not the same">
-The above formula uses *batch statistics*. During training that's fine; we have a batch.
-
-At inference time you might be feeding in a single example. There is no batch. So BN keeps a running exponential moving average of the per-feature mean and variance during training:
-
-$$
-\mu_{\text{run}} \;\leftarrow\; (1 - \alpha)\,\mu_{\text{run}} \;+\; \alpha\,\mu_B
-$$
-
-$$
-\sigma^2_{\text{run}} \;\leftarrow\; (1 - \alpha)\,\sigma^2_{\text{run}} \;+\; \alpha\,\sigma_B^2.
-$$
-
-At inference, BN swaps in those stored stats and normalizes deterministically:
-
-$$
-\hat x \;=\; \frac{x - \mu_{\text{run}}}{\sqrt{\sigma^2_{\text{run}} + \epsilon}}.
-$$
-
-The framework controls which mode BN is in via a flag (PyTorch's `model.eval()` flips this; `model.train()` flips it back). If you forget to switch modes at inference, BN computes batch statistics from whatever you happen to be feeding it. With a batch of one, this is catastrophic.
-</Step>
-
-<Step title="The most common BN bug, exactly">
-A network is trained on real batches. You then run inference on a single example. You forget to switch to eval mode.
-
-BN computes batch statistics from the single example: $\mu_B = x$ exactly, and $\sigma_B^2 = 0$ exactly. So
-
-$$
-\hat x \;=\; \frac{x - x}{\sqrt{0 + \epsilon}} \;=\; 0.
-$$
-
-Every channel is zeroed. The output of the BN layer is just $\gamma \cdot 0 + \beta = \beta$. The learned biases are *all* you get back. The signal you fed in is gone.
-
-The fix is one line: call `model.eval()` before inference. This is the single most common BN bug, and you have now seen it derived from the formula.
-
-<BnTrainEvalToggle client:visible />
-
-Drag *batch size* to 1, click *training step* a few times in **train** mode, and watch x̂ for the test point collapse to zero; the batch statistics are degenerate. Switch to **eval** at batch size 1 and the running stats save you. The asymmetry between modes is the bug.
-</Step>
-
-<StepCheck
-  id="normalize-what-exactly#bn-batch-size-one-zero"
-  title="BN with batch size 1"
-  prompt="x_hat = "
-  answer={0}
-  tolerance={0.001}
-  hint="With batch size 1, μ_B = x and σ²_B = 0. So x̂ = (x − x)/√ε = 0."
->
-A BatchNorm layer is run in *training mode* on a batch of size 1. The single example has feature value 7. **What does $\hat x$ equal after BN normalizes it?** (Take $\epsilon \to 0$.)
-</StepCheck>
-
-<Step title="BN's real mechanism (it's not what the original paper said)">
-The 2015 BN paper argued that BN works by reducing "internal covariate shift," the idea that each layer's input distribution drifts during training and BN re-stabilizes it.
-
-Three years later Santurkar et al. demonstrated this story is essentially wrong. They artificially injected non-stationary noise *after* the BN layer (so distributions still drift) and training was unaffected. The covariate-shift narrative does not predict the experiment.
-
-Their alternative explanation, which has held up better: BN makes the *loss landscape smoother*. It tightens the Lipschitz bounds on the loss and on the gradient, which makes gradient steps more reliable predictors of where the loss will actually go. You can take bigger steps without overshooting.
-
-The mechanism is "more predictive gradients," not "stationary distributions." BN is a smoother of the optimization problem, not a stabilizer of activations.
-</Step>
-
-<Step title="LayerNorm: same shape, different axis">
-Now flip the axes. LayerNorm normalizes across the *feature* dimension, one example at a time. For a single example with feature vector of length $H$:
-
-$$
-\mu \;=\; \frac{1}{H}\sum_{j=1}^H x_j, \qquad
-\sigma^2 \;=\; \frac{1}{H}\sum_{j=1}^H (x_j - \mu)^2.
-$$
-
-Then $\hat x_j = (x_j - \mu)/\sqrt{\sigma^2 + \epsilon}$, and again learn an affine $y_j = \gamma_j \hat x_j + \beta_j$, but now $\gamma$ and $\beta$ are *per-feature* vectors, not per-channel scalars.
-
-The crucial difference: LN does not care about the batch. It computes its statistics from a single example. There are no running stats. There is no train/eval discrepancy. With batch size 1, it works fine.
-
-This is exactly why transformers prefer LN.
+(The code also puts 0.00001 under the root, so that a row of equal numbers doesn't get divided by 0.)
 </Step>
 
 <StepCheck
   id="normalize-what-exactly#layernorm-middle-entry-zero"
-  title="LayerNorm by hand"
-  prompt="x_hat_2 = "
+  title="The one in the middle"
+  prompt="middle number ="
   answer={0}
-  tolerance={0.01}
-  hint="μ = (1+2+3)/3 = 2. So x_2 = 2 sits exactly at the mean: x̂_2 = (2 − 2)/σ = 0."
+  hint="What's the mean of the three?"
+  why="2 is the mean, so subtracting leaves nothing, and 0 divided by anything is 0."
+  mistakes={{
+    1: "That divides by the mean. LayerNorm subtracts the mean, and divides by the standard deviation.",
+    2: "That's what went in. Subtract the mean first."
+  }}
 >
-Apply LayerNorm to the token vector $x = [1, 2, 3]$ with $\gamma = 1$, $\beta = 0$, $\epsilon = 0$. **What is $\hat x_2$?** (the middle entry, after normalization)
+LayerNorm gets the row $[1, 2, 3]$. Its gains are 1 and it adds nothing. What does the number in the middle become?
 </StepCheck>
 
-<Step title="When to use BN and when to use LN">
-The taxonomy is "which axes do you reduce over."
+<StepCheck
+  id="normalize-what-exactly#layernorm-two-four-six-eight"
+  title="And one at the end"
+  prompt="last number ="
+  answer={1.34164}
+  tolerance={0.01}
+  hint="You need two things about the row, its mean and its standard deviation."
+  why="The mean is 5. The squared distances from it are 9, 1, 1 and 9, which average to 5, so the standard deviation is $\sqrt 5$. That makes the last one $\frac{3}{\sqrt 5}$."
+  mistakes={{
+    3: "That's how far 8 is from the mean. Now divide by the standard deviation.",
+    0.6: "That divides by 5, which is the variance. Take its root first.",
+    '1.161895': "That's with the squares divided by 3. LayerNorm divides them by how many numbers there are, which is 4."
+  }}
+>
+LayerNorm gets the row $[2, 4, 6, 8]$. Its gains are 1 and it adds nothing. What does the last number become?
+</StepCheck>
 
-**BN:** reduce over the batch dimension, normalize per feature. Default for vision and CNNs with stable, large batches. Fragile when the batch is small or non-i.i.d., as you've seen in the size-1 disaster.
+<StepChoice
+  id="normalize-what-exactly#layernorm-times-ten"
+  title="Ten times as loud"
+  single
+  hint="What happens to the mean, and what happens to the standard deviation?"
+  why="The mean and the standard deviation are both 10 times as big, so the 10 cancels. That's how a layer behind a LayerNorm never finds out how big the numbers had become."
+>
+You send a row of numbers through LayerNorm. Then you multiply every number in the row by 10 and send it through again. How does the second result compare with the first?
 
-**LN:** reduce over the feature dimension, normalize per example. Default for transformers. Variable sequence lengths, padded tokens, and single-example inference would all corrupt BN's batch statistics; LN is immune to all of it.
+<Choice correct>It's the same</Choice>
+<Choice why="The 10 goes into the standard deviation too, and LayerNorm divides by that.">Every number is 10 times as big</Choice>
+<Choice why="Dividing by a bigger standard deviation would do that if the numbers had stayed as they were. They grew by just as much.">Every number is 10 times as small</Choice>
+</StepChoice>
 
-The picture generalizes: **GroupNorm** reduces over a *group* of features per example. **InstanceNorm** reduces over each individual feature map per example. **RMSNorm** drops the mean term entirely and just rescales by root-mean-square, used by LLaMA-family models, slightly cheaper:
+<Step title="Down a column or along a row">
+<BnTrainEvalToggle show="axes" client:visible />
 
-$$
-y_j \;=\; \frac{x_j}{\sqrt{\frac{1}{H}\sum_k x_k^2 + \epsilon}}\,\gamma_j.
-$$
+Every row in that table is a character, and every column is a feature. LayerNorm works along a row. **BatchNorm**, which is a year older, works down a column. It measures a number against the same feature of everybody else in the batch.
 
-They are all the same formula. The only thing that differs is which axes go into the average.
+Both give you numbers of size 1. What differs is who notices a change. With BatchNorm, the `t` came out different because something had happened to the `h`.
 </Step>
 
-<Step title="What this looks like in the transformer">
-Every sub-block in a pre-LN transformer is exactly:
+<Step title="In bad company">
+<BnTrainEvalToggle client:visible />
 
-```
-x = x + Attention(LayerNorm(x))
-x = x + MLP(LayerNorm(x))
-```
+In a batch of 2, your number comes out as 1 or $-1$, wherever you drag it. All that's left of it is which of the two was bigger. In a batch of 1 it's its own mean, so it always comes out as 0. PyTorch won't even train on that. It stops and says "Expected more than 1 value per channel when training".
 
-Two LayerNorms per block. No BatchNorm anywhere. The next lesson covers the `+ x` part (residual connections) and the warmup schedule that makes the whole thing trainable.
+A finished model often gets one thing at a time. So while it trains, BatchNorm keeps a running average of the means and variances it sees, and later it measures against those. That's the other button. In PyTorch you have to flip that switch yourself, with `model.eval()`. If you forget, the same picture gets a different answer in different company, and nothing tells you.
+</Step>
+
+<StepCheck
+  id="normalize-what-exactly#batchnorm-three-eleven"
+  title="A batch of two"
+  prompt="the 11 becomes"
+  answer={1}
+  hint="Find the mean of the two, and then how far each of them is from it."
+  why="The mean is 7 and both are 4 away from it, so the standard deviation is 4 and the 11 becomes $\frac{4}{4}$. Any two different numbers end up as $-1$ and 1."
+  mistakes={{
+    4: "That's how far 11 is from the mean. Divide by the standard deviation.",
+    '√2/2': "That's with the squares divided by 1 instead of 2. BatchNorm divides them by how many numbers there are."
+  }}
+>
+BatchNorm is training with a batch of two. For one feature the two examples have 3 and 11. What does the 11 become, before the gain and the added number?
+</StepCheck>
+
+<StepCheck
+  id="normalize-what-exactly#bn-batch-size-one-zero"
+  title="A batch of one"
+  prompt="the 7 becomes"
+  answer={0}
+  hint="What's the mean of a single number?"
+  why="A single number is its own mean, so nothing is left after subtracting. It would be 0 for a 7, a 3 or a million, which means that whatever the example had to say is gone."
+  mistakes={{
+    7: "That's what went in. The mean of the batch gets subtracted from it.",
+    1: "Two different numbers would give you $-1$ and 1. This one is alone."
+  }}
+>
+Someone uses the formula of BatchNorm on a batch with a single example in it. They subtract the mean of the batch, and divide by its standard deviation plus a tiny amount. One feature of the example is 7. What does it become?
+</StepCheck>
+
+<Step title="Why text wants LayerNorm">
+Networks that look at pictures still use BatchNorm a lot. Text is a bad fit for it. When your model writes, it works on one text, with nobody else in the batch. LayerNorm only ever looks at one row, so it does the same thing while training, in a batch of 32, and alone.
+
+LLaMA and most of the newer models use a slimmer version called RMSNorm. It leaves the mean where it is and only divides by the typical size.
+</Step>
+
+<Step title="Why it helps, as far as anyone knows">
+The people who came up with BatchNorm thought it worked because it keeps the numbers from drifting while the layers before are still learning. In 2018 [Santurkar and colleagues](https://arxiv.org/abs/1805.11604) put that to the test. They added random noise behind every BatchNorm, so that the numbers drifted all the time, and the network trained almost as well as before.
+
+What they did find was a smoother loss, where a slope stays true for longer as you walk along it. So for three years everybody used the thing, and it worked, and the explanation was wrong.
+</Step>
+
+<Step title="Yours has nine">
+There's a LayerNorm in front of each of your model's 8 layers, and one more before the output. Each has 64 gains and 64 added numbers. That's 1,152 of the 206,016 numbers in the model.
+
+We took all nine out and trained it again. It still learned, but it ended at a loss of 2.04 on text it hadn't seen, and with them it gets to 1.79.
+
+They also keep it from blowing up. Think back to the last of the five runs in this module's first lesson, whose learning rate climbed and climbed until the loss was at 36,000. We gave that model its LayerNorms back and ran the same climb again, all the way up to ten times your learning rate. It went to 2.17 and never jumped. Then we let the rate climb to a hundred times yours. It learned badly, and it still didn't blow up.
+
+So LayerNorm helps a lot, but at its own learning rate your model would survive without it. There's one part it wouldn't survive without.
 </Step>

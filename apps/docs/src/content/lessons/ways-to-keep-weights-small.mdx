@@ -1,8 +1,9 @@
 ---
-title: Two ways to keep weights small (and what they really mean)
+title: Weight decay and dropout
 module: m13-training-dynamics
-summary: L2, L1, and dropout, framed as priors and as expected-value contracts. Two completely different stories that solve overlapping problems.
-estimatedMinutes: 14
+summary: "Two ways to keep a model from leaning too hard on its examples. Weight decay makes big weights expensive, which turns out to be a belief about them. Dropout deletes numbers at random while the model trains."
+transformer: "Your optimizer uses a weight decay of 0.1 on all 206,016 numbers. Over the 2,000 steps, that alone would shrink a weight to 72% of itself. There's no dropout in your model."
+estimatedMinutes: 15
 order: 2
 prereqs:
   - when-your-model-memorizes
@@ -16,136 +17,143 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import PriorPenaltyEquivalence from '../../components/demos/PriorPenaltyEquivalence.svelte';
 import DropoutMaskScrub from '../../components/demos/DropoutMaskScrub.svelte';
 
-<Step title="Regularization is bigger than λ-times-norm-squared">
-A lot of people who took a machine-learning course will tell you "regularization means L2." It does not. Regularization is *anything that biases search toward simpler hypotheses or constrains the hypothesis space*. Weight decay is one item under that umbrella. So is dropout. So is data augmentation. So is early stopping. So is the noise that mini-batch SGD injects for free.
+<Step title="Make big numbers expensive">
+<PriorPenaltyEquivalence show="curve" client:visible />
 
-In this lesson we cover two (weight decay and dropout) because they both give the network a smaller effective capacity than the parameter count would suggest, and they do it for completely different reasons.
+This is the curve from the last lesson that has ten numbers in it, goes through all ten of its points, and is useless on new ones. The biggest of its numbers is 428.
+
+The slider puts a price on big numbers. For each one, half of $\lambda$ times its square gets added to the loss, and the curve looks for the best deal. At 0.01 it still has all ten numbers, but none is bigger than 0.52. It misses its own points by a little now. On the new ones it's off by 0.27, where it used to be off by 1.37.
+
+To swing back and forth between points that are close together, a curve needs big numbers. Make them expensive, and it only swings where the points insist on it. At $\lambda = 10$ you've gone too far. Nothing is cheaper than 0, so that's nearly what you get.
 </Step>
 
-<Step title="Weight decay = L2">
-The naive idea: add a penalty to the loss that grows with the size of the weights. Pay a tax on big weights and gradient descent will keep them small.
+<Step title="A small tax on every step">
+In a network it's the same, for every weight there is:
 
 $$
-\mathcal{L}_{\text{total}}(w) \;=\; \mathcal{L}_{\text{data}}(w) \;+\; \frac{\lambda}{2}\,\lVert w \rVert_2^2.
+L = L_{\text{data}} + \frac{\lambda}{2}\, w^2
 $$
 
-Differentiate with respect to $w$ and the gradient picks up an extra $\lambda w$ term. The training rule becomes
+The new part has the slope $\lambda w$. Put that into a step of plain descent, with $g$ for the slope from the data, and you can sort it like this:
 
 $$
-w_{t+1} \;=\; (1 - \eta\lambda)\,w_t \;-\; \eta\,\nabla \mathcal{L}_{\text{data}}(w_t).
+w \leftarrow (1 - \eta\lambda)\, w - \eta\, g
 $$
 
-That $(1 - \eta\lambda)$ factor is why this is also called *weight decay*: every step, weights shrink by a tiny multiplicative factor before the data gradient gets to push them around.
+So at every step the weight first loses a small share of itself. That's why it's called **weight decay**, and it's the `weight_decay=0.1` you saw in Module 10.
+
+When your model's learning rate is at its top, 0.003, one step takes 0.03% off every weight. That sounds like nothing. There are 2,000 steps, though, and a weight that the data never pushes back ends up at 72% of where it started.
 </Step>
 
-<Step title="L2 has a Bayesian story">
-There is a deeper reason L2 works, and it isn't "small weights are nicer." It is that minimizing the L2-regularized loss is *exactly* maximum-a-posteriori estimation under a Gaussian prior on weights.
+<StepCheck
+  id="ways-to-keep-weights-small#price-meets-data"
+  title="Where they meet"
+  prompt="w ="
+  answer={2}
+  hint="At the lowest point the two slopes cancel. What's the slope of each part?"
+  why="The data's part has the slope $w - 3$ and the price has $0.5w$. Together that's $1.5w - 3$, which is 0 at 2."
+  mistakes={{
+    6: "Both slopes count toward the total, so it's w − 3 plus 0.5w, not minus.",
+    2.5: "That takes 0.5 off the 3. The pull isn't 0.5. It's 0.5 times the weight, wherever the weight is.",
+    3: "That's where the data would put it if big weights were free."
+  }}
+>
+A model has one weight. The loss from its data is $\frac12 (w - 3)^2$, and you add a price of $\frac{\lambda}{2} w^2$ with $\lambda = 0.5$. Which weight has the lowest total?
+</StepCheck>
 
-Start from $w_{\text{MAP}} = \arg\max_w p(w \mid \mathcal{D})$. By Bayes, $p(w \mid \mathcal{D}) \propto p(\mathcal{D} \mid w)\,p(w)$. Take negative log:
+<Step title="A price is a belief">
+<PriorPenaltyEquivalence client:visible />
+
+With the square, you never get there. Its pull is $\lambda w$, which fades as the weight gets smaller and gives up before it arrives. The size pulls equally hard all the way in. Once $\lambda$ is as big as the weight the data wants, the best weight is 0, and not nearly 0. People call the two prices **L2** and **L1**.
+
+The lower chart has the same three curves again, each turned into $e^{-\text{loss}}$. You've met those. In Module 8 a posterior was a likelihood times a prior. Take $-\ln$ of that, and the product becomes a sum, one loss from the data plus one from the prior.
+
+So whoever puts a price on $w^2$ is stating a belief. Before I saw any data, I thought this weight was somewhere near 0, and this is the bell that says how near:
 
 $$
--\log p(w \mid \mathcal{D}) \;=\; -\log p(\mathcal{D} \mid w) \;-\; \log p(w) \;+\; C.
+e^{-\frac{\lambda}{2} w^2} \quad\text{has the variance}\quad \sigma^2 = \frac{1}{\lambda}
 $$
 
-Pick a Gaussian prior $w \sim \mathcal{N}(0,\, \sigma^2 I)$. Then $-\log p(w) = \tfrac{1}{2\sigma^2}\lVert w \rVert_2^2 + C'$. Match it term-for-term against the regularized loss and you get
-
-$$
-\lambda \;=\; \frac{1}{\sigma^2}.
-$$
-
-A *narrower* prior (you believe weights are tightly clustered around zero) means $\sigma^2$ is small, which means $\lambda$ is *large*. Strong shrinkage corresponds to a confident prior. They are reciprocals.
-
-Regularization is not a hack you bolt onto the loss. It is the prior the modeler is asserting about the world.
+A high price is a narrow bell, held by someone who takes a lot of convincing.
 </Step>
 
 <StepCheck
   id="ways-to-keep-weights-small#l2-lambda-from-prior-variance"
-  title="Prior to penalty"
-  prompt="λ = "
+  title="From a belief to a price"
+  prompt="$\lambda =$"
   answer={4}
-  tolerance={0.01}
-  hint="λ = 1/σ². With σ² = 0.25, λ = 1/0.25 = 4."
+  hint="A bell around 0 is $e^{-w^2 / (2\sigma^2)}$. Which $\lambda$ makes that the same as $e^{-\lambda w^2 / 2}$?"
+  why="The two agree when $\lambda = \frac{1}{\sigma^2}$, and that's $\frac{1}{0.25}$. The surer you are that a weight is small, the more it costs to make it big."
+  mistakes={{
+    0.25: "That would make a narrow bell a low price. It's the other way around.",
+    2: "That's one over the standard deviation, 0.5. The bell has the variance in it.",
+    8: "That's 2 divided by 0.25. The bell has a 2 under its square and so has the price, so the 2s cancel."
+  }}
 >
-You believe weights should sit tightly around zero, with prior variance $\sigma^2 = 0.25$. **What is the corresponding L2 strength $\lambda$?**
+Before looking at any data, you believe a weight is near 0. Your belief is a bell curve with a variance of 0.25. Which $\lambda$ says the same thing, if the price you add to the loss is $\frac{\lambda}{2} w^2$?
 </StepCheck>
 
-<Step title="L1 picks corners; L2 picks circles">
-Same recipe, different prior. If you swap the Gaussian prior for a Laplace prior, $-\log p(w) = \tfrac{1}{b}\sum_i \lvert w_i \rvert$, and you've derived L1:
+<StepChoice
+  id="ways-to-keep-weights-small#which-price-drops-features"
+  title="What can go?"
+  single
+  hint="One of the two prices stops pulling as a weight gets close to 0."
+  why="A price on the size pulls with the same strength however small the weight is, so weights that aren't worth it end up at exactly 0. Those measurements can go."
+>
+A hospital has a model that takes 1,000 measurements for every patient, each with a weight of its own. They'd like to know which measurements they can stop taking. What should they put a price on?
 
-$$
-\mathcal{L}_{\text{L1}}(w) \;=\; \mathcal{L}_{\text{data}}(w) \;+\; \lambda \sum_i \lvert w_i \rvert.
-$$
+<Choice correct>The size of each weight, $\lambda\, \lvert w \rvert$</Choice>
+<Choice why="Then the useless ones get small, but hardly any get to 0. Every measurement would still count for a tiny bit, and they'd have to keep taking it.">The square of each weight, $\frac{\lambda}{2} w^2$</Choice>
+</StepChoice>
 
-The geometric difference is the whole reason L1 is used. The prior's level sets (the points of equal prior density) are *circles* for the Gaussian and *diamonds* for the Laplace. When the gradient of the data loss meets a constraint surface, it tends to land on whichever feature of the surface sticks out the most. The diamond has corners, and the corners sit on the axes. So L1's MAP solution tends to push individual coordinates of $w$ all the way to zero.
+<Step title="Delete some at random">
+<DropoutMaskScrub client:visible />
 
-That is *sparsity*. L2 shrinks all weights uniformly; L1 zeroes some out completely. The corners did the work.
+Weight decay works on the weights. **Dropout** goes after the numbers that travel through the network. At every training step it sets some of them to 0, chosen at random, and the next step it picks others.
 
-<PriorPenaltyEquivalence client:visible />
-
-The blue dot is the data minimum, sitting at $(1.6, 0.5)$. The coral dot is the MAP solution. Toggle to L1 and slide $\lambda$ past about 1; you'll watch the smaller coordinate snap exactly to zero. With L2, both coordinates shrink continuously; nobody hits the axis.
-</Step>
-
-<Step title="AdamW: the decoupling fix">
-A subtlety worth flagging once: when you use Adam, its per-parameter step rescaling interacts badly with adding $\lambda w$ to the gradient. The penalty effectively gets divided by Adam's running second-moment estimate, so heavily-updated weights get shrunk *less* than lightly-updated ones, which is the opposite of what you want.
-
-The fix is *decoupled weight decay*: subtract $\eta \lambda w$ directly from the parameter, after Adam's adaptive step. That's AdamW. We will use AdamW with $\lambda \approx 0.1$ when we train the transformer. This is the only correct way to combine adaptive optimizers with weight decay.
-</Step>
-
-<Step title="Dropout: the radical idea">
-The other technique. At training time, take every activation in a layer and zero it out independently with probability $p$. Then continue forward as if those neurons didn't exist for this step. The next step you sample a fresh random mask. The next step, again.
-
-The effect is that no single neuron can rely on any specific other neuron being there. Co-adaptation between units (where one neuron quietly compensates for another) gets discouraged because the compensator might vanish at any moment.
-
-Dropout is *not* "make the network smaller." All neurons are present at inference. Dropout is *noise injection*: the model has to find a solution that is robust to random subnetworks of itself.
-</Step>
-
-<Step title="Why scaling matters: the expected-value contract">
-Now the part that trips everybody up. Suppose a neuron normally outputs $a = 4$. Apply dropout with probability $p = 0.25$ of dropping. During training, the *expected* output is
-
-$$
-\mathbb{E}[\tilde a] \;=\; (1 - p)\cdot a \;=\; 0.75 \times 4 \;=\; 3.
-$$
-
-But during inference there's no dropout. The output is 4. Train and test see different distributions of activations; the rest of the network was tuned for the train-time scale.
-
-The standard fix is *inverted dropout*: at training time, multiply each surviving activation by $1/(1-p)$. Now
-
-$$
-\mathbb{E}[\tilde a] \;=\; (1 - p)\cdot \frac{a}{1 - p} \;=\; a.
-$$
-
-Train-time and inference-time expectations match, and inference doesn't have to do anything weird. Every modern framework defaults to inverted dropout.
-
-In code:
+With half of them gone, the sum would come out half as big on average. So the ones that are left get multiplied by $\frac{1}{1 - p}$, which is 2 when $p$ is a half. The sum still jumps around, but it jumps around the right number. That matters later. A finished model drops nothing, and it should see the sums it's used to.
 
 ```python
-mask = (torch.rand_like(a) > p).float()
-a = a * mask / (1.0 - p)   # training only; eval skips this entirely
+# only while training
+mask = torch.rand_like(x) >= p
+x = x * mask / (1 - p)
 ```
+
+Why would anyone do this to a network? Because a neuron that can lose any of its inputs can't bet everything on one of them. It has to listen to many, and it's harder to learn a text by heart that way.
 </Step>
 
 <StepCheck
   id="ways-to-keep-weights-small#inverted-dropout-scale-5"
-  title="Inverted dropout"
-  prompt="scaled value = "
+  title="A survivor"
+  prompt="it passes on"
   answer={6.25}
-  tolerance={0.01}
-  hint="Scale factor is 1/(1−p) = 1/0.8 = 1.25. So 5.0 × 1.25 = 6.25."
+  hint="On average it should pass on 5. How often does it get to pass on anything?"
+  why="It gets through 80% of the time, so it has to pass on $\frac{5}{0.8}$ for the average to stay 5."
+  mistakes={{
+    4: "That's 5 × 0.8. It makes the survivor smaller, and the ones that are left have to make up for the ones that are gone.",
+    6: "That adds 20%. To make up for losing 20%, you divide by 0.8, which adds 25%.",
+    25: "That divides by the chance to be dropped. Divide by the chance to survive."
+  }}
 >
-A neuron outputs $a = 5.0$ and survives a dropout step with $p = 0.2$. **What is its scaled value during training under inverted dropout?**
+A neuron's output is 5. Dropout deletes every output with a chance of 0.2, and makes up for that in the ones that survive. This one survives. What does it pass on?
 </StepCheck>
 
-<Step title="Why dropout and L2 are not the same thing">
-They both regularize. They are not interchangeable.
+<Step title="Do they help your model?">
+We trained the real model with and without them. Once on all of its text, and once on 20,000 characters, which is a fiftieth of that. This is the loss at the end, on text it had never seen.
 
-L2 shrinks all weights uniformly: every coordinate of $w$ pays the same multiplicative tax per step. Dropout's regularization is *adaptive*: it punishes co-adapted features (neurons that rely on others to compensate) much more than independently useful ones. In linear models, dropout can be shown to correspond to a *data-dependent* L2 penalty proportional to the input variance. Plain L2 is data-independent.
+| | All the text | 20,000 characters |
+|---|---|---|
+| As it is, with weight decay 0.1 | 1.79 | 4.67 |
+| No weight decay | 1.77 | 5.33 |
+| Ten times the weight decay | 2.11 | 2.45 |
+| Dropout with $p = 0.2$ | 1.97 | 2.50 |
 
-In practice you use both. The transformer block in this course will apply dropout to the attention output and to the MLP output, and AdamW will apply weight decay across all projection matrices.
+A run reads 4 million characters. With all the text, that's every part of it 4 times. With the short one it's 200 times, and by then the model knows it by heart. On anything else it does worse than a blind guess, which scores 4.17. Ten times the weight decay saves it, and so does dropout.
 
-<DropoutMaskScrub client:visible />
-
-Hit *sample × 50* a few times and watch the coral bars (running mean of training-mode samples) lock onto the gray bars (eval-mode true values). That's what the $1/(1-p)$ scaling is for: the train-time expectation matches the eval-time output exactly.
+With all the text there's nothing to save. The model never gets to know it that well, and anything that holds it back costs something. That's why yours has no dropout. Its weight decay is so gentle that it hardly shows, and it's in the recipe because it's in everybody's.
 </Step>

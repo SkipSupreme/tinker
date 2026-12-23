@@ -1,8 +1,9 @@
 ---
-title: Why pre-LN
+title: Where the LayerNorm goes
 module: m16-transformer-block
-summary: Two transformer-block architectures differ by one wire, whether LayerNorm sits before each sub-layer or after the residual add. One trains without warmup at any depth. The other doesn't. Find out why.
-estimatedMinutes: 14
+summary: "The first transformer normalized after every addition, and nearly everyone since does it in front of every layer. With four blocks you'd never notice the difference. With 24, one of the two doesn't learn."
+transformer: "Your model has a LayerNorm in front of each of its 8 layers and a ninth one after the last block. With only four blocks you could get away with the other way round. We trained it like that too, and it ended at 1.82 instead of 1.79."
+estimatedMinutes: 11
 order: 2
 prereqs:
   - one-block-top-to-bottom
@@ -15,80 +16,118 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import LnPlacementGrad from '../../components/demos/LnPlacementGrad.svelte';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import BuildTheBlock from '../../components/demos/BuildTheBlock.svelte';
+import LnPlacementGrad from '../../components/demos/LnPlacementGrad.svelte';
 
-<Step title="Two architectures, one wire of difference">
-There are two canonical wirings for the transformer block. Both have a residual + LayerNorm + sub-layer pattern around each of the two sub-layers. They differ in *which side of the residual add* the LayerNorm sits on.
+<Step title="Wire it yourself">
+<BuildTheBlock client:visible />
 
-**Pre-LN** (modern default):
-$$
-x \;\to\; x + \mathrm{Sub}(\mathrm{LN}(x))
-$$
+Those are real results. We trained a model with four blocks for each of the six, always from the same starting numbers and on the same text.
 
-**Post-LN** (the original 2017 wiring):
-$$
-x \;\to\; \mathrm{LN}(x + \mathrm{Sub}(x))
-$$
+Without shortcuts, none of them gets anywhere. The best one ends at 3.34, and you can have 3.35 by knowing how common each letter is. Shortcuts alone get you to 2.04. And then there are the two good ones, with the LayerNorm in front of every layer or after every addition. They end at 1.79 and 1.82.
 
-In pre-LN the residual *trunk* (the unmodified $x$) is never normalized between blocks. The LayerNorm is upstream of the sub-layer's input (a "private" normalization just for that sub-layer's computation). In post-LN, the LN sits on the trunk after each residual add, normalizing every block's accumulated state.
-
-You can read which architecture a piece of code is by asking one question: *does $x$ ever pass through an LN before the next residual add?* If no, pre-LN. If yes, post-LN.
+That's a tie. We trained the better one again from other random numbers, and it ended at 1.82 too.
 </Step>
+
+<Step title="Now make it deeper">
+<LnPlacementGrad client:visible />
+
+These are the first 400 steps of a run, on the same recipe but with smaller batches. With 4 blocks the two lines end up in the same place. With 12, the red one is stuck around 3.35, and with 24 it's hardly any better. The blue one gets as far as it did with 4.
+
+Switch off the warmup, and the red one is in trouble with 4 blocks already.
+</Step>
+
+<Step title="What happened to the letter?">
+The red line gets stuck at a telling number. A loss of 3.35 is what you get when you know how common each letter is and don't know which one you're looking at.
+
+So we checked. We took the two models with 12 blocks after their 400 steps, swapped the last letter of a text for another one, and compared its row at the top. With the LayerNorm in front, you get a completely different row. With the LayerNorm after, you get the same row again, down to the sixth digit. The letter goes in at the bottom and never arrives.
+
+You can see how that happens when you write down what one block makes. Say attention adds the row $a$, the MLP adds the row $m$, and $N$ is a LayerNorm. With the LayerNorm in front, this comes out:
+
+$$
+x + a + m
+$$
+
+And with the LayerNorm after every addition, it's this:
+
+$$
+N(N(x + a) + m)
+$$
+
+The next block wraps two more around all of that.
+
+A LayerNorm sets a row back to its normal size. So whenever something gets added, everything that was there before has to shrink to make room for it. Once doesn't hurt. But that $x$ is inside every one of the brackets, and with 24 blocks there are 48 of them.
+
+In the first version nobody touches the sum. The LayerNorms are still there, but they sit on the side. They only set the size of what attention and the MLPs get to read.
+</Step>
+
+<StepCheck
+  id="why-pre-ln#norms-on-the-way-up-12-blocks"
+  title="Count the squeezes"
+  prompt="LayerNorms ="
+  answer={24}
+  hint="How many times does one block add something?"
+  why="Every block adds twice, once after attention and once after the MLP, and here each addition has a LayerNorm behind it. $12 \times 2 = 24$."
+  mistakes={{
+    12: "That's one for each block. A block adds something twice.",
+    25: "That counts one more at the end. This kind of model doesn't need it, because the last thing it does is a LayerNorm already.",
+    48: "That's for 24 blocks.",
+  }}
+>
+A model has 12 blocks, and it does a LayerNorm after every addition, on the whole sum. How many LayerNorms does the row from the bottom go through on its way to the top?
+</StepCheck>
 
 <StepCheck
   id="why-pre-ln#pre-ln-trunk-no-normalization"
-  title="Read off the architecture"
-  prompt="0 = no, 1 = yes: "
+  title="And in front?"
+  prompt="LayerNorms ="
   answer={0}
-  tolerance={0.01}
-  hint="Pre-LN's residual trunk is never normalized between blocks. The LN is upstream of the sub-layer, not on the trunk."
+  hint="Follow the `x` that stands in front of the plus."
+  why="In `x = x + attn(norm(x))`, the `x` in front of the plus is the old sum, exactly as it was. The normalized copy only goes into attention. So the sum climbs through all 12 blocks untouched."
+  mistakes={{
+    24: "There are 24 of them, but they're on the side. What comes out of them goes into attention or into an MLP.",
+    12: "Look at what the LayerNorm hands its result to. It never goes straight back into the sum.",
+    1: "That one comes after the last block. The question is about the way through the blocks.",
+  }}
 >
-In a pre-LN block, **does the residual trunk $x$ pass through any LayerNorm before the next block's residual add?** Enter `0` for no, `1` for yes.
+Another model has 12 blocks too. It uses `x = x + attn(norm(x))` and `x = x + mlp(norm(x))`. How many LayerNorms does the running sum itself go through on its way through the blocks?
 </StepCheck>
 
-<Step title="Watch the gradients diverge">
-The architectural difference would be a footnote if it didn't have a sharp empirical consequence. It does. Xiong et al. (2020) proved that at depth $L$:
+<Step title="One at the end">
+If nobody ever touches the sum, nobody keeps an eye on its size either. In your trained model, a typical number in the row is 0.15 at the bottom and 0.84 at the top.
 
-- Post-LN's expected gradient norm at the *top* of the stack is $\Theta(\ln L)$, growing with depth.
-- Pre-LN's is $\Theta(\ln L \,/\, \sqrt{L})$, *shrinking* with depth.
-
-In plain words: the deeper a post-LN model is, the bigger the gradient pulse on its last block at step zero. That pulse is what blows up training unless you ramp the learning rate up gradually with a warmup schedule. Pre-LN doesn't have the pulse; its gradient norm stays bounded (and small) at every depth.
-
-<LnPlacementGrad client:visible />
-
-Drag the depth slider. At $L = 4$, the two curves are similar; both architectures train fine. At $L = 12$, post-LN's profile starts climbing toward the output. By $L = 24$, the ratio is past 3× and the verdict flips: warmup is required to keep post-LN stable. By $L = 48$, pre-LN's curve has flattened into the floor while post-LN's ramp has gotten steeper.
-
-This is the entire reason modern open-weight LLMs (GPT-2/3, LLaMA, every Mistral, Qwen, Gemma, etc.) use pre-LN. They train deep with constant or simply-scheduled learning rates. Post-LN at the same depth would need careful warmup tuning to avoid divergence in the first hundred steps.
+So there's one more LayerNorm after the last block. It doesn't belong to any layer. It sets the size of the finished row once, right before the model reads its guess off it. That's the ninth one in your model.
 </Step>
 
-<Step title="The price pre-LN pays">
-There is no free lunch and pre-LN has a small, real cost.
+<Step title="Who moved it?">
+The [paper from 2017](https://arxiv.org/abs/1706.03762) says `LayerNorm(x + Sublayer(x))`, so it's after the addition. [BERT](https://github.com/google-research/bert/blob/master/modeling.py) still did it like that a year later. The people behind the first transformer had moved it to the front in [their own code](https://github.com/tensorflow/tensor2tensor/blob/master/tensor2tensor/models/transformer.py) by then. In 2019 the GPT-2 paper gave it one sentence, and mentioned the extra one at the end.
 
-Because pre-LN's residual trunk is never normalized between blocks, the magnitude of the residual stream tends to grow as more blocks are stacked; each block's delta is added to whatever came before, with no rescaling. Without intervention, the activations entering the language-modeling head are at an unbounded scale.
+Why it works better came last. In 2020, [Xiong and colleagues](https://arxiv.org/abs/2002.04745) worked out what happens in the first few steps. With the LayerNorm after, the slopes near the top are large, so you have to begin with tiny steps, and that's what the long warmup was for. They moved the LayerNorm to the front and could leave the warmup out.
 
-The fix is a single LayerNorm at the *very top* of the stack, after the last block, before the unembedding. Just one, not one per block. Pre-LN models always include it. Post-LN models don't need it because every block's output is already normalized by construction.
+In that paper and nearly everywhere else, in front is called **pre-LN** and after is called **post-LN**. And here are two lines from [Meta's code for Llama 3](https://github.com/meta-llama/llama3/blob/main/llama/model.py):
 
-A second cost: very-well-tuned post-LN models can sometimes reach slightly lower final loss than pre-LN at moderate depth. With aggressive warmup and careful hyperparameter sweeps, post-LN's normalized trunk is mathematically more expressive (every layer's input lives at a stable scale by construction). The trade is depth scalability for one half-percentage point of final perplexity. Modern recipes overwhelmingly take depth.
+```python
+h = x + self.attention(self.attention_norm(x), start_pos, freqs_cis, mask)
+out = h + self.feed_forward(self.ffn_norm(h))
+```
+
+Look familiar?
+
+People still try other places. [OLMo 2](https://arxiv.org/abs/2501.00656) normalizes what a layer has made, right before it gets added, and [Gemma 2](https://arxiv.org/abs/2408.00118) does it on both sides of the layer. But neither puts one back on the sum.
 </Step>
 
-<StepCheck
-  id="why-pre-ln#identify-post-ln-bert"
-  title="Spot the post-LN model"
-  prompt="GPT-2=1, BERT-original=2, T5=3, LLaMA-2=4: "
-  answer={2}
-  tolerance={0.01}
-  hint="GPT-2, T5, and the LLaMA family all use pre-LN. The original BERT (2018) is post-LN."
+<StepChoice
+  id="why-pre-ln#which-code-leaves-the-sum-alone"
+  title="Who leaves the sum alone?"
+  hint="In each line, find the `x` that carries the old sum. Does it go through `norm` before the new `x` is done?"
+  why="In both, the old `x` goes straight to the plus. One of them normalizes what attention reads, and the other what attention made. Neither touches the sum."
 >
-Of these four widely-deployed models (GPT-2, BERT-original, T5, LLaMA-2), **which one uses post-LN**?
-</StepCheck>
+Here are four ways to write the first half of a block. Which of them never put the running sum through a LayerNorm?
 
-<Step title="Build it yourself">
-The block has four wires you can choose: where each sub-layer's LayerNorm sits, and whether each sub-layer's residual is connected. Three of these four wires are commonly debated; the residual switches are not. Turning either residual off breaks the gradient highway and the model becomes untrainable above a few layers.
-
-<BuildTheBlock client:visible />
-
-Walk through the obvious ones first. Set everything to *pre + on*; the verdict says *✓ pre-LN block*. Switch both LNs to *post*; you get *✓ post-LN block*. Then experiment: mix one pre with one post; turn off a residual; turn off a LayerNorm. Each broken combination shows you specifically what fails. The mixed pre/post case isn't strictly "broken" but no real transformer ships with it; it inherits the warmup-required cost of post-LN without getting the normalized-output benefit.
-
-The takeaway: modern transformers settle on pre-LN with both residuals on. That decision sits in three places of the model file (two per block, one at the top of the stack) and propagates through everything: optimizer schedule, training stability, depth scalability, even the logit-lens trick we'll use in the next lesson. Cells with high gradient norms in the wrong place are how thousands of training runs have ended early.
-</Step>
+<Choice correct>`x = x + attn(norm(x))`</Choice>
+<Choice why="The LayerNorm gets the finished sum here, with the old `x` in it.">`x = norm(x + attn(x))`</Choice>
+<Choice correct>`x = x + norm(attn(x))`</Choice>
+<Choice why="The shortcut carries `norm(x)` here, so the old sum has been through a LayerNorm after all.">`x = norm(x) + attn(norm(x))`</Choice>
+</StepChoice>

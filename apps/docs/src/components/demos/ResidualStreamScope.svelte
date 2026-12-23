@@ -1,471 +1,210 @@
 <script lang="ts">
-  // Tiny "model" with N=4 pre-LN blocks, T=5 tokens, d=16. All activations are
-  // scripted deterministically so the same shape of stream is shown to every
-  // learner. The pedagogical claim ("every block writes a delta into the
-  // stream, the stream is the noun") survives the absence of a real model.
+  /**
+   * One letter's row of 64 numbers on its way up through the trained model. Attention
+   * and the MLP each add a row of their own, and nothing takes the place of what was there.
+   */
+  import { onMount } from 'svelte';
+  import { M18_CONFIG } from '../../lib/m18/engine/config';
+  import { encode, nameOf } from '../../lib/m18/text';
+  import { trainedModel } from './attention';
+  import { ADDED, pieces, running, scores } from './stream';
+  import { softmax } from './surprise';
 
-  const T = 5;
-  const D = 16;
-  const N = 4;
-  const TOKENS = ['h', 'e', 'l', 'l', 'o'];
-
-  function mulberry32(a: number) {
-    return () => {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+  interface Props {
+    /**
+     * 1  the first block, with the sum of whichever number you pick
+     * 4  the whole stack, with what the model would guess at every height
+     */
+    blocks?: 1 | 4;
   }
-  function gauss(rng: () => number) {
-    const u = 1 - rng();
-    const v = rng();
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  let { blocks = 4 }: Props = $props();
+
+  const { dModel: WIDE } = M18_CONFIG;
+  /** From the last tenth of the plays, so the model never trained on it. */
+  const TEXT = 'that they saw the kin';
+  const NEXT = 'g';
+  const names = $derived(blocks === 1 ? ['goes in', 'attention', 'MLP'] : ['the start', ...ADDED]);
+
+  interface Letter {
+    /** What each piece hands over, and what they come to so far. */
+    rows: Float32Array[];
+    sums: Float32Array[];
+    /** The five likeliest next letters after every addition. */
+    guesses: { id: number; chance: number }[][];
   }
+  let letter = $state.raw<Letter | null>(null);
+  let failed = $state(false);
+  let added = $state(0);
+  let column = $state(28);
 
-  // Build the embedding (h_0) and per-block deltas. Each block's delta is
-  // sparse on a different subset of dims so the user, clicking around, sees
-  // visibly different per-block contributions.
-  function buildState() {
-    const rng = mulberry32(11);
-    const h0: number[][] = Array.from({ length: T }, () =>
-      Array.from({ length: D }, () => gauss(rng) * 0.6)
-    );
+  const up = $derived(blocks === 1 ? 2 : added);
+  const now = $derived(letter?.sums[up]);
+  const guess = $derived(blocks === 4 && letter ? letter.guesses[added] : []);
+  /** The tallest bar in the picture. */
+  const tallest = $derived(letter ? Math.max(...[...letter.rows, ...letter.sums].flatMap((row) => Array.from(row, Math.abs))) : 1);
 
-    // Each block has an "active" subset of dims it tends to write to.
-    const blockSubsets = [
-      [0, 1, 2, 3, 4, 5, 6, 7], // block 1: left half
-      [8, 9, 10, 11, 12, 13, 14, 15], // block 2: right half
-      [0, 4, 8, 12], // block 3: every 4th
-      [2, 6, 10, 14], // block 4: every 4th, offset
-    ];
-
-    const attnDeltas: number[][][] = [];
-    const ffnDeltas: number[][][] = [];
-    for (let l = 0; l < N; l++) {
-      const subset = blockSubsets[l];
-      const aDelta: number[][] = Array.from({ length: T }, () => new Array(D).fill(0));
-      const fDelta: number[][] = Array.from({ length: T }, () => new Array(D).fill(0));
-      for (let pos = 0; pos < T; pos++) {
-        // Attention delta: per-position, sparse on the subset
-        for (const dim of subset) {
-          aDelta[pos][dim] = gauss(rng) * 0.4;
-        }
-        // FFN delta: also sparse on the subset, but distinct
-        for (const dim of subset) {
-          fDelta[pos][dim] = gauss(rng) * 0.5;
-        }
-      }
-      // Add an extra "interesting" delta to position 4 (the last token, "o")
-      // in block 3 to mimic late-layer output specialization.
-      if (l === 2) {
-        for (let dim = 0; dim < D; dim++) {
-          fDelta[4][dim] += gauss(rng) * 0.7;
-        }
-      }
-      attnDeltas.push(aDelta);
-      ffnDeltas.push(fDelta);
+  onMount(async () => {
+    try {
+      const weights = await trainedModel();
+      const all = pieces(weights, encode(TEXT)).slice(0, 2 * blocks + 1);
+      const totals = running(all);
+      const last = (table: Float32Array, width: number) => table.slice(-width);
+      letter = {
+        rows: all.map((table) => last(table, WIDE)),
+        sums: totals.map((table) => last(table, WIDE)),
+        guesses: totals.map((table) => {
+          const chances = softmax(Array.from(last(scores(weights, table), M18_CONFIG.vocabSize)));
+          return chances.map((chance, id) => ({ id, chance })).sort((a, b) => b.chance - a.chance).slice(0, 5);
+        }),
+      };
+    } catch (e) {
+      console.warn(e);
+      failed = true;
     }
+  });
 
-    // Assemble the stream snapshots: h_0, after-attn-1, after-ffn-1, ..., after-ffn-N.
-    const streams: number[][][] = [];
-    streams.push(h0.map((row) => [...row]));
-    let cur = h0.map((row) => [...row]);
-    for (let l = 0; l < N; l++) {
-      const afterAttn = cur.map((row, pos) =>
-        row.map((v, dim) => v + attnDeltas[l][pos][dim])
-      );
-      streams.push(afterAttn.map((row) => [...row]));
-      const afterFfn = afterAttn.map((row, pos) =>
-        row.map((v, dim) => v + ffnDeltas[l][pos][dim])
-      );
-      streams.push(afterFfn.map((row) => [...row]));
-      cur = afterFfn;
-    }
-
-    return { streams, attnDeltas, ffnDeltas };
-  }
-
-  const model = buildState();
-  const streams = model.streams; // length 2N+1 = 9
-  const STATE_LABELS: { name: string; kind: 'init' | 'attn' | 'ffn'; block?: number }[] = [
-    { name: 'h₀ (embed)', kind: 'init' },
-    ...Array.from({ length: N }, (_, l) => [
-      { name: `after attn ${l + 1}`, kind: 'attn' as const, block: l + 1 },
-      { name: `after ffn ${l + 1}`, kind: 'ffn' as const, block: l + 1 },
-    ]).flat(),
-  ];
-
-  let selectedRow = $state(STATE_LABELS.length - 1); // top of stack
-  let selectedCol = $state(0);
-  let mode = $state<'raw' | 'decompose'>('raw');
-
-  const selectedVector = $derived(streams[selectedRow][selectedCol]);
-  const vecScale = $derived(
-    Math.max(0.01, ...selectedVector.map((v) => Math.abs(v)))
-  );
-
-  // For decompose mode: per-source contributions to the selected cell.
-  // Sources: h_0 (init), then for each block ℓ up to the selected row,
-  // attn_ℓ and ffn_ℓ. We only count sources up to and including the row.
-  type Source = { name: string; kind: 'init' | 'attn' | 'ffn'; block?: number; values: number[] };
-  const selectedDecomposition = $derived.by<Source[]>(() => {
-    const sources: Source[] = [];
-    sources.push({
-      name: 'h₀ (embed)',
-      kind: 'init',
-      values: streams[0][selectedCol].slice(),
+  /** The bars of a row that point up, or the ones that point down, around a middle line at 1. */
+  function bars(row: Float32Array | undefined, way: 1 | -1): string {
+    let d = '';
+    row?.forEach((value, i) => {
+      if (value * way > 0) d += `M${i + 0.1} 1V${(1 - value / tallest).toFixed(3)}h.8V1z`;
     });
-    // Each block contributes attn first, then ffn. selectedRow indexes into
-    // states: 0 = embed, 1 = attn1, 2 = ffn1, 3 = attn2, 4 = ffn2, ...
-    let stateIdx = 1;
-    for (let l = 0; l < N && stateIdx <= selectedRow; l++) {
-      sources.push({
-        name: `attn ${l + 1}`,
-        kind: 'attn',
-        block: l + 1,
-        values: model.attnDeltas[l][selectedCol].slice(),
-      });
-      stateIdx++;
-      if (stateIdx > selectedRow) break;
-      sources.push({
-        name: `ffn ${l + 1}`,
-        kind: 'ffn',
-        block: l + 1,
-        values: model.ffnDeltas[l][selectedCol].slice(),
-      });
-      stateIdx++;
-    }
-    return sources;
-  });
-
-  const decomposeScale = $derived.by(() => {
-    let m = 0.01;
-    for (const src of selectedDecomposition) {
-      for (const v of src.values) m = Math.max(m, Math.abs(v));
-    }
-    return m;
-  });
-  const cellMagnitudes = $derived.by(() => {
-    const mags: number[][] = [];
-    for (let row = 0; row < streams.length; row++) {
-      const rowMags: number[] = [];
-      for (let col = 0; col < T; col++) {
-        let m = 0;
-        for (let dim = 0; dim < D; dim++) m += streams[row][col][dim] ** 2;
-        rowMags.push(Math.sqrt(m));
-      }
-      mags.push(rowMags);
-    }
-    return mags;
-  });
-  const cellMax = $derived(Math.max(0.01, ...cellMagnitudes.flat()));
-
-  function selectCell(row: number, col: number) {
-    selectedRow = row;
-    selectedCol = col;
+    return d;
   }
+
+  /**
+   * In hundredths. The totals are rounded, and each piece is the step from one total to
+   * the next, so that anybody who adds up the column gets the number at the top.
+   */
+  const totals = $derived(letter?.sums.map((sum) => Math.round(100 * sum[column - 1])) ?? []);
+  const show = (hundredths: number | undefined) => (hundredths === undefined ? '' : (hundredths / 100).toFixed(2).replace('-', '−'));
+  const step = (i: number) => (i === 0 ? totals[0] : totals[i] - totals[i - 1]);
+  const signed = (hundredths: number | undefined) => (hundredths !== undefined && hundredths >= 0 ? '+' : '') + show(hundredths);
+  const isNext = (id: number) => nameOf(id) === NEXT;
+  const percent = (p: number) => (p < 0.005 ? '<1%' : `${Math.round(100 * p)}%`);
 </script>
 
-<div class="widget">
-  <div class="legend-row">
-    <span class="title">residual stream: click any cell</span>
-    <span class="hint">rows: states inside the stack · columns: token positions</span>
-  </div>
+{#snippet strip(row: Float32Array | undefined)}
+  <svg class="strip" viewBox="0 0 {WIDE} 2" preserveAspectRatio="none" aria-hidden="true">
+    {#if blocks === 1}<g class="pick"><rect x={column - 1} width="1" height="2" /><path d="M{column - 0.5} 0V2" /></g>{/if}
+    <path class="up" d={bars(row, 1)} />
+    <path class="down" d={bars(row, -1)} />
+  </svg>
+{/snippet}
 
-  <div class="grid">
-    <div class="empty"></div>
-    {#each TOKENS as tok, col}
-      <div class="col-label">
-        <span class="col-pos">pos {col}</span>
-        <span class="col-tok">"{tok}"</span>
-      </div>
-    {/each}
+<div class={['widget', { one: blocks === 1 }]}>
+  <p class="try">{blocks === 1 ? 'Slide along the row to any of its 64 numbers, and check the sum.' : 'Add the rows one at a time. When does it find the g?'}</p>
 
-    {#each STATE_LABELS as label, row}
-      <div class="row-label" data-kind={label.kind}>{label.name}</div>
-      {#each TOKENS as _, col}
-        {@const mag = cellMagnitudes[row][col]}
-        <button
-          type="button"
-          class="cell"
-          class:selected={selectedRow === row && selectedCol === col}
-          style="--mag:{mag / cellMax}"
-          onclick={() => selectCell(row, col)}
-          aria-label={`${label.name} at position ${col}, magnitude ${mag.toFixed(2)}`}
-        ></button>
-      {/each}
-    {/each}
-  </div>
-
-  <div class="vector-pane">
-    <div class="vector-header">
-      <span class="vector-title">
-        <em>x</em><sub>{selectedRow === 0 ? '0' : `${Math.ceil(selectedRow / 2)}${selectedRow % 2 === 1 ? 'a' : 'b'}`}</sub>
-        at position <strong>{selectedCol}</strong> ("<em>{TOKENS[selectedCol]}</em>")
-      </span>
-      <span class="vector-state">{STATE_LABELS[selectedRow].name}</span>
-      <div class="seg">
-        <button class="seg-btn" class:active={mode === 'raw'} onclick={() => (mode = 'raw')}>raw</button>
-        <button class="seg-btn" class:active={mode === 'decompose'} onclick={() => (mode = 'decompose')}>decompose</button>
-      </div>
-    </div>
-
-    {#if mode === 'raw'}
-      <div class="vector-bar">
-        {#each selectedVector as v, dim}
-          <div
-            class="vec-cell"
-            class:pos={v >= 0}
-            class:neg={v < 0}
-            style="--w:{Math.abs(v) / vecScale}"
-            title="dim {dim}: {v.toFixed(3)}"
-          ></div>
-        {/each}
-      </div>
-    {:else}
-      <div class="decompose">
-        <div class="decompose-hint">each row shows one source's contribution to the selected vector. sum the rows component-wise to recover the raw vector above.</div>
-        {#each selectedDecomposition as src}
-          <div class="decompose-row" data-kind={src.kind}>
-            <span class="decompose-label">{src.name}</span>
-            <div class="vector-bar small">
-              {#each src.values as v, dim}
-                <div
-                  class="vec-cell"
-                  class:pos={v >= 0}
-                  class:neg={v < 0}
-                  style="--w:{Math.abs(v) / decomposeScale}"
-                  title="dim {dim}: {v.toFixed(3)}"
-                ></div>
-              {/each}
-            </div>
-          </div>
+  <div class="top">
+    <p class="text">{TEXT.slice(0, -1)}<b>{TEXT.at(-1)}</b>{#if guess[0]}<u class={{ right: isNext(guess[0].id) }}>{nameOf(guess[0].id)}</u>{/if}</p>
+    {#if blocks === 4}
+      <div class="guess" role="img" aria-label="Its best guesses for the next letter: {guess.map(({ id, chance }) => `${nameOf(id)} ${percent(chance)}`).join(', ')}">
+        {#each guess as { id, chance } (id)}
+          <span class={{ right: isNext(id) }}><small>{percent(chance)}</small><i style:height="{4 * chance}rem"></i><b>{nameOf(id)}</b></span>
         {/each}
       </div>
     {/if}
-    <div class="vector-axis">
-      <span>dim 0</span>
-      <span>dim {D - 1}</span>
-    </div>
   </div>
+  {#if !letter}<p class="note">{failed ? "The model didn't load. Check your connection and reload the page." : 'Opening the model.'}</p>{/if}
+
+  <!-- Written from the start up, and drawn from the bottom up. -->
+  <ol class="stack">
+    {#each names as name, i (name)}
+      <li class={{ waiting: i > up }}>
+        <span class={['line', { first: i === 0 }]}><i>{i === 0 ? '' : '+'}</i></span>
+        <span class="name">{name}</span>
+        {@render strip(letter?.rows[i])}
+        {#if blocks === 1}<span class="number">{i === 0 ? show(totals[0]) : signed(step(i))}</span>{/if}
+      </li>
+    {/each}
+    <li class="total">
+      <span class="line last"><i></i></span>
+      <span class="name">{blocks === 1 ? 'comes out' : 'the row now'}</span>
+      {@render strip(now)}
+      {#if blocks === 1}<span class="number">{show(totals[2])}</span>{/if}
+    </li>
+  </ol>
+
+  {#if blocks === 1}
+    <label class="along">
+      <span class="name">number {column}</span>
+      <input type="range" min="1" max={WIDE} bind:value={column} aria-valuetext="{column} of {WIDE}: {show(step(0))} plus {show(step(1))} plus {show(step(2))} makes {show(totals[2])}" />
+    </label>
+  {:else}
+    <label class="climb">
+      <span>Rows added <b>{added}</b> of {ADDED.length}</span>
+      <input type="range" min="0" max={ADDED.length} bind:value={added} aria-valuetext="{added === 0 ? 'only the start' : `up to ${names[added]}`}{guess[0] ? `. Best guess: ${nameOf(guess[0].id)}, ${percent(guess[0].chance)}` : ''}" />
+    </label>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    --side: 1.75rem 7rem;
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .note { font-size: 0.875rem; color: var(--site-fg-muted); }
+  .text { font-family: var(--font-display); font-size: 1.25rem; }
+  .text b { padding: 0 0.15em; border-radius: 3px; background: var(--ink-sea-text); color: var(--on-ink); font-weight: 600; }
+  .text u { margin-left: 0.15em; padding: 0 0.2em; border: 1.5px dashed var(--site-fg-muted); border-radius: 3px; text-decoration: none; }
+  .text .right { border: 1.5px solid var(--ink-teal); }
 
-  .legend-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .title {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: 700;
-  }
-  .hint {
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
+  .top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.75rem 1.5rem; }
+  .guess { display: flex; align-items: end; gap: 0.5rem; width: min(17rem, 100%); height: 7.25rem; }
+  .guess span { display: grid; flex: 1 1 0; justify-items: center; min-width: 0; }
+  .guess small { font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+  .guess i { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--site-fg-muted) 45%, transparent); }
+  .guess b { font-family: var(--font-display); font-size: 1.15rem; line-height: 1.5; }
+  .guess .right i { background: var(--ink-teal); }
 
-  .grid {
-    display: grid;
-    grid-template-columns: 9rem repeat(5, 1fr);
-    gap: 0.25rem;
-    align-items: center;
-  }
-  .empty {
-    /* corner */
-  }
-  .col-label {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.1rem;
-  }
-  .col-pos {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--site-fg-muted);
-  }
-  .col-tok {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 700;
-    color: var(--site-fg);
-  }
-  .row-label {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    text-align: right;
-    padding-right: 0.5rem;
-    border-right: 2px solid var(--site-fg-muted);
-  }
-  .row-label[data-kind='init'] {
-    color: var(--ink-orange);
-    border-right-color: var(--ink-orange);
-    font-weight: 700;
-  }
-  .row-label[data-kind='attn'] {
-    border-right-color: var(--ink-sea);
-  }
-  .row-label[data-kind='ffn'] {
-    border-right-color: var(--ink-coral);
-  }
+  .stack { display: flex; flex-direction: column-reverse; margin: 0; padding: 0; list-style: none; }
+  .stack li { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: center; margin: 0; height: 2.1rem; }
+  .one .stack li { grid-template-columns: var(--side) minmax(0, 1fr) 3.5rem; height: 3.4rem; }
+  .name { font-size: 0.9375rem; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+  .stack .total { height: 3rem; border-bottom: 1.5px solid var(--site-border); font-weight: 650; }
+  .one .stack .total { height: 3.6rem; }
+  .waiting { color: var(--site-fg-muted); }
+  .waiting .strip { opacity: 0.35; }
 
-  .cell {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 8%, transparent);
-    background: color-mix(in srgb, var(--ink-sea) calc(var(--mag) * 100%), transparent);
-    border-radius: 6px;
-    height: 30px;
-    cursor: pointer;
-    transition: background 220ms ease, transform 160ms ease, box-shadow 160ms ease;
-  }
-  .cell:hover {
-    transform: translateY(-1px);
-  }
-  .cell.selected {
-    box-shadow: 0 0 0 2px var(--ink-sun);
-    border-color: var(--ink-sun);
-  }
+  /* The stream itself, going up on the left with a plus wherever something joins it. */
+  .line { position: relative; align-self: stretch; display: grid; place-items: center; }
+  .line::before { content: ''; position: absolute; inset: 0 auto 0 50%; width: 3px; transform: translateX(-50%); background: var(--ink-sea); }
+  .line.first::before { top: 0; bottom: 50%; }
+  .line.last::before { top: 50%; bottom: 0; }
+  .line i { position: relative; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--ink-sea-text); color: var(--on-ink); font-style: normal; font-weight: 700; line-height: 1; }
+  .line:is(.first, .last) i { width: 0.7rem; height: 0.7rem; }
+  .waiting .line::before { opacity: 0.3; }
+  .waiting .line i { background: var(--demo-card); color: var(--site-fg-muted); box-shadow: inset 0 0 0 1.5px var(--input-border); }
 
-  .vector-pane {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-left: 3px solid var(--ink-sun);
-  }
-  .vector-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .vector-title {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--site-fg);
-  }
-  .vector-title em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-  }
-  .vector-title strong {
-    color: var(--ink-sun);
-    font-weight: 700;
-  }
-  .vector-state {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
+  .strip { display: block; width: 100%; height: 100%; border-radius: var(--radius-sm); }
+  .up { fill: var(--ink-sea); }
+  .down { fill: var(--ink-red); }
+  .pick { opacity: 0.3; }
+  .pick rect { fill: var(--ink-orange); }
+  /* On a phone a column is a hair wide. This keeps it visible. */
+  .pick path { stroke: var(--ink-orange); stroke-width: 5px; vector-effect: non-scaling-stroke; }
 
-  .vector-bar {
-    display: grid;
-    grid-template-columns: repeat(16, 1fr);
-    gap: 2px;
-    height: 36px;
-    align-items: center;
-  }
-  .vec-cell {
-    height: 100%;
-    border-radius: 4px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 6%, transparent);
-    transition: background 220ms ease;
-  }
-  .vec-cell.pos {
-    background: color-mix(in srgb, var(--ink-sea) calc(var(--w) * 100%), transparent);
-  }
-  .vec-cell.neg {
-    background: color-mix(in srgb, var(--ink-coral) calc(var(--w) * 100%), transparent);
-  }
-  .vector-axis {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--site-fg-muted);
-  }
-
-  .seg {
-    display: inline-flex;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    border-radius: 8px;
-    overflow: hidden;
-  }
-  .seg-btn {
-    appearance: none;
-    border: 0;
-    padding: 0.25rem 0.6rem;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    background: transparent;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-  }
-  .seg-btn + .seg-btn {
-    border-left: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-  }
-  .seg-btn.active {
-    background: color-mix(in srgb, var(--ink-sea) 18%, transparent);
-    color: var(--site-fg);
-  }
-
-  .decompose {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .decompose-hint {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    margin-bottom: 0.2rem;
-  }
-  .decompose-row {
-    display: grid;
-    grid-template-columns: 6.5rem 1fr;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.25rem 0.4rem;
-    border-radius: 6px;
-    border-left: 3px solid var(--site-fg-muted);
-    background: color-mix(in srgb, var(--site-fg) 3%, transparent);
-  }
-  .decompose-row[data-kind='init'] { border-left-color: var(--ink-orange); }
-  .decompose-row[data-kind='attn'] { border-left-color: var(--ink-sea); }
-  .decompose-row[data-kind='ffn']  { border-left-color: var(--ink-coral); }
-  .decompose-label {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-  .vector-bar.small {
-    height: 22px;
+  label { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .along { display: grid; grid-template-columns: var(--side) minmax(0, 1fr) 3.5rem; align-items: center; }
+  .along .name { grid-column: 2; }
+  /* The middle of the thumb stays under the middle of the bar. */
+  .along input { width: calc(100% - 100% / 64 + 20px); margin-left: calc(100% / 128 - 10px); }
+  .climb { display: grid; }
+  .climb input { width: 100%; }
+  @media (max-width: 480px) {
+    .widget { --side: 1.5rem 5.4rem; }
+    .name { font-size: 0.8125rem; }
+    .one .stack li, .along { grid-template-columns: var(--side) minmax(0, 1fr) 3.1rem; }
+    .one .number { font-size: 0.9375rem; }
   }
 </style>

@@ -1,316 +1,187 @@
 <script lang="ts">
+  /**
+   * Ten layers of random weights, on a scale where every gridline is another
+   * hundred thousand times. One slider says how big the weights are. Everything
+   * drawn comes from running the stack forward and then backward.
+   */
+  import { Mafs, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { perLayer, sizesOf, WIDTH, type Bend } from './deep-stack';
+  import { fmt } from './row-vectors';
+
   interface Props {
-    layers?: number;
-    hidden?: number;
-    batch?: number;
-    initialSigma?: number;
+    /**
+     * forward  how big the numbers are after each layer
+     * back     the same for the slopes on their way back, with a bend between the layers
+     * norm     both again, and a LayerNorm to switch on
+     */
+    show?: 'forward' | 'back' | 'norm';
   }
+  let { show = 'forward' }: Props = $props();
 
-  let {
-    layers = 10,
-    hidden = 64,
-    batch = 192,
-    initialSigma = 0.5,
-  }: Props = $props();
-
-  // === presets ===
-  const presets = [
-    { id: 'too-small', label: 'too small', value: 0.01 },
-    { id: 'xavier', label: `Xavier (1/√${hidden})`, value: 1 / Math.sqrt(hidden) },
-    { id: 'he', label: `He (√(2/${hidden}))`, value: Math.sqrt(2 / hidden) },
-    { id: 'too-large', label: 'too large', value: 0.5 },
-  ] as const;
-
-  let sigma: number = $state(initialSigma);
-
-  // Cache the input batch so resampling sigma doesn't re-resample inputs.
-  function gauss(): number {
-    const u = Math.random() || 1e-9;
-    const v = Math.random() || 1e-9;
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  }
-  function makeMatrix(rows: number, cols: number, std: number): Float32Array {
-    const out = new Float32Array(rows * cols);
-    for (let i = 0; i < rows * cols; i++) out[i] = std * gauss();
-    return out;
-  }
-
-  // The input X has unit variance Gaussian entries. Reseeded only on demand.
-  let inputs: Float32Array = $state(makeMatrix(batch, hidden, 1));
-  let weightsSeed: number = $state(1);
-
-  // Forward pass results: per-layer activation tensor (batch × hidden).
-  // Computed deterministically from sigma + weightsSeed + inputs.
-  type LayerStats = {
-    activations: Float32Array;
-    variance: number;
-    saturatedFraction: number;
+  const LAYERS = 10;
+  const BENDS: { bend: Bend; name: string }[] = [
+    { bend: 'none', name: 'Nothing' },
+    { bend: 'ReLU', name: 'ReLU' },
+    { bend: 'tanh', name: 'tanh' },
+  ];
+  const ASKS = {
+    forward: 'Slide until the numbers come out of layer 10 as big as they went in.',
+    back: 'Find the setting that keeps both lines level with a ReLU. Then try tanh with big weights.',
+    norm: 'Switch LayerNorm on. Then try to spoil it with the slider.',
   };
 
-  function buildWeights(L: number, H: number, std: number, seed: number): Float32Array[] {
-    // PRNG seeded; reset Math.random shimming via xorshift wouldn't
-    // affect Math.random; for this demo deterministic-per-seed weight
-    // matrices aren't critical, so we just regenerate fresh per call.
-    void seed;
-    const W: Float32Array[] = [];
-    for (let l = 0; l < L; l++) {
-      W.push(makeMatrix(H, H, std));
-    }
-    return W;
-  }
+  /** The slider moves in powers of ten, from 0.01 to 1. */
+  let power = $state({ forward: -1.6, back: -1, norm: -1.7 }[show]);
+  let chosen = $state<Bend>('ReLU');
+  let norm = $state(false);
+  const spread = $derived(10 ** power);
+  const bend = $derived<Bend>(show === 'forward' ? 'none' : show === 'norm' ? 'ReLU' : chosen);
+  const sizes = $derived(sizesOf({ layers: LAYERS, spread, bend, norm }));
 
-  const stats: LayerStats[] = $derived.by(() => {
-    void weightsSeed;
-    const W = buildWeights(layers, hidden, sigma, weightsSeed);
-    let X = inputs;
-    const out: LayerStats[] = [];
-    for (let l = 0; l < layers; l++) {
-      const Z = new Float32Array(batch * hidden);
-      const Wl = W[l];
-      // Z[b, j] = sum_k X[b, k] * W[k, j]
-      for (let b = 0; b < batch; b++) {
-        for (let j = 0; j < hidden; j++) {
-          let s = 0;
-          for (let k = 0; k < hidden; k++) {
-            s += X[b * hidden + k] * Wl[k * hidden + j];
-          }
-          Z[b * hidden + j] = Math.tanh(s);
-        }
-      }
-      X = Z;
-      // Stats
-      let mean = 0;
-      for (let i = 0; i < batch * hidden; i++) mean += X[i];
-      mean /= batch * hidden;
-      let v = 0;
-      let sat = 0;
-      for (let i = 0; i < batch * hidden; i++) {
-        const d = X[i] - mean;
-        v += d * d;
-        if (Math.abs(X[i]) > 0.95) sat++;
-      }
-      v /= batch * hidden;
-      out.push({
-        activations: X,
-        variance: v,
-        saturatedFraction: sat / (batch * hidden),
-      });
-    }
-    return out;
-  });
+  const both = $derived(show !== 'forward');
+  const lines = $derived([
+    { ink: 'sea', name: 'numbers going forward', change: sizes.forward[LAYERS] / sizes.forward[0], each: perLayer(sizes.forward), sizes: sizes.forward },
+    ...(both ? [{ ink: 'red', name: 'slopes coming back', change: sizes.backward[0], each: perLayer([...sizes.backward].reverse()), sizes: sizes.backward }] : []),
+  ]);
+  const isLevel = (change: number) => change > 0.5 && change < 2;
 
-  // Gradient signal at layer 1: rough proxy = product of per-layer Jacobian
-  // magnitudes. With tanh, ∂tanh(z)/∂z ≤ 1. We approximate the per-layer
-  // Jacobian magnitude as (1 - σ_act²) on average, multiplied by σ_W * √H.
-  const layer1Grad = $derived.by(() => {
-    let g = 1;
-    for (const s of stats) {
-      const tanhDeriv = Math.max(0.001, 1 - s.variance);
-      const wMag = sigma * Math.sqrt(hidden);
-      g *= tanhDeriv * wMag;
-    }
-    return g;
-  });
+  const rounded = new Intl.NumberFormat('en-US', { notation: 'compact', compactDisplay: 'long', maximumSignificantDigits: 1 });
+  const inWords = (change: number) =>
+    isLevel(change) ? 'about the same size' : `${rounded.format(change > 1 ? change : 1 / change)} times ${change > 1 ? 'bigger' : 'smaller'}`;
 
-  // Histogram bins for visualization.
-  const NBINS = 24;
-  const BIN_MIN = -1.05;
-  const BIN_MAX = 1.05;
-  function histogram(act: Float32Array): number[] {
-    const bins = new Array(NBINS).fill(0);
-    const w = (BIN_MAX - BIN_MIN) / NBINS;
-    for (let i = 0; i < act.length; i++) {
-      const b = Math.floor((act[i] - BIN_MIN) / w);
-      if (b >= 0 && b < NBINS) bins[b]++;
-    }
-    return bins;
-  }
-  function maxBin(b: number[]): number {
-    let m = 0;
-    for (const v of b) if (v > m) m = v;
-    return m || 1;
-  }
+  let stage = $state<HTMLDivElement>();
+  /** Counts when the slider is let go, so sliding past it does not. */
+  const look = () => show === 'forward' && isLevel(lines[0].change) && stage && celebrateCorrect(stage);
 
-  // Show only every other layer (5 of 10) so the visualization breathes.
-  const SHOWN = $derived.by(() => {
-    const idx: number[] = [];
-    for (let i = 1; i <= layers; i += Math.max(1, Math.floor(layers / 5))) {
-      idx.push(i);
-    }
-    if (idx[idx.length - 1] !== layers) idx.push(layers);
-    return idx;
-  });
-
-  function applyPreset(v: number): void {
-    sigma = v;
-  }
-
-  function reseed(): void {
-    inputs = makeMatrix(batch, hidden, 1);
-    weightsSeed = (weightsSeed * 7919 + 1) | 0;
-  }
-
-  const fmtSci = (n: number) => {
-    if (!Number.isFinite(n) || n === 0) return '0';
-    if (n >= 0.001 && n <= 1000) return n.toFixed(3);
-    return n.toExponential(2);
-  };
+  // Drawing. A line that leaves the chart stops at its edge, and doesn't run through the numbers there.
+  const inside = $props.id();
+  let width = $state(740);
+  const perPx = $derived(LAYERS / (width - 70));
+  const xRange = $derived<Vec2>([-50 * perPx, LAYERS + 20 * perPx]);
+  /** A phone gets a taller chart. Up and across have nothing to do with each other here, so nothing is distorted. */
+  const tall = $derived(width < 480 ? 1.8 : 1);
+  const height = (size: number) => Math.log10(size);
 </script>
 
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">σ_W</span>
-      <span class="meta-val">{sigma.toFixed(4)}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">layer-{layers} variance</span>
-      <span class="meta-val">{stats[layers - 1]?.variance.toFixed(3) ?? 'n/a'}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">saturation @ layer {layers}</span>
-      <span class="meta-val" class:dead={(stats[layers - 1]?.saturatedFraction ?? 0) > 0.5}>
-        {((stats[layers - 1]?.saturatedFraction ?? 0) * 100).toFixed(0)}%
-      </span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">layer-1 ∂L/∂x</span>
-      <span class="meta-val" class:dead={layer1Grad < 1e-6}>
-        {fmtSci(layer1Grad)}
-      </span>
-    </div>
-  </header>
+  <p class="try">{ASKS[show]}</p>
 
-  <div class="histos">
-    {#each SHOWN as layer (layer)}
-      {@const s = stats[layer - 1]}
-      {@const bins = histogram(s.activations)}
-      {@const peak = maxBin(bins)}
-      <div class="histo">
-        <div class="histo-label">layer {layer}</div>
-        <div class="histo-bars">
-          {#each bins as v}
-            <div class="histo-bar" style="height:{(v / peak) * 100}%;" title={`${v} samples`}></div>
+  {#if show === 'back'}
+    <div class="chips" role="group" aria-label="What comes between the layers">
+      <span>between the layers</span>
+      {#each BENDS as { bend: one, name } (one)}
+        <button type="button" aria-pressed={chosen === one} onclick={() => (chosen = one)}>{name}</button>
+      {/each}
+    </div>
+  {:else if show === 'norm'}
+    <div class="chips" role="group" aria-label="LayerNorm in front of every layer">
+      <span>LayerNorm in front of every layer</span>
+      <button type="button" aria-pressed={!norm} onclick={() => (norm = false)}>Off</button>
+      <button type="button" aria-pressed={norm} onclick={() => (norm = true)}>On</button>
+    </div>
+  {/if}
+
+  <div>
+    <p class="caption"><span>up: how big they typically are</span><span>across: layer</span></p>
+    <div class="stage" bind:this={stage} bind:clientWidth={width}>
+      <Mafs width={740} height={300 * tall} viewBox={{ x: xRange, y: [-12.6, 11.4] }} preserveAspectRatio={false} label="How big the numbers are after each of ten layers{both ? ', and how big the slopes are on the way back' : ''}">
+        {#each [-10, -5, 0, 5, 10] as y (y)}
+          <path d="M0 {y}H{LAYERS}" class={y === 0 ? 'axis' : 'grid'} />
+          <Text x={xRange[0] / 2} {y} latex={y === 0 ? '1' : `10^{${y}}`} size={14} />
+        {/each}
+        {#each [0, 2, 4, 6, 8, 10] as x (x)}
+          <path d="M{x} -10V10" class="grid" />
+          <Text {x} y={-11.6} latex={String(x)} size={14} />
+        {/each}
+        <clipPath id={inside}><rect x="-1" y="-10.4" width={LAYERS + 2} height="21" /></clipPath>
+        {#each lines as { ink, sizes: line }, i (ink)}
+          {@const isUnder = both && i === 0}
+          {@const dot = isUnder ? 5.5 : 4}
+          <path clip-path="url(#{inside})" d="M{line.map((size, l) => `${l} ${height(size)}`).join('L')}" class="line" class:under={isUnder} stroke="var(--ink-{ink})" />
+          {#each line as size, l (l)}
+            {#if Math.abs(height(size)) < 10.3}<ellipse cx={l} cy={height(size)} rx={dot * perPx} ry={(dot * 24) / (300 * tall * (width / 740))} fill="var(--ink-{ink})" />{/if}
           {/each}
-        </div>
-        <div class="histo-axis">
-          <span>−1</span><span>0</span><span>+1</span>
-        </div>
-      </div>
-    {/each}
+        {/each}
+      </Mafs>
+    </div>
   </div>
 
-  <div class="controls">
-    <div class="ctl-row presets">
-      {#each presets as p}
-        <button
-          type="button"
-          class="btn btn-ghost"
-          class:active={Math.abs(sigma - p.value) < 1e-4}
-          onclick={() => applyPreset(p.value)}
-        >{p.label}</button>
-      {/each}
-      <button type="button" class="btn btn-ghost" onclick={reseed}>reseed</button>
-    </div>
-    <label class="slider">
-      <span class="slider-label">σ_W = <strong>{sigma.toFixed(4)}</strong></span>
-      <input type="range" min="0.005" max="0.5" step="0.001" bind:value={sigma} aria-label="Weight standard deviation" />
+  <div class="sliders">
+    <label>
+      <span>weights with <Tex math="\sigma" /> = {fmt(spread, 3)}</span>
+      <input type="range" min="-2" max="0" step="0.02" bind:value={power} onchange={look} aria-label="Standard deviation of the weights" aria-valuetext={fmt(spread, 3)} />
     </label>
   </div>
 
-  <p class="caption">
-    Each histogram shows the distribution of post-tanh activations across a
-    batch of {batch} inputs at one layer of a {layers}-layer MLP with
-    {hidden} units per layer. Drag σ<sub>W</sub> low and the activations
-    decay toward zero; every histogram becomes a single spike at 0,
-    gradients die. Drag it high and tanh saturates; every histogram
-    becomes two walls at ±1, gradients also die. The presets land at the
-    known good values; only Xavier and He keep the histograms stable
-    across all 10 layers.
-  </p>
+  <dl role="status">
+    {#each lines as { ink, name, change, each } (ink)}
+      <div>
+        <dt><i class={ink}></i>{name}</dt>
+        <dd>{inWords(change)}</dd>
+        {#if !norm}<dd class="each">× {fmt(each, 2)} at every layer</dd>{/if}
+      </div>
+    {/each}
+  </dl>
+  <p class="note">{WIDTH} numbers in every layer. The weights are random draws around 0.</p>
 </div>
 
 <style>
+  /* One column that never asks how wide its content is. Safari measures that once and keeps the answer, even when the words change. */
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 50%, transparent);
-  }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .meta-val.dead { color: var(--ink-coral); }
-
-  .histos {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 0.7rem;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .histo {
-    display: flex; flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.45rem 0.5rem 0.35rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-radius: 8px;
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--site-fg-muted); }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .histo-label {
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-sea);
+  .stage :global(svg) { width: 100%; height: auto; }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .grid { stroke: var(--mafs-grid-color); }
+  .axis { stroke: var(--mafs-line-color); stroke-dasharray: 5 5; }
+  .line { stroke-width: 2.5; stroke-linejoin: round; }
+  /* Wide enough to show on both sides when the other line lies on top of it. */
+  .under { stroke-width: 5.5; }
+
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+  .chips span { flex-basis: 100%; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
     font-weight: 600;
+    cursor: pointer;
   }
-  .histo-bars {
-    display: flex; align-items: flex-end;
-    gap: 1px;
-    height: 70px;
-  }
-  .histo-bar {
-    flex: 1 1 0; min-width: 2px;
-    background: var(--ink-sea);
-    border-radius: 1px 1px 0 0;
-    transition: height 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  .histo-axis {
-    display: flex; justify-content: space-between;
-    font-family: var(--font-mono); font-size: 0.62rem; color: var(--site-fg-muted);
-  }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .controls { display: flex; flex-direction: column; gap: 0.55rem; }
-  .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-  .btn {
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: transparent; color: var(--site-fg);
-    border-radius: 999px; padding: 0.32rem 0.85rem;
-    font-size: 0.8rem; font-weight: 600; cursor: pointer;
-    transition: background 160ms ease, transform 120ms ease, border-color 160ms ease;
-  }
-  .btn:hover { transform: translateY(-1px); border-color: var(--site-fg); }
-  .btn-ghost { color: var(--site-fg-muted); font-weight: 500; }
-  .btn.active {
-    background: var(--ink-sea);
-    color: var(--on-color-fg);
-    border-color: var(--ink-sea);
-  }
+  .sliders label { display: grid; grid-template-columns: 13rem 1fr; align-items: center; font-variant-numeric: tabular-nums; }
 
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input[type='range'] { width: 100%; accent-color: var(--ink-sea); }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; font-variant-numeric: tabular-nums; }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; }
+  dd { font-weight: 700; text-align: right; }
+  .each { grid-column: 2; font-weight: 400; font-size: 0.9rem; color: var(--site-fg-muted); }
+  dt i { display: inline-block; width: 18px; height: 3px; margin-right: 0.6rem; border-radius: 2px; vertical-align: middle; }
+  i.sea { background: var(--ink-sea); }
+  i.red { background: var(--ink-red); }
+  .note { font-size: 0.9rem; color: var(--site-fg-muted); }
 
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
+  @media (max-width: 30rem) {
+    .sliders label { grid-template-columns: 1fr; }
+    dl div { grid-template-columns: minmax(0, 1fr); }
+    dd, .each { grid-column: 1; padding-left: calc(18px + 0.6rem); text-align: left; }
   }
-
-  @media (prefers-reduced-motion: reduce) { .histo-bar { transition: none; } }
 </style>
