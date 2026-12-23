@@ -1,8 +1,8 @@
 ---
 title: Predicting the next character
 module: m14-sequence-models
-summary: A language model is just a table, one row per "what came before" and one column per "what could come next." Learn the table by counting; sample from a row to generate text.
-estimatedMinutes: 14
+summary: Count which character follows which in Shakespeare's plays and you have a language model. It writes, too. You'll want to read it out loud.
+estimatedMinutes: 15
 order: 1
 prereqs:
   - tricks-that-make-depth-possible
@@ -12,148 +12,160 @@ conceptsCovered:
   - chain-rule-prob
   - markov-assumption
   - bigram-table
+transformer: "The last thing your model does is hand you a row of 65 chances, the same kind of row this table is made of. The table looks its row up under one character. Your model works one out from as many as 64."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import BigramHeatmap from '../../components/demos/BigramHeatmap.svelte';
+import TemperatureBars from '../../components/demos/TemperatureBars.svelte';
 
-<Step title="A language model, with no neural anything">
-We will build a language model in the next ten minutes. No tensors, no GPUs, no gradient descent. Just counting.
+<Step title="A table that writes">
+In Module 8 you counted the letter pairs in a few names, and the table made up names of its own. This is the same kind of table, filled from the plays your model will read at the end of the course.
 
-The corpus is a list of 32,000 baby names. The model will read it and learn one fact: *given a character, which character tends to come next.* That fact is a table, and that table is the model.
+<TemperatureBars client:visible show="write" />
 
-Start small. Type a name into the box below. Watch every two-character pair you typed light up a cell of the matrix.
+Read some of it out loud. It sounds like somebody doing Shakespeare through a wall. You can say most of the words, a line starts with a capital, and now and then one ends in a colon, as if somebody were about to speak.
 
-<BigramHeatmap
-  client:visible
-  corpus={[]}
-  editable={true}
-  showDistribution={false}
-  hint="Try 'emma'. Each adjacent pair (including the start/end token ·) adds 1 to a cell."
-/>
-
-The dot `·` is the start/end marker. So `emma` becomes `·emma·`: five characters, four bigrams: `·→e`, `e→m`, `m→m`, `m→a`, `a→·`. Add a few more names and you can already see structure: `a` shows up in a lot of last-character-of-name positions, so the column under `·` is dense in that row.
+There isn't a thought in it anywhere. The bars show what came after one letter, the last one, and a throw of the dice picks one of them. Then the new letter has its turn.
 </Step>
 
-<Step title="The vocabulary">
-A *token* is a unit our model knows about. For this whole lesson, a token is one character: the 26 lowercase letters, plus a special start/end marker `·`.
+<Step title="Where the bars come from">
+Here's the table behind them, or the part of it with the small letters and the space. Every row is about one letter and what came after it.
 
-So our vocabulary has $|V| = 27$ tokens. That gives us a $27 \times 27$ matrix of "this token, then that token" pairs: 729 cells. Every name in the corpus contributes a handful of bigrams; the matrix is just the running count.
+<BigramHeatmap client:visible />
 
-Why a single start/end marker for both? Because then `·a` is "the model sees a name starting with `a`" and `a·` is "the model sees a name ending with `a`." One token does both jobs, and it lets the model learn endings as gracefully as it learns beginnings.
-</Step>
+A `q` had 563 chances to be followed by something other than a `u`, and passed on all of them. After a `t` you get an `h` a third of the time. And the column of `e` is dark almost all the way down, because an `e` can follow nearly anything.
 
-<Step title="Sequences need the chain rule of probability">
-We want the model to assign a probability to a *whole sequence* of characters, a whole word like `ada`. Not to single characters in isolation. Probability of a word, not probability of a letter.
-
-The trick is one identity from probability class: the joint probability of a sequence factors into a product of conditionals.
-
-$$
-P(x_1, x_2, \ldots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \ldots, x_{t-1}).
-$$
-
-That is exact, with no approximation. The probability of `ada` (treated as the sequence `·, a, d, a, ·`) is the probability of the first token, times the probability of the second given the first, times the probability of the third given the first two, and so on.
-
-The factorization buys us something important: instead of needing the probability of every possible word (there are infinitely many) we only need to know one thing per step: *given what I've seen so far, what's likely to come next.*
-</Step>
-
-<StepCheck
-  id="predicting-the-next-character#chain-rule-joint-ad"
-  title="A short sequence, by hand"
-  prompt="P(ad) = "
-  answer={0.00832}
-  tolerance={0.0005}
-  hint="Multiply the three conditionals: P(a|·) × P(d|a) × P(·|d) = 0.13 × 0.16 × 0.40."
->
-A model gives you these three conditional probabilities:
-
-$$
-P(a \mid \cdot) = 0.13, \qquad P(d \mid a) = 0.16, \qquad P(\cdot \mid d) = 0.40.
-$$
-
-The full sequence for `ad` is `·, a, d, ·`. Use the chain rule to compute the joint probability $P(\,\text{`ad'}\,)$. Round to four decimals.
-</StepCheck>
-
-<Step title="The Markov assumption: context shrunk to one token">
-The chain rule has a problem in practice: $P(x_t \mid x_1, \ldots, x_{t-1})$ depends on the whole history. As soon as the history is long, no corpus on earth contains every possible history often enough to estimate that conditional reliably.
-
-So we cheat. We *truncate* the history to just the most recent token:
-
-$$
-P(x_t \mid x_1, \ldots, x_{t-1}) \;\approx\; P(x_t \mid x_{t-1}).
-$$
-
-This is the **Markov assumption**, and a model that uses it is a **bigram model**. "Bigram" because the conditional only ever looks at pairs.
-
-It is a real approximation: `e` after `m` in `emma` does not actually depend only on the `m`. But it's tractable: we can fill in $P(x_t \mid x_{t-1})$ for every pair $(x_{t-1}, x_t)$ from the corpus by counting. That is what the matrix you've been building is.
-</Step>
-
-<Step title="A row is a probability distribution">
-Click any row label on the left of the matrix below. The row lights up, and a bar chart appears showing $P(\,\cdot\,|\,\text{row letter}\,)$: the probability of every possible next character given that the current character is the row letter.
-
-<BigramHeatmap
-  client:visible
-  corpus={['emma','olivia','ava','isabella','sophia','charlotte','amelia','mia','harper','evelyn','abigail','emily','ella','elizabeth','sofia','avery','scarlett','grace','chloe','victoria','riley','aria','lily','aubrey','zoey','penelope','lillian','addison','layla','natalie','camila','hannah','brooklyn','zoe','nora','leah','savannah','audrey','claire','eleanor','skylar','ellie','samantha','stella','paisley','violet','mila','allison','alexa','anna']}
-  editable={false}
-  showDistribution={true}
-  focusOnLoad="a"
-  hint="Click a different row label (m, e, ·) to see how its distribution changes."
-/>
-
-Three things to notice. First, the bars in the row sum to 1: every row of the matrix, after dividing by its row sum, *is* a categorical probability distribution. Second, that distribution has structure: after `a` comes `n` and `r` and `·` (end of name) more often than `q` or `z`. Third, every row is a *different* distribution; the model knows that what follows `a` is different from what follows `q`.
-
-The row is the model's answer to "what's likely to come after this character." Pick any row, and you've picked the model's prediction.
-</Step>
-
-<Step title="The model is the matrix">
-There is no fancier statement of what a bigram language model is. It is one matrix:
-
-$$
-N \in \mathbb{R}^{|V| \times |V|}, \qquad N_{ij} = \text{number of times token } j \text{ followed token } i \text{ in the corpus}.
-$$
-
-You sample text from it like this. Start with `·`. Look at row `·`. That row, normalized, is a distribution over what comes first. Sample one character from that distribution: say it's `a`. Now look at row `a`. Sample again: say it's `n`. Look at row `n`. Sample again. Keep going until you sample `·`, which means "stop." That's a generated name.
-
-That's the entire algorithm. Counting builds the table; sampling reads from it. There are no parameters to learn beyond what counting gives you, and there are no neural networks anywhere. We will spend the next few lessons making this model strictly better, but the *shape* will not change much: we will always be predicting the next token from a row of probabilities.
-</Step>
-
-<Step title="A tiny row by sight">
-Here's a tiny corpus of four names: `emma`, `olivia`, `ava`, `ada`. In this corpus, the row for `m` has exactly two observed next-character counts: `m → m` once and `m → a` once.
-
-Click the row for `m` in the matrix below to see the same thing visually.
-
-<BigramHeatmap
-  client:visible
-  corpus={['emma','olivia','ava','ada']}
-  editable={false}
-  showDistribution={true}
-  focusOnLoad="m"
-  hint="Row m has only one source name (emma). Two bigrams: m→m and m→a."
-/>
-
-The two bars in that row have equal mass. The check below asks you to turn that visual fact into a probability.
+One trip through the text fills this in. The counts come from 1,003,854 characters, which is nine tenths of the plays. The last tenth stays hidden for now. Later you'll want some text the table hasn't seen.
 </Step>
 
 <StepCheck
   id="predicting-the-next-character#bigram-row-m-prob-a"
-  title="Read a probability off the matrix"
-  prompt="P(a | m) = "
+  title="Fill in a row yourself"
+  prompt="$P(a \mid m) =$"
   answer={0.5}
-  tolerance={0.001}
-  hint="Look at row m. Two cells are nonzero: m→m and m→a. The row sum is 2."
+  hint="Find every `m` in the four names. What comes right after each one?"
+  why="There are two, both in `emma`. One is followed by another `m` and the other by an `a`. The other three names have no say in it."
+  mistakes={{
+    1: "An `a` did follow an `m`, but look at the first `m` in `emma`. What comes after that one?",
+    0.25: "That's one name in four. Count the `m`'s and not the names.",
+    '1/6': "That's one out of the six `a`'s. You've already read an `m`, so it's the `m`'s that count.",
+  }}
 >
-In the tiny corpus `emma`, `olivia`, `ava`, `ada`, the row for `m` has exactly two observed next-character counts: `m → m` once and `m → a` once.
-
-**What is $P(a \mid m)$?** Express your answer as a decimal.
+You count pairs in four names: `emma`, `olivia`, `ava` and `ada`. What chance does that table give to an `a` right after an `m`?
 </StepCheck>
 
-<Step title="Why this matters past this lesson">
-Two things will return.
+<Step title="Sixty-five characters">
+The picture leaves out most of the table. The plays are written with 65 different characters: 26 capitals, 26 small letters, ten kinds of punctuation, a space, a line break, and one lonely digit, a `3`.
 
-First, the row-of-a-matrix-as-distribution shape is the *output* shape of every language model we will ever build in this course, including the transformer at the end. The transformer's last operation is `softmax(logits)` applied to a vector of length $|V|$. That vector is a row. We will get fancier about how we *compute* that row (eventually it will depend on thousands of previous tokens through layers of attention), but it will still be a row, and it will still be sampled from in exactly the way we sampled from a bigram row.
+The list of everything a model can read or write is its **vocabulary**, and each thing on the list is a **token**. Our tokens are single characters. The big models use tokens that are more like pieces of words, and in Module 17 you'll make some.
 
-Second, the *attention weights* inside the transformer are themselves rows of a matrix, normalized to sum to 1, that tell the model "given that I'm at position $t$, how much should I look at each earlier position?" The mental move you just made ("this row is a categorical distribution; the column with the most mass is the one most likely to be picked") is the same mental move you'll make when you read your first attention heatmap.
+In Module 8 a dot marked where a name began and ended. The plays don't need one. A space and a line break are characters like any other, so the table knows how a word ends, and a line, and a speech.
 
-The neural networks come next. The matrix view does not go away.
+It has some odd blind spots, though. To this table an `A` and an `a` have nothing to do with each other. Nobody told it that they're the same letter.
+</Step>
+
+<StepCheck
+  id="predicting-the-next-character#boxes-in-the-table"
+  title="How big is it?"
+  prompt="boxes ="
+  answer={4225}
+  hint="There's a row for every character it can be on. How many boxes does each row need?"
+  why="65 rows of 65. In the plays we counted, 1,380 of those boxes have something in them. The other 2,845 pairs never came up in a million characters."
+  mistakes={{
+    130: "That's 65 + 65. Every one of the 65 rows has 65 boxes of its own.",
+    2080: "That counts `ab` and `ba` as one pair, and leaves out the doubles. The order matters here, and a character can follow itself.",
+    2145: "That counts `ab` and `ba` as one pair. The order matters, because each row is about what comes *next*.",
+  }}
+>
+A table of pairs is for a text with 65 different characters. It has a box for every character that can come first, together with every one that can come next. How many boxes is that?
+</StepCheck>
+
+<Step title="One letter of memory">
+The chain rule from Module 8 gives you the chance of any text, as long as you predict each character from *all* the ones before it. This table can't do that. By the time it's looking at the `h` in `th`, the `t` is gone.
+
+$$
+P(x_t \mid x_1, \dots, x_{t-1}) \approx P(x_t \mid x_{t-1})
+$$
+
+Acting as if only the last thing mattered is called the **Markov assumption**. It's named after Andrey Markov, who took the first 20,000 letters of a poem by Pushkin in 1913 and sorted them into vowels and consonants, by hand. Markov wanted a real example of chances that depend on what came before. Nobody had thought of a language model yet.
+
+A model that works like this, with pairs, is called a **bigram** model.
+</Step>
+
+<StepCheck
+  id="predicting-the-next-character#markov-vowel-after-vowel"
+  title="Markov's count"
+  prompt="chance ="
+  answer={0.12781}
+  tolerance={0.003}
+  hint="You're standing on a vowel. How many times was Markov, and how often did another vowel come next?"
+  why="1,104 out of 8,638. Of all the letters, 43 in 100 were vowels. So if letters took no notice of each other it would be 0.43, and after a vowel it's less than a third of that."
+  mistakes={{
+    0.0552: "That's 1,104 out of all 20,000 letters. You've already read a vowel, so only the vowels count.",
+    0.4319: "That's how common vowels are anywhere in the poem. The question is about the letter after a vowel.",
+    0.87219: "That's the chance of a consonant after a vowel. You want the other one.",
+  }}
+>
+Among the first 20,000 letters of a poem, Andrey Markov counted 8,638 vowels. 1,104 times, a vowel was followed by another vowel.
+
+You've read a vowel. What's the chance that the next letter is one too?
+</StepCheck>
+
+<Step title="What it can't know">
+You can see the short memory in what the table writes. Its words are 4.1 letters long on average, and so are Shakespeare's. It gets that right, because it knows how often a space comes along.
+
+But it has no idea how long a word has been going on. After an `e` it gives a space a chance of 29%, whether that's the second letter or the thirtieth. We let it write 200,000 characters, and <code>thatucatigicead<wbr />wouraurigoriasetchur</code> was the longest word in there. The longest one in the plays has 15 letters.
+</Step>
+
+<StepChoice
+  id="predicting-the-next-character#same-last-letter"
+  title="Two texts, one letter"
+  single
+  hint="How much of each text does the table look at?"
+  why="Both texts end in `h`, so the table looks in the same row and gives the same chances. Whatever was in front of the `h` is gone."
+>
+One text ends in `th` and another ends in `gh`. A table of pairs has to say what comes next. How do its chances compare?
+
+<Choice correct>They're the same for both</Choice>
+<Choice why="It is, and the table knows that. But it used that when it was on the `t`. Now it's on the `h`, and that's all it can see.">They're different, because `th` is far more common</Choice>
+<Choice why="It doesn't need one. It has a row for `h`, and it uses that row whatever came before.">It can't say, because it has no row for `th` or `gh`</Choice>
+</StepChoice>
+
+<StepCheck
+  id="predicting-the-next-character#chain-rule-joint-ad"
+  title="Score a whole word"
+  prompt="$P(\cdot ad \cdot) =$"
+  answer={0.00832}
+  tolerance={0.00005}
+  hint="Go through it one step at a time, and count the step that ends the word. What do you do with the chances of things that all have to happen?"
+  why="0.13 × 0.16 × 0.40. Three ordinary steps, and it's already below 1 in 100. That's why everybody adds up logs."
+  mistakes={{
+    0.0208: "That gets you as far as the `d`. The word also has to end there.",
+    0.69: "That's the sum. All three have to happen, one after another, so multiply.",
+    0.064: "That leaves out the first step. The word has to start with an `a`.",
+  }}
+>
+A model of names looks one letter back. A dot marks where a name starts and where it ends. It gives these chances, where $P(d \mid a)$ is the chance of a `d` right after an `a`:
+
+$$
+\begin{aligned}
+P(a \mid \cdot) &= 0.13 \\
+P(d \mid a) &= 0.16 \\
+P(\cdot \mid d) &= 0.40
+\end{aligned}
+$$
+
+What chance does it give to the whole name `ad`? Keep three digits that aren't 0.
+</StepCheck>
+
+<Step title="A row is all you ever get">
+Every language model in the rest of this course hands you the same thing. It's a row of chances, one for each token it knows, and then something rolls the dice. Your transformer's row will have 65 numbers in it, like this one.
+
+What changes is where the row comes from. This table looks it up under the last character, and that's the whole model. From here on we'll keep finding better ways to come up with the row.
+
+First, though, you'll get this very table a second time, from a network that never counts anything.
 </Step>

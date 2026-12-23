@@ -1,8 +1,8 @@
 ---
 title: Two paths to the same model
 module: m14-sequence-models
-summary: Counting bigrams and training a one-layer neural network find the exact same probabilities. Watch them converge in real time, then learn why "smoothing" and "L2 regularization" are the same trick from two angles.
-estimatedMinutes: 18
+summary: A small network that never counts anything learns the table of letter pairs from its mistakes. Then you find out why anyone would take the slow road.
+estimatedMinutes: 11
 order: 2
 prereqs:
   - predicting-the-next-character
@@ -11,100 +11,150 @@ conceptsCovered:
   - count-vs-gd-equivalence
   - nll-loss
   - softmax-stability
+transformer: "Your model starts where this network starts, with a loss near $\\ln 65 = 4.17$. A table of pairs gets 2.48 on the plays it hasn't seen. When your model drops below that, it knows something the table doesn't."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import BigramTwoWays from '../../components/demos/BigramTwoWays.svelte';
 
-<Step title="A neural network with one layer and one job">
-Last lesson, the bigram model was a count matrix $N$. To get probabilities, we normalized each row.
+<Step title="Learn it without counting">
+Last lesson's table is back, in blue. Beside it is a small network, in red. Nobody shows it the counts. For every letter it finds out how surprised it was, and gradient descent takes it from there.
 
-Here is the same model rebuilt as a tiny neural network:
+<BigramTwoWays client:visible />
 
-- **Inputs:** a one-hot vector $\mathbf{x} \in \{0, 1\}^{27}$, with a single 1 at the index of the current character.
-- **Weights:** a single matrix $W \in \mathbb{R}^{27 \times 27}$.
-- **Forward pass:** logits $\boldsymbol{\ell} = \mathbf{x}^\top W$, then probabilities $\mathbf{p} = \mathrm{softmax}(\boldsymbol{\ell})$.
+The common letters come first. A space turns up 153,275 times, so its row gets pushed on all the time. Now look at `q` after 100 steps. It only comes up 563 times in a million characters, and the network still gives the `u` after it a chance of 18%.
 
-Because $\mathbf{x}$ is one-hot, $\mathbf{x}^\top W$ is just *row $i$ of $W$*, the row picked out by which character is currently 1. So the model's prediction for "what comes after character $i$" is $\mathrm{softmax}(W[i, :])$. Same shape as the count matrix's row, computed differently.
-
-This is a one-layer neural network. Same input shape, same output shape, same row-as-distribution structure. The only difference: $W$ is *trained* by gradient descent against a loss, not filled in by counting.
+By step 2,000 it's hard to tell the two pictures apart.
 </Step>
 
-<Step title="The loss it's trained on">
-The loss is the negative log-likelihood of the corpus under the model:
+<Step title="A table you can push on">
+The whole network is one matrix $W$, 65 by 65. You put in the letter you're on as a one-hot row $x$, with a 1 in that letter's place and zeros everywhere else, and out come the chances:
 
 $$
-\mathcal{L}(W) \;=\; -\frac{1}{N} \sum_{(i, j) \in \text{corpus}} \log P_W(j \mid i)
-\;=\; -\frac{1}{N} \sum_{i, j} N_{ij} \, \log \mathrm{softmax}(W[i, :])_j
+p = \text{softmax}(x \, @ \, W)
 $$
 
-where $N$ is the total number of bigrams in the corpus. Average per-bigram, in nats. This is the same loss every language model on earth is trained on, all the way through to GPT-4; only the architecture between the input and the softmax changes.
+Multiply a one-hot row by a matrix and you get one row of the matrix back, because the zeros wipe out the others. So this network looks up a row, like the table does. The row holds scores, and softmax turns them into chances, as in Module 9.
 
-Two facts to internalize before we run anything:
-
-1. **The minimum of $\mathcal{L}$ is achieved exactly when $\mathrm{softmax}(W[i, :])$ matches the empirical distribution $N_{i, \cdot} / \sum_k N_{i, k}$ for every row.** Setting $\nabla_W \mathcal{L} = 0$ with one-hot inputs gives this in two lines.
-2. So the SGD-trained model and the count-table model have the *same minimizer*.
-
-That means we should expect them to *converge to each other.* Let's watch.
+So why not store the chances themselves? A step of gradient descent could push some of them below 0, and they'd stop adding up to 1. Scores can be any numbers at all.
 </Step>
 
 <StepCheck
   id="two-paths-to-the-same-model#init-loss-log-27"
-  title="Loss before training"
-  prompt="L = "
+  title="Before it knows anything"
+  prompt="loss ="
   answer={3.2958}
   tolerance={0.01}
-  hint="At init, every row of softmax(W) is roughly uniform over 27 tokens. log(27) ≈ 3.296."
+  hint="What chance does each of the 27 get? The loss is how surprising it is to see something with that chance."
+  why="Every letter gets $\frac{1}{27}$, and $-\ln \frac{1}{27} = \ln 27$. With the 65 characters in the plays it's $\ln 65 = 4.17$. If a new model starts anywhere far from that, look for a bug."
+  mistakes={{
+    27: "That's how many choices it's like having. The loss is the log of that.",
+    '1/27': "That's the chance each one gets. What's the loss when something with that chance happens?",
+    4.75489: "That's in bits. With $\\ln$ it comes out in nats.",
+    1.43136: "That's the log with base 10. Losses here use $\\ln$.",
+  }}
 >
-$W$ is initialized so that every row of $\mathrm{softmax}(W)$ is essentially uniform over the 27 tokens; every cell is about $1/27$. **What is the per-bigram NLL loss before any training?** (Round to four decimal places. Use natural log; we report nats.)
+A model knows 27 characters. It hasn't been trained yet, so it gives every one of them the same chance. What's its loss, in nats?
 </StepCheck>
 
-<Step title="Watch them converge">
-Below: two heatmaps of the same shape, both showing a 27×27 distribution. The **left** panel is $P(j \mid i)$ from raw counts (with light add-$s$ smoothing). The **right** panel is $\mathrm{softmax}(W[i, :])$, with $W$ initialized to small random values.
+<Step title="Why it stops at the counts">
+In Module 9 every score got a push of $p - y$, what you said minus what happened. Here the same score is used for every `t` in the plays, so its pushes get averaged. Say `t` makes up a share $f$ of all the characters, and `h` follows it a share $s$ of the time. For the score of `h` in the row of `t`, that comes to
 
-Press **Auto** and watch the right panel. It starts as a flat grey field; every row of $W$ is near zero, so every softmax row is near uniform. As gradient descent runs, the right panel grows the same dark cells as the left, in roughly the same places, with the same intensities. After a few hundred steps the convergence readout `|count − sgd|` drops below 0.005 and the panels are visibly indistinguishable.
+$$
+\text{slope} = f \, (p - s)
+$$
 
-<BigramTwoWays client:visible learningRate={30} />
+It's 0 when $p$ equals $s$ and at no other point. So the only place where the network can settle is the table you get by counting.
 
-The point is not that this is impressive (the model has 729 parameters and a closed-form optimum). The point is that **the same model, expressed two ways, lands in the same place.** Counting and gradient descent are not competing approaches; they are two algorithms for finding the same maximum-likelihood estimate. The neural-network framing wins as soon as the model gets too complex for closed-form counting, which is the next lesson, and the lesson after that, and the rest of this course.
+The $f$ in front is why the rare rows are last. For `q` it's about 0.0006, so every push on that row is tiny.
 </Step>
 
-<Step title="Sample from it">
-Hit the **Sample a name** button in the widget above. The model starts at the `·` token, looks at its row, samples a next character from that row's distribution, and repeats until it samples `·` again. Some samples will look name-like (`emma·`, `eva·`); most will be garbage (`xrnxg·`).
+<StepCheck
+  id="two-paths-to-the-same-model#slope-of-one-score"
+  title="Push one score"
+  prompt="slope ="
+  answer={-0.012}
+  tolerance={0.0001}
+  hint="How far is the network's chance from what really happens? Then remember that this letter only comes up now and then."
+  why="$0.06 \times (0.14 - 0.34) = -0.012$. The slope is below 0, so a step downhill raises the score. The network was giving that letter too little."
+  mistakes={{
+    '-0.2': "That's how far off the chance is. The score only gets pushed when the first letter comes up, which is 6% of the time.",
+    0.0084: "That's $f$ times $p$. Take what really happens away from $p$ first.",
+    0.2: "That's $s - p$. The slope has $p - s$ in it, and then you still have to multiply by $f$.",
+  }}
+>
+A network learns which letter follows which. The slope of the loss for one of its scores is $f(p - s)$, where
 
-This is the entire generation algorithm. *Look up a row. Sample from its distribution. Repeat.* Sampling text from a transformer at the end of this course is the same loop; the model that produces each row is just enormously more sophisticated.
+- $f$ is how often the first letter comes up,
+- $p$ is the chance the network gives to the second one,
+- $s$ is how often the second one really comes next.
+
+The first letter makes up 6% of the text. The network says 14%, and it's really 34%. What's the slope?
+</StepCheck>
+
+<Step title="What the scores turn into">
+Softmax takes $e$ to the power of each score and shares out the total. So if one letter is four times as likely as another, its score has to be $\ln 4$ higher.
+
+That tells you what's in the finished matrix. A score is the log of a count, plus some number that's the same for the whole row. That extra number changes nothing, because softmax only cares about differences. (Programs make use of that. They take the highest score off the whole row first, so that no power of $e$ gets too big to store.)
+
+$$
+W_{\texttt{t}, \texttt{h}} = \ln(\text{count of } \texttt{th}) + c_{\texttt{t}}
+$$
+
+So the network did count, in a way. It ended up with the logs.
 </Step>
 
-<Step title="Smoothing IS regularization">
-Look at the count panel. The `q` row in our small corpus is sparse; almost no observed `q→?` bigrams. Without smoothing, almost every cell in the `q` row would be exactly zero, which means $\log P = -\infty$, which means the loss is undefined the moment the test set contains any never-seen bigram.
+<StepCheck
+  id="two-paths-to-the-same-model#score-difference-log-ratio"
+  title="From chances to scores"
+  prompt="difference ="
+  answer={1.6094}
+  tolerance={0.01}
+  hint="Softmax takes $e$ to the power of every score. How many times bigger does the first power have to be?"
+  why="0.40 is five times 0.08, so the powers of $e$ differ by a factor of 5, and the scores by $\ln 5$."
+  mistakes={{
+    0.32: "That's the difference between the chances. Scores turn into chances through powers of $e$, so compare them by dividing.",
+    5: "That's how many times likelier it is. The scores sit in the exponents, so take one more step.",
+    0.69897: "That's the log with base 10. Softmax uses $e$, so you want $\\ln$.",
+  }}
+>
+A model turns scores into chances with softmax. It gives `h` a chance of 0.40 and `o` a chance of 0.08. How much higher is the score of `h`?
+</StepCheck>
 
-The fix on the count side is **add-$s$ smoothing**: pretend every cell got $s$ extra observations before normalizing. Every probability becomes nonzero; the rare ones become small but finite. Crank the **smoothing** slider up and the count panel visibly flattens. At $s = 20$, every cell is close to uniform.
+<Step title="Prospero breaks the table">
+Remember the tenth of the plays that nobody counted? Score the table on it, and the loss is infinite.
 
-Now do the equivalent on the SGD side. **L2 regularization** adds a $\tfrac{\lambda}{2} \|W\|^2$ term to the loss, which gradient descent translates into a "pull every weight toward zero" force on every step. Pulling $W$ toward zero pulls $\mathrm{softmax}(W[i,:])$ toward uniform. Crank the **L2 $\lambda$** slider up and watch the right panel flatten in *exactly* the same way as the left.
+One of the people in it is `PROSPERO`, who never speaks in the other nine tenths. Nobody there has an `S` and then a `P` in their name either, so that box holds a 0. The table says it can't happen. Then it happens 63 times.
 
-These are the same intervention seen from two algorithmic angles. On the count side it's a Bayesian prior (every bigram starts with $s$ pseudo-observations). On the SGD side it's a penalty on weight magnitude. Both pull predictions toward uniform; both reduce overfitting; both correspond, formally, to the same MAP estimate under a symmetric Dirichlet prior. You will reach for one or the other constantly throughout the course; they are two interfaces to one idea.
+The cheap fix is from Module 8. Pretend you saw every pair once more than you did, and no box is empty. That gets you a loss of 2.48, and that's the number to beat from here on.
+
+The network can't say 0 at all, since $e^z$ never gets there. But train it long enough, and it creeps closer and closer. The weight decay from Module 13 holds it back. It pulls every score towards 0, and a row of equal scores gives every letter the same chance.
 </Step>
 
 <StepCheck
   id="two-paths-to-the-same-model#add-1-smoothing-empty-row"
-  title="What add-1 smoothing does to an empty row"
-  prompt="P(q | q) = "
-  answer={0.0370}
-  tolerance={0.001}
-  hint="Add-s smoothing with s=1: numerator = 0 + 1; denominator = 0 + 27·1 = 27."
+  title="A row with nothing in it"
+  prompt="chance ="
+  answer={0.037037}
+  tolerance={0.0005}
+  hint="After adding, how many pairs does the whole row pretend to have seen?"
+  why="The row was all zeros, and now it's all ones. That's 1 out of 27 for every letter. With nothing to go on, the table says that anything could come next."
+  mistakes={{
+    1: "That's what's in the box now. Divide it by what's in the whole row.",
+    0: "It was 0 before. Now this box has a 1 in it, and so do the 26 others.",
+    '1/26': "That's 1 out of 26. All 27 boxes got one, and this one counts too.",
+  }}
 >
-Row `q` of our corpus contains zero observed bigrams (no name in the corpus follows a `q` with anything). Apply add-1 smoothing. **What does the model now predict for $P(q \mid q)$?** Round to four decimals.
+A table of pairs is for a text with 27 different characters. The letter `q` never came up, so its row is all zeros. To repair that, you add 1 to every box. What chance does the table now give to an `a` after a `q`?
 </StepCheck>
 
-<Step title="Why this matters past this lesson">
-Three things are now in the toolkit forever.
+<Step title="So why take the slow road?">
+If you want this table, count. It takes one trip through the text and the answer is exact. The network needs 2,000 trips to come close.
 
-**Softmax of a logit row is the language-model output shape.** Every language model in this course (bigram, MLP, RNN, transformer) outputs a probability distribution over the vocabulary by softmaxing a vector of length $|V|$. The bigram NN does it with a single weight matrix; the transformer does it after twelve layers of attention; the math at the output is identical.
+But counting only works when there's a box for everything. Look at two letters before the next one and you need 65 times as many boxes. Your transformer looks at up to 64.
 
-**NLL is the loss every language model trains on.** "Average negative log probability of the next token, given context." That sentence describes what the bigram NN, the Bengio MLP, the LSTM, and the transformer all minimize. Different architectures, same objective.
+The network doesn't have that problem. Scores, softmax, a loss, a slope, a step downhill. None of that asks where the scores came from. You can take out `x @ W` and put in anything you can work out slopes for, and the rest stays as it is.
 
-**Regularization is the same idea everywhere.** Whether it shows up as smoothing on a count table, L2 penalty on weights, dropout, label smoothing, or weight decay in AdamW, the underlying move is "don't let the model become overconfident from finite data." We will see four more flavors of this before the course is over, and they will all be the same trick.
-
-Counting was a warmup. The next lesson upgrades the *output side* (loss, perplexity, sampling); after that we upgrade the *input side* (context, embeddings, architecture). The rows of the matrix go away. The shape of a probability distribution over the next token does not.
+Everything from here to the end of the course takes this road.
 </Step>

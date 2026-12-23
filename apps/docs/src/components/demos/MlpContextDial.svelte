@@ -1,396 +1,171 @@
 <script lang="ts">
+  /**
+   * What looking further back buys. A table that looks up the last few letters, with a dial
+   * for how many, writes text and gets a loss. Or a small network that reads three letters,
+   * next to what the table for the same three letters says.
+   */
+  import { onMount } from 'svelte';
+  import { seededRng } from '../../lib/m18/engine/rng';
+  import { VOCAB, encode, nameOf } from '../../lib/m18/text';
+  import LetterBars from '../m14/LetterBars.svelte';
+  import Page from '../m14/Page.svelte';
+  import { ranked } from '../m14/letters';
+  import { FILLED, LOSS, openPlays, whatFollows, type Plays } from '../m14/plays';
+  import { layer, unpack } from '../m14/weights';
+  import { WINDOW } from '../m14/window-net';
+  import { pick } from './chance';
+  import { softmax } from './surprise';
+
   interface Props {
-    /** Initial context window length. */
-    initialK?: number;
-    /** Embedding dimension. */
-    d?: number;
-    /** Hidden layer size. */
-    hidden?: number;
-    /** Vocabulary size. */
-    V?: number;
+    show?: 'table' | 'network';
   }
+  let { show = 'table' }: Props = $props();
 
-  let {
-    initialK = 3,
-    d = 10,
-    hidden = 200,
-    V = 27,
-  }: Props = $props();
+  let plays = $state.raw<Plays>();
+  let failed = $state(false);
+  function load(): void {
+    failed = false;
+    openPlays().then((text) => (plays = text), () => (failed = true));
+  }
+  onMount(load);
 
-  const VOCAB: string[] = ['.', ...'abcdefghijklmnopqrstuvwxyz'.split('')];
-  const display = (c: string) => (c === '.' ? '·' : c);
-  const MAX_K = 8;
+  const shares = (counts: readonly number[]): number[] => {
+    const total = counts.reduce((a, b) => a + b, 0);
+    return counts.map((n) => (total ? n / total : 0));
+  };
 
-  let k: number = $state(initialK);
-  // Initial context: last `k` chars of "olivia." (so the slots have meaningful starting state).
-  const seedContext: string[] = ['o', 'l', 'i', 'v', 'i', 'a', '·', 'e'];
-  let context: string[] = $state(seedContext.slice(0, MAX_K));
-  let editingSlot: number | null = $state(null);
+  // The table
+  const LENGTH = 240;
+  let back = $state(1);
+  let sheet = $state(1);
+  const boxes = $derived(BigInt(65) ** BigInt(back + 1));
 
-  const visibleContext = $derived(context.slice(MAX_K - k));
-
-  // Parameter counts (Bengio-style: C, W₁ that consumes k·d concat'd embeddings,
-  // hidden bias, output W₂ + bias). We omit the direct skip-connection from
-  // the original paper for clarity.
-  const paramsC = $derived(V * d);
-  const paramsW1 = $derived(hidden * (k * d));
-  const paramsB1 = $derived(hidden);
-  const paramsW2 = $derived(V * hidden);
-  const paramsB2 = $derived(V);
-  const totalParams = $derived(paramsC + paramsW1 + paramsB1 + paramsW2 + paramsB2);
-
-  // For comparison: a pure n-gram count table for window k would have V^k cells.
-  const ngramCells = $derived(Math.pow(V, k + 1)); // (k context tokens) → predicting the (k+1)th
-  const ngramReadable = $derived.by(() => {
-    const n = ngramCells;
-    if (n < 1e6) return n.toLocaleString();
-    if (n < 1e9) return (n / 1e6).toFixed(1) + 'M';
-    if (n < 1e12) return (n / 1e9).toFixed(1) + 'B';
-    return (n / 1e12).toFixed(1) + 'T';
+  /** Starts where somebody starts to speak. `only` marks the letters that were the only choice. */
+  const written = $derived.by(() => {
+    if (!plays) return [];
+    const { ids, starts, places } = plays;
+    const dice = seededRng(`tinker ${sheet}`);
+    // Pair number 0 is two line breaks.
+    const start = places[Math.floor(dice() * starts[1])];
+    const text = Array.from(ids.slice(Math.max(0, start - 9), start + 1));
+    const before = text.length;
+    const only: boolean[] = [];
+    while (only.length < LENGTH) {
+      const counts = whatFollows(plays, back ? text.slice(-back) : []);
+      text.push(pick(shares(counts), dice()));
+      only.push(counts.filter((n) => n > 0).length === 1);
+    }
+    return only.map((alone, i) => ({ letter: VOCAB[text[before + i]], alone }));
   });
+  const alone = $derived(written.filter((letter) => letter.alone).length);
 
-  function setSlot(slotIdx: number, ch: string): void {
-    const absoluteIdx = MAX_K - k + slotIdx;
-    const next = [...context];
-    next[absoluteIdx] = ch;
-    context = next;
-    editingSlot = null;
-  }
-
-  function cycleK(delta: number): void {
-    const nk = Math.max(1, Math.min(MAX_K, k + delta));
-    k = nk;
-  }
-
-  // Color the param-count meter from green (cheap) → coral (expensive)
-  // on a log scale across the visible range.
-  const paramT = $derived.by(() => {
-    const minP = V * d + hidden * (1 * d) + hidden + V * hidden + V; // k=1
-    const maxP = V * d + hidden * (MAX_K * d) + hidden + V * hidden + V; // k=8
-    return (totalParams - minP) / (maxP - minP);
+  // The network
+  const [C, W1, b1, W2, b2] = [WINDOW.C, WINDOW.W1, WINDOW.b1, WINDOW.W2, WINDOW.b2].map(unpack);
+  let typed = $state('the que');
+  const seen = $derived(encode(typed).slice(-3));
+  const network = $derived.by(() => {
+    const x = seen.flatMap((id) => C[id]);
+    const h = layer(x, W1, b1[0]).map(Math.tanh);
+    return softmax(layer(h, W2, b2[0]));
   });
-  const paramColor = $derived(
-    `color-mix(in srgb, var(--ink-coral) ${Math.round(paramT * 100)}%, var(--cta) ${Math.round((1 - paramT) * 100)}%)`,
-  );
+  const counts = $derived(plays && seen.length === 3 ? whatFollows(plays, seen) : []);
+  const times = $derived(counts.reduce((a, b) => a + b, 0));
+  const table = $derived(shares(counts));
 </script>
 
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">context size k</span>
-      <span class="meta-val">{k}</span>
+  {#if show === 'table'}
+    <p class="try">Let the table look further back. When does it start to sound like Shakespeare? And when is it copying?</p>
+    <Page>{#each written as { letter, alone }, i (i)}<span class={{ alone }}>{letter}</span>{/each}</Page>
+    <div class="under">
+      <p><span class="alone">Highlighted letters</span> had no competition. In the plays, nothing else ever comes next there.</p>
+      <button type="button" class="button quiet" disabled={!plays} onclick={() => sheet++}>Write another</button>
     </div>
-    <div class="meta">
-      <span class="meta-key">embedding dim d</span>
-      <span class="meta-val">{d}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">hidden h</span>
-      <span class="meta-val">{hidden}</span>
-    </div>
-    <div class="meta meta-total">
-      <span class="meta-key">total params</span>
-      <span class="meta-val" style="color:{paramColor};">
-        {totalParams.toLocaleString()}
-      </span>
-    </div>
-  </header>
 
-  <div class="diagram">
-    <!-- Context slots -->
-    <div class="layer layer-tokens">
-      <div class="layer-label">context</div>
-      <div class="slots">
-        {#each visibleContext as ch, i (i)}
-          <div class="slot-wrap">
-            <button
-              type="button"
-              class="slot"
-              onclick={() => (editingSlot = editingSlot === i ? null : i)}
-              aria-label={`Slot ${i + 1}: ${display(ch)}`}
-              aria-expanded={editingSlot === i}
-            >{display(ch)}</button>
-            {#if editingSlot === i}
-              <div class="slot-pop" role="listbox">
-                {#each VOCAB as v}
-                  <button
-                    type="button"
-                    class="slot-pop-btn"
-                    class:active={v === ch}
-                    onclick={() => setSlot(i, v)}
-                  >{display(v)}</button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/each}
-        {#if k < MAX_K}
-          <button type="button" class="slot slot-add" onclick={() => cycleK(1)} aria-label="Add a context slot">+</button>
+    <p class="caption">Its loss on plays it hasn't seen, by how many letters it looks back</p>
+    <div class="losses" role="img" aria-label="The loss on plays it hasn't seen, for 0 to 10 letters back: {LOSS.join(', ')}">
+      {#each LOSS as loss, k (k)}
+        <span class={{ on: k === back }}><i style:height="{(100 * loss) / 3.7}%"><small>{loss.toFixed(2)}</small></i><b>{k}</b></span>
+      {/each}
+    </div>
+    <input type="range" min="0" max="10" bind:value={back} aria-label="How many letters it looks back" />
+
+    <p class="says" role="status">
+      Looking <strong>{back}</strong> {back === 1 ? 'letter' : 'letters'} back, its loss on plays it hasn't seen is <strong>{LOSS[back].toFixed(2)}</strong>.
+      The table has {boxes.toLocaleString('en-US')} boxes, and {FILLED[back].toLocaleString('en-US')} of them have something in them.
+      {#if plays}Here, {alone} of {LENGTH} letters had no competition.{/if}
+    </p>
+  {:else}
+    <p class="try">Type anything. Then try three letters that Shakespeare never put together.</p>
+    <div>
+      <label class="type">Your text <input type="text" bind:value={typed} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <div class="ideas">
+        Try
+        {#each ['a zeb', 'my bik', 'the que'] as idea (idea)}<button type="button" class="button quiet" onclick={() => (typed = idea)}>{idea}</button>{/each}
+      </div>
+    </div>
+    {#if seen.length === 3}
+      <p class="says" role="status">
+        The network sees {#each seen as id, i (i)}<b class="seen">{nameOf(id)}</b>{/each} and nothing before that.
+        {#if times > 0}
+          The plays have those three together {times === 1 ? 'once' : `${times.toLocaleString('en-US')} times`}. The dashed outlines are what a table makes of that.
+        {:else if plays}
+          The plays never have those three together, so a table has no answer. The network has one anyway.
         {/if}
-        {#if k > 1}
-          <button type="button" class="slot slot-remove" onclick={() => cycleK(-1)} aria-label="Remove a context slot">−</button>
-        {/if}
-      </div>
-    </div>
-
-    <!-- Embeddings (one per slot) -->
-    <div class="layer layer-emb">
-      <div class="layer-label">embeddings · C[token]</div>
-      <div class="emb-row">
-        {#each visibleContext as ch, i (i)}
-          <div class="emb-block" title={`embedding of ${display(ch)} (d = ${d})`}>
-            {#each Array(d) as _, b}
-              <div class="emb-bar" style="height:{(40 + 28 * Math.sin((b + i * 3) * 0.7))}%"></div>
-            {/each}
-          </div>
-        {/each}
-      </div>
-    </div>
-
-    <!-- Concat → Hidden -->
-    <div class="layer layer-hidden">
-      <div class="layer-label">
-        concat → W₁ · x + b₁ → tanh
-        <span class="layer-shape">(W₁ shape: <strong>{hidden} × {k * d}</strong> = {paramsW1.toLocaleString()})</span>
-      </div>
-      <div class="hidden-bar">
-        <div class="hidden-fill" style="width:{Math.min(100, paramT * 100 + 12)}%;"></div>
-        <span class="hidden-label">hidden ({hidden})</span>
-      </div>
-    </div>
-
-    <!-- Output softmax -->
-    <div class="layer layer-out">
-      <div class="layer-label">W₂ · h + b₂ → softmax</div>
-      <div class="out-row">
-        {#each Array(V) as _, j}
-          <div
-            class="out-bar"
-            style="height:{(20 + 60 * Math.exp(-Math.pow(j - 13, 2) / 60))}%"
-            title={`P(${display(VOCAB[j])} | context)`}
-          ></div>
-        {/each}
-      </div>
-      <div class="out-axis">
-        <span>·</span><span>m</span><span>z</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="param-breakdown">
-    <div class="pb-row"><span>C (embedding lookup)</span><strong>V × d = {V}×{d} = {paramsC.toLocaleString()}</strong></div>
-    <div class="pb-row pb-grow"><span>W₁ (hidden weights)</span><strong>h × (k·d) = {hidden}×{k * d} = {paramsW1.toLocaleString()}</strong></div>
-    <div class="pb-row"><span>W₂ (output projection)</span><strong>V × h = {V}×{hidden} = {paramsW2.toLocaleString()}</strong></div>
-    <div class="pb-row pb-total">
-      <span>total</span><strong>{totalParams.toLocaleString()}</strong>
-    </div>
-  </div>
-
-  <div class="callout">
-    <div class="callout-key">vs n-gram count table</div>
-    <div class="callout-val">
-      A pure (k+1)-gram table would need <strong>{V}<sup>{k + 1}</sup></strong>
-      cells = <strong>{ngramReadable}</strong> entries. The MLP gets the same
-      context window for far less storage, and generalizes.
-    </div>
-  </div>
-
-  <p class="caption">
-    Pull the context window from k = 1 to k = 8 and watch W₁'s parameter
-    count grow linearly. Click any slot to change its character. The pure
-    n-gram table for the same window grows <em>exponentially</em>, blowing
-    past memory by k = 5; the MLP stays manageable because all the heavy
-    lifting fits in one weight matrix that scales with k, not k·V.
-  </p>
+      </p>
+      <LetterBars chances={network} outline={table} order={ranked(network)} top={Math.max(0.5, ...network, ...table)} ink="red" label="What the network expects next" />
+    {:else}
+      <p class="says" role="status">The network needs three letters to start with.</p>
+    {/if}
+  {/if}
+  {#if failed}
+    <p role="alert">The plays didn't load. <button type="button" class="button quiet" onclick={load}>Try again</button></p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .meta-total .meta-val { font-size: 1rem; }
-
-  .diagram {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 0.85rem 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-  }
-  .layer {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .layer-label {
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--site-fg-muted);
-    display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: baseline;
-  }
-  .layer-shape {
-    color: var(--site-fg);
-    font-size: 0.7rem;
-  }
-  .layer-shape strong { color: var(--ink-red); font-weight: 600; }
-
-  .slots {
-    display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center;
-  }
-  .slot-wrap { position: relative; }
-  .slot {
-    width: 36px; height: 36px;
-    display: inline-flex; align-items: center; justify-content: center;
-    border: 1.5px solid var(--ink-red);
-    background: color-mix(in srgb, var(--ink-red) 8%, var(--demo-stage));
-    color: var(--ink-red);
-    border-radius: 8px;
-    font-family: var(--font-mono);
-    font-size: 1rem; font-weight: 700;
-    cursor: pointer;
-    transition: transform 120ms ease, background 160ms ease;
-  }
-  .slot:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--ink-red) 16%, var(--demo-stage)); }
-  .slot-add, .slot-remove {
-    border-style: dashed;
-    border-color: color-mix(in srgb, var(--ink-red) 50%, transparent);
-    color: color-mix(in srgb, var(--ink-red) 80%, transparent);
-    background: transparent;
-  }
-  .slot-pop {
-    position: absolute; top: 100%; left: 0; margin-top: 4px; z-index: 5;
-    display: grid; grid-template-columns: repeat(7, 1fr);
-    gap: 2px; padding: 4px;
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    border-radius: 8px;
-    width: 200px;
-    box-shadow: 0 8px 24px -8px rgba(0,0,0,0.3);
+    box-shadow: var(--shadow-card);
   }
-  .slot-pop-btn {
-    width: 24px; height: 24px;
-    display: inline-flex; align-items: center; justify-content: center;
-    border: none;
-    background: transparent;
+  .widget > :global(*) { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .alone { background: color-mix(in srgb, var(--ink-sun) 40%, transparent); }
+  .under { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1.5rem; }
+  .under p { flex: 1 1 18rem; }
+
+  /* Eleven bars, and a slider that stops under the middle of each. */
+  .caption { margin-bottom: -0.6rem; font-size: 0.875rem; color: var(--site-fg-muted); }
+  .losses { container-type: inline-size; display: flex; box-sizing: border-box; height: 9rem; padding-top: 1.3rem; }
+  .losses span { display: grid; grid-template-rows: minmax(0, 1fr) 1.5rem; flex: 1; align-items: end; justify-items: center; }
+  .losses i { position: relative; width: 70%; border-radius: 3px 3px 0 0; background: var(--ink-sea); }
+  .losses .on i { background: var(--ink-orange); }
+  .losses small { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 0.75rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  .losses b { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .losses .on :is(b, small) { font-weight: 700; }
+  @container (max-width: 26rem) {
+    .losses span:not(.on) small { display: none; }
+  }
+  input[type='range'] { width: calc(100% * 10 / 11 + 24px); margin: -0.6rem auto 0; }
+
+  .type { display: grid; gap: 0.3rem; font-weight: 600; }
+  .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.1rem; margin-top: 0.4rem; }
+  .type input {
+    min-width: 0;
+    min-height: 48px;
+    padding: 0.5rem 0.75rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
     color: var(--site-fg);
-    border-radius: 4px;
-    font-family: var(--font-mono); font-size: 0.85rem;
-    cursor: pointer;
+    font: 400 1.125rem var(--font-mono);
   }
-  .slot-pop-btn:hover { background: color-mix(in srgb, var(--ink-red) 16%, transparent); }
-  .slot-pop-btn.active { background: var(--ink-red); color: var(--on-color-fg); }
-
-  .emb-row { display: flex; gap: 0.35rem; align-items: flex-end; }
-  .emb-block {
-    display: flex;
-    align-items: flex-end;
-    gap: 1px;
-    width: 36px; height: 32px;
-    background: color-mix(in srgb, var(--ink-sea) 6%, transparent);
-    border-radius: 4px;
-    padding: 2px;
-  }
-  .emb-bar {
-    flex: 1 1 0;
-    background: var(--ink-sea);
-    border-radius: 1px;
-    min-height: 2px;
-  }
-
-  .hidden-bar {
-    position: relative;
-    width: 100%; height: 22px;
-    background: color-mix(in srgb, var(--site-fg) 6%, transparent);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .hidden-fill {
-    height: 100%;
-    background: linear-gradient(90deg,
-      color-mix(in srgb, var(--cta) 80%, transparent),
-      color-mix(in srgb, var(--ink-coral) 80%, transparent)
-    );
-    transition: width 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  .hidden-label {
-    position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
-    font-family: var(--font-mono); font-size: 0.72rem; color: var(--site-fg);
-    text-shadow: 0 0 4px var(--demo-stage);
-  }
-
-  .out-row {
-    display: flex; align-items: flex-end; gap: 1px;
-    height: 50px;
-  }
-  .out-bar {
-    flex: 1 1 0;
-    background: var(--ink-red);
-    border-radius: 1px 1px 0 0;
-    min-height: 2px;
-  }
-  .out-axis {
-    display: flex; justify-content: space-between;
-    font-family: var(--font-mono); font-size: 0.68rem; color: var(--site-fg-muted);
-  }
-
-  .param-breakdown {
-    display: flex; flex-direction: column; gap: 0.2rem;
-    padding: 0.55rem 0.75rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-radius: 8px;
-  }
-  .pb-row {
-    display: flex; justify-content: space-between; align-items: baseline;
-    font-family: var(--font-mono); font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-  .pb-row strong { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .pb-row.pb-grow strong { color: var(--ink-red); }
-  .pb-row.pb-total {
-    padding-top: 0.25rem;
-    border-top: 1px dashed color-mix(in srgb, var(--site-fg) 22%, transparent);
-    color: var(--site-fg);
-    font-weight: 600;
-  }
-
-  .callout {
-    display: flex; flex-direction: column; gap: 0.2rem;
-    padding: 0.55rem 0.75rem;
-    background: color-mix(in srgb, var(--ink-coral) 8%, transparent);
-    border-left: 3px solid var(--ink-coral);
-    border-radius: 0 8px 8px 0;
-  }
-  .callout-key {
-    font-family: var(--font-mono); font-size: 0.7rem;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--ink-coral); font-weight: 600;
-  }
-  .callout-val { font-size: 0.88rem; line-height: 1.5; }
-  .callout-val strong {
-    font-variant-numeric: tabular-nums; color: var(--ink-coral); font-weight: 600;
-  }
-
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
-  }
-  .caption em {
-    color: var(--site-fg); font-style: normal;
-    font-family: var(--font-mono); font-size: 0.85em;
-  }
-
-  @media (prefers-reduced-motion: reduce) { .hidden-fill { transition: none; } }
+  .seen { display: inline-block; min-width: 1.5em; margin-right: 0.15em; border: 1.5px solid var(--ink-red); border-radius: var(--radius-sm); font-family: var(--font-mono); text-align: center; }
+  .says { min-height: 4.8em; }
 </style>

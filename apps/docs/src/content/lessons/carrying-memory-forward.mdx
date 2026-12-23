@@ -1,8 +1,8 @@
 ---
-title: Carrying memory forward, the RNN
+title: Carrying memory forward
 module: m14-sequence-models
-summary: A vector that gets overwritten each timestep replaces the fixed window. The same cell (same W_x, same W_h, same b) runs at every step. Weight sharing is the entire trick.
-estimatedMinutes: 16
+summary: A recurrent network reads one letter at a time and rewrites the same 64 numbers after each. That's all the memory it has, and it can read forever.
+estimatedMinutes: 9
 order: 5
 prereqs:
   - why-bigrams-arent-enough
@@ -12,138 +12,116 @@ conceptsCovered:
   - hidden-state-as-vector
   - weight-sharing
   - unrolling
+transformer: "This network has 64 numbers for everything it has read. Your model has 64 for every character, and it holds on to all of them, so with a full window that's 4,096."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import UnrolledRNN from '../../components/demos/UnrolledRNN.svelte';
 
-<Step title="The wall, restated">
-The Bengio MLP needs $W_1$ to grow with the context window $k$. Twice the context, twice the parameters. That works at $k = 8$ but not at $k = 80$: the model gets too big to fit, too slow to train, and too data-hungry to learn.
+<Step title="Two h's in one word">
+Here's a small network that was trained on the plays. It reads one letter at a time, from left to right.
 
-We want context that scales without exploding parameters. The recurrent neural network's answer: instead of storing the context as a *concatenation* of the last $k$ characters, store it as a *single vector* that gets updated at every step.
-
-Same parameters, every step. The vector remembers; the parameters don't change.
-</Step>
-
-<Step title="The cell, in one line">
-The RNN cell takes the current input and the previous hidden state, and produces a new hidden state:
-
-$$
-\boxed{\;\mathbf{h}_t \;=\; \tanh(W_x\, \mathbf{x}_t \;+\; W_h\, \mathbf{h}_{t-1} \;+\; \mathbf{b})\;}
-$$
-
-That's the whole architecture.
-
-- $\mathbf{x}_t$ is the input at step $t$ (for us, a one-hot character vector).
-- $\mathbf{h}_{t-1}$ is the hidden state carried over from the previous step. $\mathbf{h}_0$ is initialized to zeros (or, sometimes, learned).
-- $W_x$, $W_h$, $\mathbf{b}$ are learned parameters. **Same $W_x$, same $W_h$, same $\mathbf{b}$ at every timestep.**
-- $\tanh$ keeps each component of $\mathbf{h}_t$ bounded in $[-1, 1]$.
-
-Note one quiet thing: because $\mathbf{x}_t$ is one-hot, $W_x \mathbf{x}_t$ is just *one column of $W_x$* (the column indexed by the character). So $W_x$ acts as the input-side embedding lookup, exactly like the embedding matrix $C$ in the Bengio MLP.
-</Step>
-
-<Step title="Roll. Then unroll.">
 <UnrolledRNN client:visible />
 
-There is one cell. *One.* The widget starts in "rolled" view: a single box with a self-loop, because the output of the cell becomes its own next input. That self-loop is the recurrence.
+There are two `h`'s in `though`. After the first one it bets on an `e`, because `the` is everywhere. After the second it wants a space, or a `t` to make `thought`. The table of pairs says the same thing twice. All it ever sees is the `h`.
 
-Press **Unrolled** and the widget redraws the same recurrence as a chain of cells, one per timestep. *They are the same cell.* They share their parameters. The `cell` boxes you see in the unrolled view are not separate models; they're the same model evaluated at different times. The arrow between them is the wire that carries $\mathbf{h}_t$ forward.
+So the network remembers what came before the `h`. Now type `KING RICHARD II` and see if it wants another `I`.
+</Step>
 
-This is *unrolling*. It's how we draw an RNN for the purpose of running backprop on it: take the temporal recurrence and lay it out spatially as a deep feedforward graph. Once it's flat, the chain rule from m12 applies to it without modification.
+<Step title="One memory, painted over">
+What it remembers is a row of 64 numbers, $h$. It's called the **hidden state**, and it's the output of a tanh layer, like any other. After every letter the network works out a new one, from the letter and the old one.
 
-Scrub the timestep cursor. Notice that $\mathbf{h}_t$ (the bar vector under each cell) gets *overwritten* every step. There is no growing memory bank. There is one vector that the cell rewrites each time it sees a new input.
+$$
+h_t = \tanh(x_t \, @ \, W_x + h_{t-1} \, @ \, W_h + b)
+$$
+
+The letter goes in as a one-hot row $x_t$, so $x_t \, @ \, W_x$ looks up that letter's row, like the embeddings in the last lesson. The old memory goes through $W_h$, which decides what becomes of it. The two get added up, and tanh squeezes the result between $-1$ and 1.
+
+Then the new row takes the place of the old one. There's no list of what came before. If something isn't in those 64 numbers, it's gone.
+
+Something that feeds its own output back in like this is a **recurrent neural network**, or RNN.
 </Step>
 
 <StepCheck
   id="carrying-memory-forward#rnn-cell-by-hand"
-  title="One cell, by hand"
-  prompt="h_t[0] = "
-  answer={0.478}
-  tolerance={0.005}
-  hint="Pre-activation = W_x[:,a]·1 + W_h·h_{t-1} + b. Component 0: 0.5 + (0.2·0.1 + 0·-0.2) + 0 = 0.52. tanh(0.52) ≈ 0.478."
+  title="Read one letter"
+  prompt="first number ="
+  answer={0.4777}
+  tolerance={0.003}
+  hint="Work out what the old memory adds to the first number, add the letter's own, and don't stop there."
+  why="The old memory adds $0.1 \times 0.2 + (-0.2) \times 0 = 0.02$, so there's 0.52 going into tanh, and 0.478 comes out."
+  mistakes={{
+    0.52: "That's what goes into tanh. Take the tanh of it.",
+    0.46212: "That's $\\tanh(0.5)$, the letter on its own. The old memory has something to add.",
+    0.53705: "That's $\\tanh(0.6)$. The old memory goes through $W_h$ before it's added, so its 0.1 counts for less.",
+  }}
 >
-The cell has hidden dim $d = 2$. Suppose:
+An RNN remembers two numbers, and right now they are $h = (0.1, -0.2)$. It reads an `a`. The row for `a` in $W_x$ is $(0.5, 0)$, there's no bias, and
 
 $$
-\mathbf{h}_{t-1} = (0.1,\, -0.2),\quad
-\mathbf{x}_t = \mathrm{onehot}(a) \in \mathbb{R}^{27},\quad
-W_x[:,\mathrm{idx}(a)] = (0.5,\, 0.0),\quad
-W_h = \begin{pmatrix} 0.2 & 0 \\ 0 & 0.2 \end{pmatrix},\quad
-\mathbf{b} = \mathbf{0}.
+W_h = \begin{pmatrix} 0.2 & 0 \\ 0 & 0.2 \end{pmatrix}
 $$
 
-Compute the *first* component of $\mathbf{h}_t$. (Use $\tanh$.) Round to three decimals.
+The new memory is $\tanh(x \, @ \, W_x + h \, @ \, W_h)$. What's the first number in it?
 </StepCheck>
 
-<Step title="Hidden state is just a vector">
-A common misconception is that the "hidden state" of an RNN is some special, mystical "memory" object, different in kind from a layer activation in a feedforward network.
+<Step title="The same weights every time">
+To get a guess, the memory goes through one more matrix, $W_y$, and softmax does the rest. In code, the whole thing is a loop.
 
-It is not. Look at the unrolled graph above. $\mathbf{h}_t$ is the output of one tanh layer of one cell. It's a vector of $d$ numbers. The next "layer" (the cell at step $t+1$) happens to be the same cell that produced it. That's the only special thing.
+```python
+h = zeros(64)
+for x in letters:
+    h = tanh(x @ W_x + h @ W_h + b)
+    p = softmax(h @ W_y)
+```
 
-The bars under each cell in the widget make this concrete. There is no growing memory bank. There is no list of past tokens kept somewhere. There is one vector of $d$ numbers, and at each step the cell does:
+The pictures in the widget make it look as if there's a network for every letter. There's only one, and you're looking at it once for every time around the loop. Drawing it like that is called **unrolling**. It turns the loop into a deep network, with a layer for every letter and the same weights in all of them.
 
-$$
-\text{new vector} \;=\; \tanh(W_x \cdot \text{this step's input} \;+\; W_h \cdot \text{old vector} \;+\; \mathbf{b})
-$$
-
-…and writes it on top of the old vector. That is the entire memory mechanism. Anything the model "remembers" about timestep 1 by timestep 50 has had to survive 49 such overwrites.
-
-That last point is going to matter a lot in the next lesson.
-</Step>
-
-<Step title="The output: one more matrix">
-The hidden state is the model's *internal* state. To turn it into a prediction over the next character, project to vocabulary size and softmax:
-
-$$
-\boxed{\;P_\theta(x_{t+1} \mid x_{1:t}) \;=\; \mathrm{softmax}(W_y\, \mathbf{h}_t \;+\; \mathbf{b}_y)\;}
-$$
-
-$W_y$ is shape $|V| \times d$. Notice the output also has shape-$|V|$: a row of probabilities, like every model in this course. That row is what we sample from at generation time and what we evaluate the NLL loss against at training time.
-
-Total parameters of the whole RNN-LM:
-
-- $W_x$: $|V| \times d$ (the input-side embedding lookup)
-- $W_h$: $d \times d$ (the recurrence)
-- $\mathbf{b}$: $d$
-- $W_y$: $|V| \times d$ (the output projection)
-- $\mathbf{b}_y$: $|V|$
-
-The total is $O(d \cdot |V|)$, *independent of how long the sequence is*. That's the entire payoff for switching from the Bengio MLP: the parameter count no longer scales with context window.
+That's what fixes the window. What it learns about `th` helps wherever a `th` turns up, and it never runs out of places.
 </Step>
 
 <StepCheck
   id="carrying-memory-forward#wy-parameter-count"
-  title="W_y parameter count"
-  prompt="W_y params = "
+  title="From memory to guess"
+  prompt="numbers ="
   answer={3456}
-  tolerance={1}
-  hint="W_y has shape |V| × d = 27 × 128 = 3456."
+  hint="A row of 128 numbers goes in. What has to come out?"
+  why="It turns 128 numbers into 27 scores, so it's $128 \times 27$. Each character has its own column of 128 weights."
+  mistakes={{
+    16384: "That's 128 × 128, which is the size of $W_h$. This matrix has to end up with one score for each character.",
+    155: "That's 128 + 27. Every one of the 27 scores needs a weight for all 128 numbers.",
+    3483: "That counts 27 biases too. The question is about the matrix on its own.",
+  }}
 >
-For a character-level RNN with $|V| = 27$ and hidden size $d = 128$, **how many parameters are in just the output projection $W_y$?**
+An RNN remembers 128 numbers and knows 27 characters. After each letter, the matrix $W_y$ turns its memory into a score for every character. How many numbers are in $W_y$?
 </StepCheck>
 
-<Step title="The forward pass, all together">
-Putting it together for a sequence $x_1, x_2, \ldots, x_T$:
+<Step title="What it costs">
+Ours has 4,160 numbers in $W_x$, 4,096 in $W_h$, 64 in $b$ and 4,160 in $W_y$. That's 12,480, for a line or for a whole play.
 
-```python
-h = zeros(d)                          # h_0
-loss = 0
-for t in 1..T:
-    x_t = onehot(token[t])
-    h   = tanh(W_x @ x_t + W_h @ h + b)
-    p   = softmax(W_y @ h + b_y)
-    loss += -log(p[target[t]])         # NLL of this step
-loss /= T
-```
+And how good is it? We trained it the way you'll train your transformer, on the same text and for the same 2,000 steps. On the hidden tenth its loss is 2.03. The table that looks two letters back gets 2.05.
 
-That's the whole forward pass of an RNN language model. Notice three things.
+That's a bit of a letdown for something that can read forever. With 380 numbers of memory instead of 64 it gets down to 1.75, as good as the best table in the last lesson. But that takes 194,180 weights.
+</Step>
 
-**One:** `W_x`, `W_h`, `b`, `W_y`, `b_y` are referenced *inside the loop*. The same five tensors get used at every iteration. Weight sharing falls out of writing the recurrence, you don't have to enforce it manually.
+<StepCheck
+  id="carrying-memory-forward#weights-for-a-longer-text"
+  title="A longer text"
+  prompt="weights ="
+  answer={12480}
+  hint="Which weights does it use for the second letter? And for the two-hundredth?"
+  why="It goes through the same loop with the same weights, only more often. The time it takes grows with the text. The network doesn't."
+  mistakes={{
+    124800: "That's ten times as many. It would be right if every letter had weights of its own.",
+    2496000: "That's 12,480 for each letter. They all share the same ones.",
+  }}
+>
+An RNN with 12,480 weights was trained on stretches of 20 letters. Now you want it to read 200. How many weights does it need for that?
+</StepCheck>
 
-**Two:** `h` gets reassigned every iteration. The recurrence overwrites it. There is no list of past hidden states stored unless we ask for one (which we will, in order to backprop through them; that's bookkeeping, not memory).
+<Step title="All of it has to fit">
+Think about what that memory goes through. At the fiftieth letter, everything the network still knows about the first has been multiplied by $W_h$ and squeezed by tanh 49 times. And at each of those, something new was mixed in.
 
-**Three:** The loss accumulates additively across timesteps. We're predicting *every* next character, so each step contributes its own NLL.
-
-This is the model. Next lesson: how to train it (BPTT) and what catastrophically goes wrong with it on long sequences (the bottleneck that motivates attention).
+In principle nothing stops it from remembering. How well it does is something you can measure, and that's next.
 </Step>

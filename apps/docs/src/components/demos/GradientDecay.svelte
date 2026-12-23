@@ -1,313 +1,146 @@
 <script lang="ts">
+  /**
+   * How long a trained recurrent network holds on to something. Swap one letter in a line
+   * it reads and watch how much of the difference is left in its memory at every later
+   * letter. Or see the average of that, next to a dial that keeps the same share each time.
+   */
+  import { Mafs, Point, Tex, Text } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { VOCAB, encode } from '../../lib/m18/text';
+  import Letter from '../m14/Letter.svelte';
+  import { percent } from '../m14/letters';
+  import { KEPT, readAll } from '../m14/rnn';
+
   interface Props {
-    /** Length of the unrolled chain. */
-    timesteps?: number;
-    /** Initial spectral radius of W_h's Jacobian. */
-    initialRho?: number;
+    show?: 'swap' | 'factor';
   }
+  let { show = 'factor' }: Props = $props();
 
-  let { timesteps = 30, initialRho = 0.85 }: Props = $props();
-
-  let rho: number = $state(initialRho);
-
-  // Gradient magnitude at each timestep, going backward from the loss at t = T.
-  // ‖∂L/∂h_k‖ ≈ ρ^(T - k) (a clean upper bound on the per-layer Jacobian product).
-  // Clamped to a representable floor so the visualization doesn't underflow visually.
-  const FLOOR_LOG = -25;
-  const grads: number[] = $derived.by(() => {
-    const out: number[] = [];
-    for (let k = 0; k < timesteps; k++) {
-      const stepsBack = timesteps - 1 - k;
-      const g = Math.pow(rho, stepsBack);
-      out.push(g);
-    }
-    return out;
+  // swap. The lines are Prospero's, from the part of the plays the network never saw.
+  const LINE = encode('Canst thou remember\nA time before we came unto this cell?');
+  /** It reads on for ten more letters, so there's something to see after the last one too. */
+  const LATER = 10;
+  const READ = [...LINE, ...encode('\nI do not ')];
+  const plain = readAll(READ);
+  let swapped = $state(8);
+  /** Common letters, so that what gets swapped in is nothing special. */
+  const other = $derived(encode('etaoinshr'.replace(VOCAB[LINE[swapped]], ''))[swapped % 8]);
+  const readNow = $derived(READ.map((id, i) => (i === swapped ? other : id)));
+  const apart = $derived.by(() => {
+    const changed = readAll(readNow);
+    const far = plain.map((h, t) => Math.hypot(...h.map((value, j) => value - changed[t][j])));
+    return far.map((d) => d / far[swapped]);
   });
+  const later = $derived(Array.from({ length: LATER }, (_, n) => apart[swapped + n + 1]));
+  /** Right after the swap the difference can grow before it fades. */
+  const tallest = $derived(Math.max(1, ...later));
 
-  const logGrads: number[] = $derived(
-    grads.map((g) => (g > 0 ? Math.max(FLOOR_LOG, Math.log10(g)) : FLOOR_LOG)),
-  );
-
-  // Memory horizon: rightmost (largest k) timestep where log10(g) drops below -6.
-  // (Reading right-to-left from the loss: the leftmost surviving step.)
-  const HORIZON_LOG = -6;
-  const horizonStep: number | null = $derived.by(() => {
-    for (let k = 0; k < timesteps; k++) {
-      if (logGrads[k] >= HORIZON_LOG) return k;
-    }
-    return null;
-  });
-
-  // Color scheme:
-  // - vanishing (ρ < 1): faded → bright as k → T
-  // - balanced (ρ ≈ 1): uniform
-  // - exploding (ρ > 1): bright everywhere; coral if log > 4
-  function colorFor(g: number): string {
-    if (g <= 0 || logGrads.length === 0) return 'var(--cell-empty)';
-    const lg = Math.log10(g);
-    if (lg > 3) return 'var(--ink-coral)';
-    if (lg < HORIZON_LOG) return 'color-mix(in srgb, var(--site-fg) 4%, transparent)';
-    // Map log10(g) ∈ [FLOOR_LOG, 0] to opacity 0 → 1
-    const t = Math.max(0, Math.min(1, (lg - FLOOR_LOG) / -FLOOR_LOG));
-    const pct = Math.round(t * 100);
-    return `color-mix(in srgb, var(--ink-sea) ${pct}%, var(--cell-empty))`;
+  function press(event: MouseEvent): void {
+    const i = (event.target as HTMLElement).dataset.i;
+    if (i) swapped = Number(i);
   }
 
-  function fmt(g: number): string {
-    if (!Number.isFinite(g)) return '∞';
-    if (g === 0) return '0';
-    if (g >= 0.001 && g <= 1000) return g.toFixed(3);
-    return g.toExponential(1);
+  // factor
+  let factor = $state(0.95);
+  let stage = $state<HTMLElement>();
+  const fits = $derived(factor > 0.655 && factor < 0.705);
+  let found = false;
+  /** Runs when they let go of the dial. Sliding past the right spot doesn't count. */
+  function settle(): void {
+    if (!fits || found || !stage) return;
+    found = true;
+    celebrateCorrect(stage);
   }
 
-  const dynamicMode: 'vanishing' | 'balanced' | 'exploding' = $derived(
-    rho < 0.97 ? 'vanishing' : rho > 1.03 ? 'exploding' : 'balanced',
-  );
+  /** Two digits that aren't 0, however small it is. */
+  const short = (x: number): string => x.toFixed(Math.max(0, 1 - Math.floor(Math.log10(x))));
 
-  // For the Jacobian-as-ellipse visualization (left panel).
-  // The ellipse is just a circle scaled by ρ on one axis, visually "stretched."
-  const ellipseW = $derived(40 + rho * 18);
-  const ellipseH = $derived(40);
-
-  const presets = [
-    { id: 'vanishing', label: 'vanishing (ρ = 0.5)', value: 0.5 },
-    { id: 'balanced', label: 'balanced (ρ = 1.0)', value: 1.0 },
-    { id: 'exploding', label: 'exploding (ρ = 1.15)', value: 1.15 },
-  ];
+  let width = $state(690);
+  // The numbers on the axes need the same room on a phone as on a desk: 50 px on the left, 14 on the right.
+  const perPx = $derived(20 / (width - 64));
+  const TOP = 1.3;
+  /** Above 1 the curve leaves through the top, so that's where it ends. */
+  const last = $derived(factor > 1 ? Math.min(20, Math.log(TOP) / Math.log(factor)) : 20);
+  const curve = $derived(`M${Array.from({ length: 101 }, (_, i) => (last * i) / 100).map((n) => `${n} ${factor ** n}`).join('L')}`);
 </script>
 
 <div class="widget">
-  <header class="head">
-    <div class="meta">
-      <span class="meta-key">spectral radius ρ</span>
-      <span class="meta-val">{rho.toFixed(2)}</span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">‖∂L/∂h_0‖</span>
-      <span class="meta-val" class:dead={grads[0] < 1e-6} class:hot={grads[0] > 1000}>
-        {fmt(grads[0])}
-      </span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">memory horizon</span>
-      <span class="meta-val" class:dead={horizonStep == null}>
-        {#if horizonStep == null}
-          (none; gradient already vanished)
-        {:else}
-          t = {horizonStep}
-        {/if}
-      </span>
-    </div>
-    <div class="meta">
-      <span class="meta-key">regime</span>
-      <span class="meta-val regime-{dynamicMode}">{dynamicMode}</span>
-    </div>
-  </header>
-
-  <div class="layout">
-    <!-- Left: the Jacobian ellipse. Ellipse is a circle deformed by ρ. -->
-    <div class="jacobian">
-      <div class="jacobian-label">Jacobian of W<sub>h</sub></div>
-      <svg viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet">
-        <!-- unit-circle reference -->
-        <circle cx="60" cy="60" r="30" fill="none" stroke="color-mix(in srgb, var(--site-fg) 18%, transparent)" stroke-dasharray="3 3" stroke-width="0.7" />
-        <!-- the actual Jacobian's deformation ellipse -->
-        <ellipse
-          cx="60" cy="60"
-          rx={ellipseW * 0.4}
-          ry={ellipseH * 0.4}
-          fill="color-mix(in srgb, var(--ink-sea) 14%, transparent)"
-          stroke="var(--ink-sea)"
-          stroke-width="2"
-        />
-        <!-- arrow showing magnitude -->
-        <line x1="60" y1="60" x2={60 + ellipseW * 0.4} y2="60"
-          stroke="var(--ink-red)" stroke-width="1.5" marker-end="url(#arrow)" />
-        <defs>
-          <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
-            <path d="M0,1 L6,4 L0,7 Z" fill="var(--ink-red)" />
-          </marker>
-        </defs>
-      </svg>
-      <div class="jacobian-foot">
-        <span class="jr-row"><span>ρ &lt; 1</span><span>contracts</span></span>
-        <span class="jr-row"><span>ρ = 1</span><span>preserves</span></span>
-        <span class="jr-row"><span>ρ &gt; 1</span><span>expands</span></span>
-      </div>
-    </div>
-
-    <!-- Right: the timestep track. -->
-    <div class="track-wrap">
-      <div class="track-label">
-        <span>t = 0 (input)</span>
-        <span>← gradient flows back ←</span>
-        <span>t = {timesteps - 1} (loss)</span>
-      </div>
-      <div class="track" role="figure" aria-label="Gradient magnitude at each timestep, going back from the loss.">
-        {#each grads as g, k}
-          <div
-            class="cell"
-            class:horizon={horizonStep === k}
-            style="background:{colorFor(g)};"
-            title={`t = ${k}, |grad| = ${fmt(g)}`}
-          >
-            {#if horizonStep === k}
-              <span class="horizon-mark">↑ horizon</span>
-            {/if}
-          </div>
-        {/each}
-      </div>
-      <div class="readouts">
-        <div class="rd"><span>t = 0</span><strong>{fmt(grads[0])}</strong></div>
-        <div class="rd"><span>t = {Math.floor(timesteps / 2)}</span><strong>{fmt(grads[Math.floor(timesteps / 2)])}</strong></div>
-        <div class="rd"><span>t = {timesteps - 1}</span><strong>{fmt(grads[timesteps - 1])}</strong></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="controls">
-    <label class="slider">
-      <span class="slider-label">spectral radius ρ = <strong>{rho.toFixed(2)}</strong></span>
-      <input type="range" min="0.1" max="1.5" step="0.01" bind:value={rho} aria-label="Spectral radius" />
-    </label>
-    <div class="ctl-row">
-      {#each presets as p}
-        <button
-          type="button"
-          class="btn btn-ghost"
-          class:active={Math.abs(rho - p.value) < 0.005}
-          onclick={() => (rho = p.value)}
-        >{p.label}</button>
+  {#if show === 'swap'}
+    <p class="try">One letter here got swapped. The shading is how different the network's memory still is. Swap another one. How long before it has forgotten?</p>
+    <!-- The slider does the same for a keyboard. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="line" onclick={press} aria-hidden="true">{#each readNow.slice(0, LINE.length) as id, i (i)}<span data-i={i} class={{ swapped: i === swapped }} style:--left="{i > swapped ? (100 * Math.min(1, apart[i])).toFixed(1) : 0}%">{VOCAB[id]}</span>{/each}</div>
+    <input type="range" min="0" max={LINE.length - 1} bind:value={swapped} aria-label="Which letter to swap" />
+    <p role="status">
+      It read <Letter is={VOCAB[other]} /> instead of <Letter is={VOCAB[LINE[swapped]]} />. Five letters later, {percent(later[4])} of the difference is left. Ten letters later, it's {percent(later[9])}.
+    </p>
+    <div class="later" role="img" aria-label="How much of the difference is left 1 to 10 letters later: {later.map(percent).join(', ')}">
+      {#each later as share, n (n)}
+        <span><i style:height="{(100 * share) / tallest}%"><small>{share < 0.01 ? '<1' : Math.round(100 * share)}%</small></i><b>{n + 1}</b></span>
       {/each}
     </div>
-  </div>
-
-  <p class="caption">
-    Each box is one timestep. Brightness is ‖∂L/∂h<sub>t</sub>‖ on a log
-    scale; bright = gradient survived, faded = gradient gone. The Jacobian
-    of W<sub>h</sub> is an ellipse: ρ &lt; 1 squashes it (contracts, gradient
-    fades exponentially as you go back); ρ &gt; 1 stretches it (explodes).
-    For ρ = 0.7, the gradient at t = 0 from a loss at t = 29 is about
-    0.7<sup>29</sup> ≈ 5×10<sup>−5</sup>, already past the horizon.
-    There is no software fix for this; it's a property of repeated linear
-    contraction.
-  </p>
+    <p class="caption">letters later</p>
+  {:else}
+    <p class="try">The blue dots are what our network keeps, on average. Turn the dial until the orange curve runs through them.</p>
+    <div class="stage" bind:this={stage} bind:clientWidth={width}>
+      <Mafs width={740} height={width < 480 ? 420 : 320} viewBox={{ x: [-50 * perPx, 20 + 14 * perPx], y: [-0.2, TOP] }} preserveAspectRatio={false} label="How much of a nudge is left, 0 to 20 letters later">
+        <path d="{[0.25, 0.5, 0.75, 1].map((y) => `M0 ${y}H20`).join('')}{[5, 10, 15, 20].map((x) => `M${x} 0V${TOP}`).join('')}" class="grid" />
+        <path d="M0 0V{TOP}M0 0H20" class="axis" />
+        {#each [5, 10, 15, 20] as x (x)}<Text {x} y={-0.09} latex={`${x}`} size={14} />{/each}
+        {#each [0.5, 1] as y (y)}<Text x={-26 * perPx} {y} latex={`${100 * y}\\%`} size={14} />{/each}
+        <path d={curve} class="mine" />
+        {#each KEPT as share, n (n)}<Point x={n} y={share} color="var(--ink-sea)" />{/each}
+      </Mafs>
+    </div>
+    <p class="caption">letters later</p>
+    <label class="dial">
+      <span>Every letter keeps <span class="value">{Math.round(100 * factor)}%</span></span>
+      <input type="range" min="0.5" max="1.1" step="0.01" bind:value={factor} onchange={settle} />
+    </label>
+    <p role="status">
+      {#if factor > 1}
+        After 20 letters the nudge is <Tex math={`${factor.toFixed(2)}^{20} \\approx ${short(factor ** 20)}`} /> times as big, and it keeps growing.
+      {:else if factor === 1}
+        Nothing gets lost and nothing grows. There's no room on either side of that.
+      {:else}
+        After 20 letters, <Tex math={`${factor.toFixed(2)}^{20} \\approx ${short(factor ** 20)}`} /> of the nudge is left.
+        {#if fits}That's close to what our network does. It loses about a third at every letter.{/if}
+      {/if}
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    --cell-empty: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    display: flex; flex-direction: column; gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.85rem, 2vw, 1.4rem);
-    color: var(--site-fg);
-    box-shadow:
-      0 1px 0 rgba(0,0,0,0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 50%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .head {
-    display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem;
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted);
-  }
-  .meta { display: inline-flex; gap: 0.4rem; align-items: baseline; }
-  .meta-key { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
-  .meta-val { color: var(--site-fg); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .meta-val.dead { color: var(--ink-coral); }
-  .meta-val.hot { color: var(--ink-coral); }
-  .meta-val.regime-vanishing { color: var(--ink-coral); }
-  .meta-val.regime-balanced { color: var(--cta); }
-  .meta-val.regime-exploding { color: var(--ink-coral); }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption { margin-top: -0.6rem; font-size: 0.875rem; text-align: center; color: var(--site-fg-muted); }
+  .stage { border-radius: var(--radius-lg); background: var(--demo-stage); }
 
-  .layout {
-    display: grid;
-    grid-template-columns: 140px 1fr;
-    gap: 0.7rem;
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 0.85rem;
-  }
-  @media (max-width: 540px) {
-    .layout { grid-template-columns: 1fr; }
-    .jacobian { justify-self: center; max-width: 200px; }
-  }
+  .line { padding: 0.7rem 0.9rem; border-radius: var(--radius-lg); background: var(--demo-stage); font-family: var(--font-mono); font-size: 1.25rem; line-height: 2; white-space: pre-wrap; cursor: pointer; }
+  .line span { padding: 0.25em 0; background: color-mix(in srgb, var(--ink-red) calc(0.55 * var(--left)), transparent); }
+  .line .swapped { border-radius: 3px; background: var(--ink-orange-text); color: var(--on-ink); font-weight: 700; }
 
-  .jacobian {
-    display: flex; flex-direction: column;
-    gap: 0.35rem;
-    align-items: center;
-  }
-  .jacobian-label {
-    font-family: var(--font-mono); font-size: 0.72rem;
-    text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
-  }
-  .jacobian svg { width: 100%; max-width: 130px; height: auto; }
-  .jacobian-foot {
-    display: flex; flex-direction: column; gap: 0.15rem;
-    width: 100%;
-    font-family: var(--font-mono); font-size: 0.65rem; color: var(--site-fg-muted);
-  }
-  .jr-row { display: flex; justify-content: space-between; }
+  .later { display: flex; box-sizing: border-box; height: 9rem; }
+  .later span { display: grid; grid-template-rows: minmax(0, 1fr) 1.5rem; flex: 1; align-items: end; justify-items: center; }
+  .later i { position: relative; width: 70%; min-height: 1px; border-radius: 3px 3px 0 0; background: var(--ink-red); }
+  .later small { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 0.75rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  .later b { font-weight: 400; font-variant-numeric: tabular-nums; }
 
-  .track-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
-  .track-label {
-    display: flex; justify-content: space-between;
-    font-family: var(--font-mono); font-size: 0.68rem; color: var(--site-fg-muted);
-  }
-  .track {
-    display: grid;
-    grid-template-columns: repeat(30, 1fr);
-    gap: 2px;
-    align-items: stretch;
-  }
-  .cell {
-    height: 32px;
-    border-radius: 2px;
-    transition: background 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    position: relative;
-  }
-  .cell.horizon {
-    box-shadow: inset 0 0 0 1.5px var(--ink-sun);
-  }
-  .horizon-mark {
-    position: absolute; top: -16px; left: 50%; transform: translateX(-50%);
-    font-family: var(--font-mono); font-size: 0.6rem;
-    color: var(--ink-sun); white-space: nowrap;
-  }
-  .readouts {
-    display: flex; justify-content: space-between;
-    margin-top: 0.2rem;
-  }
-  .rd {
-    display: flex; flex-direction: column; align-items: center; gap: 1px;
-    font-family: var(--font-mono); font-size: 0.7rem; color: var(--site-fg-muted);
-  }
-  .rd strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-
-  .controls { display: flex; flex-direction: column; gap: 0.5rem; }
-  .ctl-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .slider { display: flex; flex-direction: column; gap: 0.2rem; }
-  .slider-label { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .slider-label strong { color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .slider input[type='range'] { width: 100%; accent-color: var(--ink-sea); }
-  .btn {
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: transparent; color: var(--site-fg);
-    border-radius: 999px; padding: 0.32rem 0.85rem;
-    font-size: 0.8rem; font-weight: 600; cursor: pointer;
-    transition: background 160ms ease, transform 120ms ease, border-color 160ms ease;
-  }
-  .btn:hover { transform: translateY(-1px); border-color: var(--site-fg); }
-  .btn-ghost { color: var(--site-fg-muted); font-weight: 500; }
-  .btn.active {
-    background: var(--ink-sea); color: var(--on-color-fg); border-color: var(--ink-sea);
-  }
-
-  .caption {
-    margin: 0; font-size: 0.85rem; color: var(--site-fg-muted); line-height: 1.55;
-  }
-
-  @media (prefers-reduced-motion: reduce) { .cell { transition: none; } }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .grid { stroke: var(--mafs-grid-color); }
+  .axis { stroke: var(--site-fg-muted); stroke-width: 1.5; }
+  .mine { stroke: var(--ink-orange); stroke-width: 3; }
+  .dial { display: grid; font-weight: 600; }
+  .dial > span { display: flex; justify-content: space-between; }
+  .value { font-weight: 400; font-variant-numeric: tabular-nums; }
 </style>

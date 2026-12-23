@@ -1,128 +1,145 @@
 ---
 title: Why bigrams aren't enough
 module: m14-sequence-models
-summary: A bigram remembers one character. A trigram needs |V|² rows. Bengio's 2003 fix replaces the exploding lookup table with a small MLP fed concatenated embeddings, and the model learns to generalize across similar contexts.
+summary: A table that looks back ten letters writes perfect Shakespeare, because it's copying. A small network with a row of numbers for every letter can guess about things it has never read.
 estimatedMinutes: 16
 order: 4
 prereqs:
   - loss-perplexity-and-how-to-sample
 conceptsCovered:
-  - ngram-explosion
+  - context-explosion
   - embedding-matrix
-  - fixed-context-mlp
-  - fixed-context-limit
-  - generalization-via-embeddings
+  - bengio-mlp
+  - fixed-window
+  - distributed-representations
+transformer: "The first thing your model does with a character is look up its row in a table of 65 rows with 64 numbers each. The vowels really do end up near each other in it. Your model has a window too. It's 64 characters wide, and whatever came before that doesn't exist for it."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import MlpContextDial from '../../components/demos/MlpContextDial.svelte';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import EmbeddingPluck from '../../components/demos/EmbeddingPluck.svelte';
+import MlpContextDial from '../../components/demos/MlpContextDial.svelte';
 
-<Step title="The bigram is forgetful">
-Sample some text from our trained bigram and you get gems like `enny.`, `ax.`, `liona.`, `xrnxg.`. The model recognizes that `e` is followed by some characters more than others. Beyond that: nothing.
+<Step title="Look further back">
+One letter isn't much to go on. So give the table a row for every two letters, or every three. How far can you take it?
 
-Specifically, the bigram is amnesiac about everything except *the previous character.* It doesn't know that `tho` looks more like the start of an English word than `xrn`. It doesn't know that after `quee` the next letter is almost surely `n`. It can't tell `the cat sat on the` from `wxqg vbz mtl pxc q ne`; both end in the same character, so both produce identical predictions for the next one.
+<MlpContextDial client:visible />
 
-We need more context.
+At three or four letters it's writing words, and most of them exist. Then the highlights spread. At ten, most letters have no competition, because the ten before them only ever went one way. The table has stopped writing and started reciting.
+
+The bars say so too. The loss on the hidden tenth of the plays goes down to 1.75 at four letters, and then it turns around. At ten it's 3.70, and that's worse than knowing nothing but how common each letter is.
 </Step>
 
-<Step title="The naive fix: count longer n-grams">
-The Markov assumption let us truncate history to one previous character. Why not two? Three? An n-gram model conditions on the previous $n - 1$ characters:
+<StepChoice
+  id="why-bigrams-arent-enough#ten-back-reads-well-scores-badly"
+  title="Perfect prose, terrible loss"
+  single
+  hint="The table looks up the last ten letters. What does it find for ten letters it has never read?"
+  why="Only a quarter of the ten-letter stretches in the unread plays ever came up in the others. For the rest, the row is empty and the table can only shrug. It knows its own pages by heart and nothing else."
+>
+A table looks up the last ten letters of a text to guess the next one. It was filled from most of Shakespeare's plays. What it writes looks flawless, but on plays it hasn't read, its loss is awful. Why?
 
-$$
-P(x_t \mid \ldots) \;\approx\; P(x_t \mid x_{t-n+1},\, \ldots,\, x_{t-1}).
-$$
+<Choice correct>Most stretches of ten letters in the new plays aren't in the table</Choice>
+<Choice why="It's the other way around. Where it does know a stretch, there's usually only one letter that ever followed, and it bets everything on that.">Its chances are spread too evenly</Choice>
+<Choice why="It has more boxes than anyone could ever fill. That's the trouble with it.">The table has too few boxes</Choice>
+</StepChoice>
 
-The implementation is the same shape as the bigram: a lookup table whose row is keyed by the previous $n - 1$ characters, whose column is the next character. The trigram table is a 3D tensor of shape $|V| \times |V| \times |V|$. The 4-gram is a 4D tensor of shape $|V|^4$. And so on.
+<Step title="One box for everything">
+Every extra letter multiplies the table by 65. For three letters back that's 17,850,625 boxes, and a million characters of Shakespeare put something in 48,539 of them. The rest are empty.
 
-The table size is $|V|^n$. With $|V| = 27$ characters, here's the growth:
-
-| n | table cells |
-|---|---|
-| 2 | 729 |
-| 3 | 19,683 |
-| 4 | 531,441 |
-| 5 | 14,348,907 |
-| 6 | 387,420,489 |
-| 10 | 205 trillion |
-
-By n = 6 you cannot fit it in memory comfortably. By n = 10 you couldn't fit it on Earth. And almost every cell is zero; most strings of 10 characters never occur in any real corpus.
+In 1948 Claude Shannon did this by hand, with a book. Open it anywhere and write down two letters. Open it somewhere else, read on until you find those two, and write down the letter after them. Shannon got `IN NO IST LAT WHEY CRATICT FROURE BIRS GROCID PONDENOME OF DEMONSTURES OF THE REPTAGIN IS REGOACTIONA OF CRE`. After that it was whole words, and then pairs of words, and there Shannon stopped, because "the labor involved becomes enormous at the next stage."
 </Step>
 
 <StepCheck
   id="why-bigrams-arent-enough#5-gram-table-size-27-to-5"
-  title="The 5-gram explosion"
-  prompt="cells = "
+  title="Four letters back"
+  prompt="boxes ="
   answer={14348907}
-  tolerance={1}
-  hint="V^n with V = 27, n = 5. That's 27 × 27 × 27 × 27 × 27."
+  hint="With one letter back it's 27 rows of 27. What does each further letter do to the number of rows?"
+  why="There are $27^4 = 531{,}441$ ways to fill the four letters, and each of those rows has 27 boxes. That makes $27^5$."
+  mistakes={{
+    531441: "That's $27^4$, the number of rows. Every row has 27 boxes in it.",
+    135: "That's 27 × 5. Every letter multiplies the number of boxes, so it's 27 times itself.",
+    387420489: "That's $27^6$. Four letters back and one to come make five.",
+  }}
 >
-For our character vocabulary $|V| = 27$, **how many cells does a 5-gram count table have?** Enter as a plain integer.
+A text has 27 different characters. You make a table that looks at the last four characters and has a box for each one that could come next. How many boxes does it have?
 </StepCheck>
 
-<Step title="Sparsity ruins the count model">
-Even if you had infinite memory, the 5-gram table is mostly empty. The English language has on the order of $10^4$ commonly occurring 5-letter sequences out of $10^7$ possible ones. The other 99.9% are zero.
+<Step title="Ask about a zebra">
+There are no zebras in these plays. The letters `zeb` never come up, so a table of three letters has an empty row there. Here's a network that also reads three letters, and it was trained on the same plays.
 
-That's catastrophic for a count-based model. It means almost every prediction the model makes for a slightly novel context is "zero probability for any next character," which then breaks the loss (because $\log 0 = -\infty$). Smoothing helps but cannot rescue a model that is mostly fitting noise.
+<MlpContextDial client:visible show="network" />
 
-The deeper problem is that the count model has no notion of *similarity between contexts.* If it has seen "the cat" once but not "the dog," there's no way for it to use the experience of one to inform the other. Each context is a separate row, completely independent of all others.
+For things like `que`, the two mostly agree. Now try `bik`. The network has never seen those three together, and it's almost sure that an `e` comes next. It doesn't know what a zebra is, so after `zeb` it won't give you an `r`. But its four favorites, `e`, `l`, `u` and `y`, all do follow a `b` in the plays.
 
-We want a model that can *generalize.* Bengio 2003 was the first paper to do it.
+We checked how good such guesses are. In the hidden tenth, 1 character in 72 comes after three letters that never turned up in the rest. The table has nothing to say there. The network's first guess is right 32% of the time. Picking blindly out of 65 would get you 1.5%.
 </Step>
 
-<Step title="Bengio 2003: replace the table with an MLP">
-The architecture is small. Three pieces.
-
-**1. An embedding matrix $C \in \mathbb{R}^{|V| \times d}$.** Each character is mapped to a $d$-dimensional vector: its row of $C$. $d$ is much smaller than $|V|$ (in our setup, $d = 10$, $|V| = 27$). This compresses each character into a dense representation.
-
-**2. Concatenate the embeddings of the last $k$ characters into one vector $\mathbf{e} \in \mathbb{R}^{k \cdot d}$.** This is the model's representation of the context.
-
-**3. Feed $\mathbf{e}$ through a one-hidden-layer MLP** to get logits over the vocabulary, then softmax for probabilities:
+<Step title="Thirty numbers in">
+Here's how it works. Each of the three letters gets swapped for a row of ten numbers. The three rows go side by side, so that's 30 numbers. Then comes a layer of 200 neurons with a tanh, like the ones in Module 11, and a last layer that gives each of the 65 characters a score.
 
 $$
-\mathbf{h} = \tanh(W_1 \mathbf{e} + \mathbf{b}_1), \qquad
-P_\theta(x_t \mid \text{context}) = \mathrm{softmax}(W_2 \mathbf{h} + \mathbf{b}_2).
+\begin{aligned}
+x &= [\,C_{\texttt{z}},\ C_{\texttt{e}},\ C_{\texttt{b}}\,] \\
+h &= \tanh(x \, @ \, W_1 + b_1) \\
+p &= \text{softmax}(h \, @ \, W_2 + b_2)
+\end{aligned}
 $$
 
-That's the whole architecture. Train it by gradient descent on NLL (the same loss as the bigram), and update $C$, $W_1$, $W_2$, and the biases jointly. The model that comes out is qualitatively better than any n-gram count table, including ones that would not fit in memory.
+All of it together is 19,915 numbers. The table has 48,539 filled boxes, in a space of almost 18 million. On the hidden tenth of the plays the network scores 1.83, and the table 1.78. So it's nearly as good, and it always has an answer.
 
-<MlpContextDial client:visible />
-
-Pull the context window from k = 1 up to k = 8 and watch the parameter counter. The MLP scales *linearly* in k (one extra column block in $W_1$ per additional context character). The n-gram count table (shown in the comparison panel) scales *exponentially*. By k = 5, the table is 14 million entries; the MLP is around 15,000.
+Yoshua Bengio, Réjean Ducharme, Pascal Vincent and Christian Jauvin published this design in 2003, with words where we have letters.
 </Step>
 
 <StepCheck
   id="why-bigrams-arent-enough#bengio-w1-params-200-h-3k"
-  title="Bengio MLP parameter count"
-  prompt="W₁ params = "
+  title="Count the first layer"
+  prompt="numbers ="
   answer={6000}
-  tolerance={1}
-  hint="W₁ has shape h × (k·d) = 200 × (3·10) = 200 × 30 = 6000."
+  hint="How many numbers go into this layer? And every neuron has a weight for each of them."
+  why="Three letters with ten numbers each make 30 going in. Each of the 200 neurons has 30 weights, and $30 \times 200 = 6{,}000$."
+  mistakes={{
+    2000: "That's enough for one letter. Three of them go in, side by side.",
+    600: "That's three letters times 200. Every letter comes as ten numbers.",
+    6200: "That's right if you count the 200 biases too. The question is about $W_1$ on its own.",
+  }}
 >
-Configuration: $|V| = 27$, embedding dim $d = 10$, context window $k = 3$, hidden size $h = 200$. **How many parameters are in the hidden weight matrix $W_1$?**
+A network reads the last 3 letters. Each one is replaced by 10 numbers, and all of them go side by side into a layer of 200 neurons. How many numbers are in that layer's weight matrix $W_1$, without the biases?
 </StepCheck>
 
-<Step title="The embedding matrix is just learned parameters">
-A learner who has read pop-science articles about word2vec sometimes thinks of "embeddings" as a separate, mystical object that gets *downloaded* from the internet. In this lesson the embedding matrix is the same kind of object as everything else: a `nn.Linear`-equivalent lookup whose entries are learned by gradient descent jointly with $W_1$ and $W_2$.
+<Step title="A row of numbers for every letter">
+The matrix $C$ has a row for every character. A row like that is called an **embedding**. The rows start out random and get trained along with everything else, since the slopes run all the way back to them.
 
-Row $i$ of $C$ is the embedding of token $i$. There is nothing special about it. It's a $d$-dimensional vector of parameters that happens to get touched whenever token $i$ appears in the input.
-
-What's interesting is what gradient descent *does to those vectors.* If two tokens tend to predict the same following characters, gradient descent will pull their embeddings close together, because if their embeddings are similar, the network can use the same hidden-layer pattern to make the same prediction for both, which lowers the loss. The embedding space ends up encoding semantic similarity automatically. This is the *generalization* the count model can't do.
+What do they turn into? These are the real ones from the model that finishes this course, where every letter gets 64 numbers.
 
 <EmbeddingPluck client:visible />
 
-Click any character in the picker below the scatter plot to pluck it; drag the highlighted dot around. Watch the simulated loss respond. Pluck a vowel and drag it far from the other vowels; the loss climbs because the model "wanted" that vowel near its cluster. Snap it back to its trained position and the loss drops. The dots are not decoration; they are the rows of $C$, and gradient descent moves them around in space.
+The vowels found each other, and `y` hangs around at the edge of the group. `b`, `p`, `m` and `f` are neighbors too, and you make all four with your lips. The model has never heard a sound. It noticed that the same letters tend to come before and after them.
+
+That's where the guess about `zeb` comes from. The network has seen `e` and `b` in plenty of other places, and it has seen other letters that behave like `z`. A table can't use any of that. To a table, `zeb` has as much to do with `deb` as with `qqq`.
 </Step>
 
-<Step title="Where the wall still is">
-The Bengio MLP is a real upgrade. It generalizes across similar contexts via the embedding space. Its parameter count grows linearly in window size, not exponentially. It outperforms n-gram count tables on every benchmark.
+<StepChoice
+  id="why-bigrams-arent-enough#why-network-can-guess-unseen"
+  title="A guess about something new"
+  single
+  hint="Compare what each of them learned when it read `deb`."
+  why="Whatever it learns about `b` in one place moves the numbers for `b`, and those are used everywhere. A table writes what it learns in one box, and no other box finds out."
+>
+Two models read the last three letters and guess the next one. One is a table with a row for every three letters. The other is a network that gives each letter its own row of numbers. Neither has ever seen `zeb`. Why can the network still make a sensible guess?
 
-But there is still a wall, and it's the same wall the bigram had, only farther away.
+<Choice correct>It has learned about `z`, `e` and `b` from other places, and uses the same numbers here</Choice>
+<Choice why="It has far fewer. A table for three letters out of 65 has almost 18 million boxes, and a network like this gets by with about 20,000 numbers.">It has more numbers than the table has boxes</Choice>
+<Choice why="Nothing like that is stored. The network only has its weights, and it works out an answer from them.">It looks for the most similar three letters in the plays</Choice>
+</StepChoice>
 
-The model can only see $k$ tokens back. If you set $k = 8$, it cannot see the 9th token back, no matter what's there. Doubling the window doubles $W_1$'s parameters, which means doubling memory, doubling FLOPs, and doubling the dataset you'd need to train it without overfitting.
+<Step title="The window has an edge">
+For the network, one more letter costs 2,000 more weights. That's a bargain next to 65 times as many boxes. With four letters it scores 1.78, with eight it's 1.77, and it doesn't fall apart the way the table did.
 
-For our character-level toy this isn't terrible. Names are short. But for a real language model that needs to handle long-range dependencies (references back to a sentence three paragraphs ago, code that closes a brace opened a hundred lines earlier) a fixed window is fundamentally the wrong shape. Whatever the window is, the relevant context is sometimes outside it.
+But it's still a window. It reads its three letters, or its eight, and the one before that doesn't exist. And every place in the window has its own weights, so what it learns about `th` in places one and two is no help for `th` in places two and three.
 
-The next lesson introduces a model that *doesn't* have a fixed window. It carries a hidden state forward through time, with the same parameters reused at every step. We trade the "see exactly k characters back" guarantee for "see arbitrarily far back, but only as much as fit in one vector." That's the recurrent neural network.
+What you'd want is something that reads one letter at a time, for as long as you like, with the same weights every time. It would have to carry what it knows along with it.
 </Step>
