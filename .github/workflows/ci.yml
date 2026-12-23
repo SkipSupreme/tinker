@@ -124,7 +124,7 @@ jobs:
       # svelte-mafs library still works on the older runtime.
       - name: Typecheck (docs)
         if: needs.detect.outputs.has-docs == 'true' && matrix.node-version == '22'
-        run: pnpm -F docs exec astro check
+        run: pnpm -F docs typecheck
 
       - name: Unit tests with coverage (svelte-mafs)
         run: pnpm -F svelte-mafs exec vitest run --coverage

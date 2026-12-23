@@ -75,16 +75,14 @@ describe("<MovablePoint>", () => {
       expect(circle.getAttribute("cy")).toBe("2");
     });
 
-    it("sets the plan-mandated ARIA attributes", () => {
+    it("is a slider with a name", () => {
       const { circle } = mount({ initialX: 0, initialY: 0 });
       expect(circle.getAttribute("role")).toBe("slider");
       expect(circle.getAttribute("tabindex")).toBe("0");
       expect(circle.getAttribute("aria-label")).toBe("Movable point");
-      expect(circle.getAttribute("aria-valuenow-x")).toBe("0");
-      expect(circle.getAttribute("aria-valuenow-y")).toBe("0");
     });
 
-    it("provides aria-valuetext for screen readers (since aria-valuenow-x/y are non-standard)", () => {
+    it("says both coordinates, because aria-valuenow only holds one", () => {
       const { circle } = mount({ initialX: 1.5, initialY: -2 });
       expect(circle.getAttribute("aria-valuetext")).toMatch(/x:\s*1\.5.*y:\s*-2/);
     });

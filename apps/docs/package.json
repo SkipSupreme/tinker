@@ -9,7 +9,7 @@
     "dev": "astro dev",
     "prebuild": "pnpm -F svelte-mafs build && node scripts/gen-step-prompts.mjs && node scripts/copy-python.mjs",
     "build": "astro build && node scripts/finish-build.mjs",
-    "typecheck": "astro check",
+    "typecheck": "astro check && svelte-check --tsconfig ./tsconfig.json --threshold error",
     "questions": "node scripts/gen-step-prompts.mjs",
     "preview": "astro preview",
     "astro": "astro",
@@ -54,6 +54,7 @@
     "remark-mdx": "3.1.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
+    "svelte-check": "^4.4.8",
     "unified": "^11.0.5",
     "vitest": "^4.1.12"
   }

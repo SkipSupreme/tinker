@@ -213,6 +213,28 @@ describe("drag action", () => {
     expect(onDragStart).toHaveBeenCalledWith([10, 20]);
   });
 
+  // Safari selects the text of the page when a drag leaves the chart, and
+  // ignores user-select on the shape the drag began on.
+  it("keeps the page from selecting text, for as long as the drag lasts", () => {
+    const page = document.implementation.createHTMLDocument();
+    const canSelect = () => page.dispatchEvent(new Event("selectstart", { cancelable: true }));
+    const [left, right] = [page.createElement("div"), page.createElement("div")];
+    const leftHandle = drag(left, { pxToUser: identity });
+    drag(right, { pxToUser: identity });
+    expect(canSelect()).toBe(true);
+
+    left.dispatchEvent(pe("pointerdown", { pointerId: 1 }));
+    right.dispatchEvent(pe("pointerdown", { pointerId: 2 }));
+    right.dispatchEvent(pe("pointerup", { pointerId: 2 }));
+    expect(canSelect()).toBe(false);
+    left.dispatchEvent(pe("pointerup", { pointerId: 1 }));
+    expect(canSelect()).toBe(true);
+
+    left.dispatchEvent(pe("pointerdown", { pointerId: 1 }));
+    leftHandle.destroy?.();
+    expect(canSelect()).toBe(true);
+  });
+
   it("works on SVG elements", () => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     document.body.appendChild(svg);

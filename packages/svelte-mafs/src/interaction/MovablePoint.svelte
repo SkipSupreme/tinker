@@ -80,12 +80,7 @@
 <g class="handle" style:--handle={color}>
   <ellipse class="halo" cx={x} cy={y} rx={rx(HALO_PX)} ry={ry(HALO_PX)} />
   <ellipse class="dot" cx={x} cy={y} rx={rx(DOT_PX)} ry={ry(DOT_PX)} />
-  <!--
-    The hit area is its own shape: a 44px touch target on top of a 14px dot.
-    aria-valuenow-x and aria-valuenow-y are not ARIA. Tests read them, and
-    aria-valuetext is what a screen reader announces.
-  -->
-  <!-- svelte-ignore a11y_unknown_aria_attribute -->
+  <!-- The hit area is its own shape: a 44px touch target on top of a 14px dot. -->
   <ellipse
     cx={x}
     cy={y}
@@ -96,8 +91,6 @@
     tabindex={0}
     aria-label={label}
     aria-valuenow={x}
-    aria-valuenow-x={x}
-    aria-valuenow-y={y}
     aria-valuetext={`x: ${spoken(x)}, y: ${spoken(y)}`}
     onkeydown={handleKeydown}
     use:drag={{

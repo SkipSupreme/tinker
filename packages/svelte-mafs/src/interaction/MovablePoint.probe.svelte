@@ -11,7 +11,7 @@
     onChange?: (x: number, y: number) => void;
   };
 
-  const { initialX, initialY, constrain, step, onChange }: Props = $props();
+  const { initialX, initialY, onChange, ...options }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let x = $state(initialX);
@@ -26,5 +26,5 @@
 </script>
 
 <Mafs width={400} height={400} viewBox={{ x: [-5, 5], y: [-5, 5] }}>
-  <MovablePoint bind:x bind:y {constrain} {step} />
+  <MovablePoint bind:x bind:y {...options} />
 </Mafs>

@@ -36,7 +36,7 @@
   type Box = { left: number; top: number; width: number; height: number };
   let view: HTMLDivElement | undefined = $state();
   let svg: SVGSVGElement | undefined = $state();
-  let measured: Box | null = $state(null);
+  let measured = $state<Box | null>(null);
 
   $effect(() => {
     if (!svg || !view || typeof ResizeObserver === "undefined") return;

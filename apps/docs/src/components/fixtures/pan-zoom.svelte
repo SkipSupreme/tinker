@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { panZoom } from "svelte-mafs";
+  import { panZoom, type Vec2 } from "svelte-mafs";
 
   // Captures every onZoom call on window so the e2e spec can read them
   // back via page.evaluate() / CDPSession after dispatching touches.
-  type ZoomCall = { factor: number; centerPx: [number, number] };
-  type PanCall = { deltaUser: [number, number] };
+  type ZoomCall = { factor: number; centerPx: Vec2 };
+  type PanCall = { deltaUser: Vec2 };
 
   const zoomCalls: ZoomCall[] = [];
   const panCalls: PanCall[] = [];
@@ -22,13 +22,13 @@
 
   // pxToUser: identity; the spec works in page-pixel space, which is
   // what panZoom's onZoom already reports for centerPx.
-  const pxToUser = (px: [number, number]): [number, number] => px;
+  const pxToUser = (px: Vec2): Vec2 => px;
 
-  const onPan = (deltaUser: [number, number]) => {
+  const onPan = (deltaUser: Vec2) => {
     panCalls.push({ deltaUser });
   };
 
-  const onZoom = (factor: number, centerPx: [number, number]) => {
+  const onZoom = (factor: number, centerPx: Vec2) => {
     zoomCalls.push({ factor, centerPx });
   };
 </script>
