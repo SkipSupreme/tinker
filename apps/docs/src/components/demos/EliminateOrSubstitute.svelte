@@ -1,858 +1,373 @@
 <script lang="ts">
   /**
-   * EliminateOrSubstitute
-   *
-   * Teaches: solving a 2x2 linear system via elimination/substitution is a
-   * sequence of VALUE-PRESERVING row operations. The intersection point (the
-   * solution) never moves, even as the equations simplify.
-   *
-   * Each equation stored as { a, b, c } meaning a*x + b*y = c.
-   * Special solved forms: { solved: 'x', value: n } or { solved: 'y', value: n }.
+   * Two equations, two lines.
+   *   point     find the spot where both come true
+   *   rail      the same hunt with the point stuck to the red line, which is substitution
+   *   mix       add a multiple of red to blue: the new line swings around the crossing
+   *   outcomes  the same slider on two pairs of lines that have no single crossing
    */
+  import { clamp, Coordinates, Line, Mafs, MovablePoint, Point, Polygon, Tex, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { plain, sum, term, tidy, wholeGrid } from './algebra';
 
-  import { Mafs, Coordinates, Line, Point } from 'svelte-mafs';
+  type Mode = 'point' | 'rail' | 'mix' | 'outcomes';
+  const { mode = 'mix' }: { mode?: Mode } = $props();
 
-  // ── Types ────────────────────────────────────────────────────────────────────
+  /** ax + by = c */
+  type Equation = [a: number, b: number, c: number];
+  const VIEW: { x: Vec2; y: Vec2 } = { x: [-2, 8], y: [-2, 5] };
+  const CORNERS: Vec2[] = [[-2, -2], [8, -2], [8, 5], [-2, 5]];
 
-  interface Eq {
-    a: number;
-    b: number;
-    c: number;
+  const blue: Equation = $derived(mode === 'outcomes' ? [2, 4, 16] : [1, 2, 8]);
+  const reds: Equation[] = $derived(mode === 'outcomes' ? [[1, 2, 3], [1, 2, 8]] : [[1, -1, 2]]);
+  let pick = $state(0);
+  const red = $derived(reds[pick]);
+
+  const write = ([a, b, c]: Equation) => `${sum(term(tidy(a), 'x'), term(tidy(b), 'y'))} = ${tidy(c)}`;
+  /** Two points on the line, starting from the one nearest the origin. */
+  function through([a, b, c]: Equation): { point1: Vec2; point2: Vec2 } {
+    const near = c / (a * a + b * b);
+    return { point1: [a * near, b * near], point2: [a * near - b, b * near + a] };
   }
 
-  type SystemKind = 'unique' | 'inconsistent' | 'dependent';
+  // --- point and rail
+  let stage: HTMLDivElement;
+  let celebrated = false;
+  let at = $state<Vec2>([1, 3]);
+  let railX = $state(1);
+  const spot: Vec2 = $derived(mode === 'rail' ? [railX, railX - 2] : [at[0], at[1]]);
+  const left = ([a, b]: Equation) => a * spot[0] + b * spot[1];
+  const fits = (e: Equation) => left(e) === e[2];
+  const both = $derived(fits(blue) && fits(red));
+  /** The left side of x + by = c with the point's numbers put in. */
+  function filledIn(e: Equation): string {
+    const y = tidy(spot[1]);
+    const times = Math.abs(e[1]);
+    return `${tidy(spot[0])} ${e[1] < 0 ? '-' : '+'} ${times === 1 && spot[1] >= 0 ? y : term(tidy(times), `(${y})`)} = ${tidy(left(e))}`;
+  }
 
-  // ── Preset systems ───────────────────────────────────────────────────────────
-
-  const PRESETS: Record<SystemKind, { eq1: Eq; eq2: Eq; label: string }> = {
-    unique: {
-      label: 'Unique solution',
-      eq1: { a: 2, b: 3, c: 12 },
-      eq2: { a: 4, b: -1, c: 10 },
-    },
-    inconsistent: {
-      label: 'No solution (parallel)',
-      eq1: { a: 1, b: 2, c: 3 },
-      eq2: { a: 2, b: 4, c: 10 },
-    },
-    dependent: {
-      label: 'Infinitely many (same line)',
-      eq1: { a: 1, b: 2, c: 3 },
-      eq2: { a: 2, b: 4, c: 6 },
-    },
+  const halves = (v: number) => Math.round(v * 2) / 2;
+  const onGrid: Constraint = ([x, y]) => [clamp(halves(x), -1.5, 7.5), clamp(halves(y), -1.5, 4.5)];
+  const onRed: Constraint = ([x, y]) => {
+    const nearest = clamp(halves((x + y + 2) / 2), 0.5, 6.5);
+    return [nearest, nearest - 2];
   };
 
-  // ── Core state ───────────────────────────────────────────────────────────────
-
-  let activePreset = $state<SystemKind>('unique');
-  let row1 = $state<Eq>({ ...PRESETS.unique.eq1 });
-  let row2 = $state<Eq>({ ...PRESETS.unique.eq2 });
-
-  // Operation controls
-  let scaleRow = $state<1 | 2>(1);       // which row to scale
-  let scaleK = $state(2);                 // scale factor
-
-  let addSrcRow = $state<1 | 2>(1);      // row i (source)
-  let addDstRow = $state<2 | 1>(2);      // row j (destination: replace rowj += k*rowi)
-  let addK = $state(1);                  // multiplier for source
-
-  let feedback = $state('');
-  let feedbackKind = $state<'ok' | 'error' | 'solved' | 'inconsistent' | 'dependent'>('ok');
-
-  // ── Helpers ──────────────────────────────────────────────────────────────────
-
-  function fmt(n: number): string {
-    // Round to 4 sig figs to dodge floating-point noise, then display cleanly
-    const r = Math.round(n * 10000) / 10000;
-    if (r === Math.round(r)) return String(Math.round(r));
-    return r.toFixed(3).replace(/\.?0+$/, '');
-  }
-
-  /** Format a*x + b*y = c as a string. */
-  function eqStr(eq: Eq): string {
-    const { a, b, c } = eq;
-    const xPart = a === 0 ? '' : a === 1 ? 'x' : a === -1 ? '-x' : `${fmt(a)}x`;
-    const yPart = (() => {
-      if (b === 0) return '';
-      const abs = Math.abs(b);
-      const coef = abs === 1 ? 'y' : `${fmt(abs)}y`;
-      if (!xPart) return b < 0 ? `-${coef}` : coef;
-      return b < 0 ? ` - ${coef}` : ` + ${coef}`;
-    })();
-    const lhs = (xPart || yPart) ? `${xPart}${yPart}` : '0';
-    return `${lhs} = ${fmt(c)}`;
-  }
-
-  /** Clamp integer inputs. */
-  function clampInt(v: number, lo: number, hi: number): number {
-    return Math.max(lo, Math.min(hi, Math.round(v)));
-  }
-
-  // ── Derived: detect special states ──────────────────────────────────────────
-
-  const state1 = $derived.by((): 'normal' | 'x-only' | 'y-only' | 'trivial-true' | 'trivial-false' => {
-    const { a, b, c } = row1;
-    if (a === 0 && b === 0) return Math.abs(c) < 0.0001 ? 'trivial-true' : 'trivial-false';
-    if (a === 0) return 'y-only';
-    if (b === 0) return 'x-only';
-    return 'normal';
+  $effect(() => {
+    if (!both || celebrated || mode === 'mix' || mode === 'outcomes') return;
+    celebrated = true;
+    celebrateCorrect(stage);
   });
 
-  const state2 = $derived.by((): 'normal' | 'x-only' | 'y-only' | 'trivial-true' | 'trivial-false' => {
-    const { a, b, c } = row2;
-    if (a === 0 && b === 0) return Math.abs(c) < 0.0001 ? 'trivial-true' : 'trivial-false';
-    if (a === 0) return 'y-only';
-    if (b === 0) return 'x-only';
-    return 'normal';
-  });
-
-  // True solution from original preset
-  const originalSolution = $derived.by(() => {
-    const p = PRESETS[activePreset];
-    const { a: a1, b: b1, c: c1 } = p.eq1;
-    const { a: a2, b: b2, c: c2 } = p.eq2;
-    const det = a1 * b2 - a2 * b1;
-    if (Math.abs(det) < 0.0001) return null;
-    const sx = (c1 * b2 - c2 * b1) / det;
-    const sy = (a1 * c2 - a2 * c1) / det;
-    return { x: sx, y: sy };
-  });
-
-  // Solved check: both rows resolved
-  const xValue = $derived.by((): number | null => {
-    if (state1 === 'x-only') return row1.c / row1.a;
-    if (state2 === 'x-only') return row2.c / row2.a;
-    return null;
-  });
-  const yValue = $derived.by((): number | null => {
-    if (state1 === 'y-only') return row1.c / row1.b;
-    if (state2 === 'y-only') return row2.c / row2.b;
-    return null;
-  });
-
-  const isInconsistent = $derived(
-    state1 === 'trivial-false' || state2 === 'trivial-false'
-  );
-
-  const isDependent = $derived(
-    !isInconsistent && (state1 === 'trivial-true' || state2 === 'trivial-true')
-  );
-
-  const isSolved = $derived(
-    !isInconsistent && !isDependent &&
-    xValue !== null && yValue !== null
-  );
-
-  // ── Geometry: get two points on a line a*x + b*y = c ───────────────────────
-  // Returns [x1, y1] and [x2, y2] for drawing, or null if degenerate.
-  function linePoints(eq: Eq, xRange: [number, number]): [[number, number], [number, number]] | null {
-    const { a, b, c } = eq;
-    if (b !== 0) {
-      // y = (c - a*x) / b
-      const y1 = (c - a * xRange[0]) / b;
-      const y2 = (c - a * xRange[1]) / b;
-      return [[xRange[0], y1], [xRange[1], y2]];
-    } else if (a !== 0) {
-      // Vertical line x = c/a
-      const vx = c / a;
-      return [[vx, xRange[0]], [vx, xRange[1]]];
-    }
-    return null;
+  // --- mix and outcomes
+  let amount = $state(1);
+  const scaled = $derived(red.map((n) => n * amount) as Equation);
+  const mix = $derived(blue.map((n, i) => n + scaled[i]) as Equation);
+  const noX = $derived(mix[0] === 0);
+  const noY = $derived(mix[1] === 0);
+  /** Every corner of the chart is on the same side of the orange line. */
+  const offChart = $derived(new Set(CORNERS.map(([x, y]) => Math.sign(mix[0] * x + mix[1] * y - mix[2]))).size === 1);
+  /** One line of the sum, split so the x's, the y's and the numbers sit in columns. */
+  function columns([a, b, c]: Equation, crossOut: boolean): [string, string, string] {
+    const strike = (t: string, gone: boolean) => (gone && crossOut && t ? `\\cancel{${t}}` : t);
+    const x = a !== 0 ? term(tidy(a), 'x') : b === 0 ? '0' : '';
+    const y = b === 0 ? '' : a === 0 ? term(tidy(b), 'y') : `${b < 0 ? '-' : '+'}\\;${term(tidy(Math.abs(b)), 'y')}`;
+    return [strike(x, noX), strike(y, noY), tidy(c)];
   }
-
-  const xRange: [number, number] = [-7, 7];
-
-  const pts1 = $derived(linePoints(row1, xRange));
-  const pts2 = $derived(linePoints(row2, xRange));
-
-  // ── Operations ───────────────────────────────────────────────────────────────
-
-  function setFeedback(msg: string, kind: typeof feedbackKind = 'ok') {
-    feedback = msg;
-    feedbackKind = kind;
-  }
-
-  function applyScale() {
-    if (scaleK === 0) {
-      setFeedback('Cannot scale by 0 — the equation would be lost.', 'error');
-      return;
-    }
-    if (scaleRow === 1) {
-      row1 = { a: row1.a * scaleK, b: row1.b * scaleK, c: row1.c * scaleK };
-      setFeedback(`Row 1 scaled by ${scaleK}.`);
-    } else {
-      row2 = { a: row2.a * scaleK, b: row2.b * scaleK, c: row2.c * scaleK };
-      setFeedback(`Row 2 scaled by ${scaleK}.`);
-    }
-    checkTerminal();
-  }
-
-  function applyAdd() {
-    if (addSrcRow === addDstRow) {
-      setFeedback('Source and destination are the same row — pick different rows.', 'error');
-      return;
-    }
-    if (addK === 0) {
-      setFeedback('Multiplier is 0, so nothing would change. Try a non-zero value.', 'error');
-      return;
-    }
-    const src = addSrcRow === 1 ? row1 : row2;
-    const dst = addDstRow === 1 ? row1 : row2;
-    const newEq: Eq = {
-      a: dst.a + addK * src.a,
-      b: dst.b + addK * src.b,
-      c: dst.c + addK * src.c,
-    };
-    if (addDstRow === 1) {
-      row1 = newEq;
-    } else {
-      row2 = newEq;
-    }
-    const sign = addK >= 0 ? '+' : '';
-    setFeedback(`Row ${addDstRow} ← Row ${addDstRow} ${sign}${addK}·Row ${addSrcRow}.`);
-    checkTerminal();
-  }
-
-  function applySwap() {
-    const tmp = row1;
-    row1 = row2;
-    row2 = tmp;
-    setFeedback('Rows swapped.');
-    checkTerminal();
-  }
-
-  function solveSingleVar(rowNum: 1 | 2) {
-    const eq = rowNum === 1 ? row1 : row2;
-    const st = rowNum === 1 ? state1 : state2;
-    if (st === 'x-only') {
-      const val = eq.c / eq.a;
-      const newEq: Eq = { a: 1, b: 0, c: val };
-      if (rowNum === 1) row1 = newEq; else row2 = newEq;
-      setFeedback(`Row ${rowNum} simplified to x = ${fmt(val)}.`);
-    } else if (st === 'y-only') {
-      const val = eq.c / eq.b;
-      const newEq: Eq = { a: 0, b: 1, c: val };
-      if (rowNum === 1) row1 = newEq; else row2 = newEq;
-      setFeedback(`Row ${rowNum} simplified to y = ${fmt(val)}.`);
-    } else if (st === 'trivial-true' || st === 'trivial-false') {
-      setFeedback(`Row ${rowNum} is already a trivial equation.`, 'error');
-    } else {
-      setFeedback(
-        `Row ${rowNum} still has both variables — eliminate one first by adding rows or scaling.`,
-        'error'
-      );
-    }
-    checkTerminal();
-  }
-
-  function checkTerminal() {
-    if (state1 === 'trivial-false' || state2 === 'trivial-false') {
-      setFeedback('Reached 0 = k (k ≠ 0) — this system is inconsistent. No solution exists (parallel lines).', 'inconsistent');
-    } else if (!isInconsistent && (state1 === 'trivial-true' || state2 === 'trivial-true')) {
-      setFeedback('Reached 0 = 0 — this system is dependent. Infinitely many solutions (same line).', 'dependent');
-    } else if (isSolved) {
-      setFeedback(`Solved: x = ${fmt(xValue!)}, y = ${fmt(yValue!)} ✓`, 'solved');
-    }
-  }
-
-  function loadPreset(kind: SystemKind) {
-    activePreset = kind;
-    const p = PRESETS[kind];
-    row1 = { ...p.eq1 };
-    row2 = { ...p.eq2 };
-    feedback = '';
-    feedbackKind = 'ok';
-    scaleK = 2;
-    addK = 1;
-    addSrcRow = 1;
-    addDstRow = 2;
-    scaleRow = 1;
-  }
-
-  function reset() {
-    loadPreset(activePreset);
-  }
-
-  // Clamp helpers for inputs
-  function handleScaleK(e: Event) {
-    const v = parseInt((e.target as HTMLInputElement).value, 10);
-    if (!isNaN(v)) scaleK = clampInt(v, -10, 10);
-  }
-  function handleAddK(e: Event) {
-    const v = parseInt((e.target as HTMLInputElement).value, 10);
-    if (!isNaN(v)) addK = clampInt(v, -10, 10);
-  }
-
-  // View bounds
-  const VIEW_X: [number, number] = [-5, 5];
-  const VIEW_Y: [number, number] = [-5, 5];
+  const rows = $derived([
+    { name: 'blue', color: 'blue', cells: columns(blue, amount !== 0) },
+    { name: `red × ${plain(amount)}`, color: 'red', cells: columns(scaled, amount !== 0) },
+    { name: 'added up', color: 'orange', cells: columns(mix, false) },
+  ]);
 </script>
 
-<div class="widget">
-
-  <!-- ── Preset chooser ──────────────────────────────────────────────────── -->
-  <div class="presets">
-    {#each Object.entries(PRESETS) as [kind, preset]}
-      <button
-        type="button"
-        class="preset-btn"
-        class:active={activePreset === kind}
-        onclick={() => loadPreset(kind as SystemKind)}
-      >
-        {preset.label}
-      </button>
-    {/each}
+{#snippet check(e: Equation, color: string)}
+  <div class="check">
+    <span class="swatch {color}"></span>
+    <Tex math={write(e)} />
+    <span class="filled"><Tex math={filledIn(e)} /></span>
+    <span class={['verdict', { fits: fits(e) }]}>{fits(e) ? '✓ true' : `✗ needs ${e[2]}`}</span>
   </div>
+{/snippet}
 
-  <!-- ── Main layout: equations + graph ────────────────────────────────────── -->
-  <div class="main-layout">
+<div class="widget">
+  <p class="try">
+    {#if mode === 'point'}
+      Drag the point. Is there a spot where both equations are true?
+    {:else if mode === 'rail'}
+      Now the point is stuck to the red line. Slide it until blue is true too.
+    {:else if mode === 'mix'}
+      Add some red to blue. How much makes a letter disappear?
+    {:else}
+      Try both red equations, and make the letters disappear.
+    {/if}
+  </p>
 
-    <!-- Left column: equations + operations -->
-    <div class="left-col">
+  {#if mode === 'outcomes'}
+    <div class="picks" role="group" aria-label="Red equation">
+      {#each reds as e, i}
+        <button type="button" aria-pressed={pick === i} onclick={() => (pick = i)}><Tex math={write(e)} /></button>
+      {/each}
+    </div>
+  {/if}
 
-      <!-- Current equations -->
-      <div class="eq-display" aria-live="polite">
-        <div class="eq-row" class:highlight={state1 !== 'normal'}>
-          <span class="row-label">①</span>
-          <span class="eq-text">{eqStr(row1)}</span>
-          {#if state1 === 'x-only' || state1 === 'y-only'}
-            <button type="button" class="btn btn-solve" onclick={() => solveSingleVar(1)}>
-              simplify
-            </button>
+  <div class="body">
+    <div class="stage" bind:this={stage}>
+      <Mafs width={500} height={350} viewBox={VIEW} label="Chart of two lines">
+        {#each wholeGrid(VIEW) as line}
+          <Line.Segment {...line} color="var(--mafs-grid-color)" weight={1} />
+        {/each}
+        {#if mode === 'mix' || mode === 'outcomes'}
+          {#if noX && noY && mix[2] === 0}
+            <Polygon points={CORNERS} color="none" fillColor="var(--ink-orange)" fillOpacity={0.2} />
+          {:else if !(noX && noY)}
+            <Line.ThroughPoints {...through(mix)} color="var(--ink-orange)" weight={8} />
           {/if}
-        </div>
-        <div class="eq-row" class:highlight={state2 !== 'normal'}>
-          <span class="row-label">②</span>
-          <span class="eq-text">{eqStr(row2)}</span>
-          {#if state2 === 'x-only' || state2 === 'y-only'}
-            <button type="button" class="btn btn-solve" onclick={() => solveSingleVar(2)}>
-              simplify
-            </button>
+        {/if}
+        <Line.ThroughPoints {...through(blue)} color="var(--ink-sea)" weight={2.5} />
+        <Line.ThroughPoints {...through(red)} color="var(--ink-red)" weight={2.5} svg={{ 'stroke-dasharray': '9 7' }} />
+        <Coordinates.Cartesian grid={false} />
+        {#if mode === 'mix'}
+          <Point x={4} y={2} color="var(--ink-teal)" />
+        {:else if mode === 'point'}
+          <MovablePoint bind:x={at[0]} bind:y={at[1]} color="var(--ink-orange)" step={0.5} constrain={onGrid} label="Point to test" />
+        {:else if mode === 'rail'}
+          <!-- With a step of 0.6, every arrow key gets to the next half along the line. -->
+          <MovablePoint bind:x={railX} y={railX - 2} color="var(--ink-orange)" step={0.6} constrain={onRed} label="Point on the red line" />
+        {/if}
+      </Mafs>
+    </div>
+
+    <div class="side">
+      {#if mode === 'point'}
+        {@render check(blue, 'blue')}
+        {@render check(red, 'red')}
+        <p role="status">
+          {#if both}
+            <Tex math={`(${tidy(spot[0])}, ${tidy(spot[1])})`} /> makes both true, and it is the only spot that does.
+          {:else if fits(blue) || fits(red)}
+            One down. The point is on the {fits(blue) ? 'blue' : 'red'} line and off the other.
+          {:else}
+            Neither one is true at <Tex math={`(${tidy(spot[0])}, ${tidy(spot[1])})`} />.
           {/if}
+        </p>
+      {:else if mode === 'rail'}
+        <div class="check">
+          <span class="swatch red"></span>
+          <Tex math="y = x - 2" />
+          <span class="filled"><Tex math={`y = ${tidy(spot[1])}`} /></span>
+          <span class="verdict fits">✓ always true here</span>
         </div>
-      </div>
-
-      <!-- Divider -->
-      <div class="op-divider"></div>
-
-      <!-- Operations panel -->
-      {#if !isSolved && !isInconsistent && !isDependent}
-        <div class="ops">
-
-          <!-- Scale a row -->
-          <fieldset class="op-group">
-            <legend class="op-legend">Scale a row</legend>
-            <div class="op-row">
-              <label class="op-label" for="scale-row">Row</label>
-              <select
-                id="scale-row"
-                class="sel"
-                bind:value={scaleRow}
-              >
-                <option value={1}>① Row 1</option>
-                <option value={2}>② Row 2</option>
-              </select>
-              <span class="op-by">by</span>
-              <input
-                type="number"
-                class="num-input"
-                min="-10"
-                max="10"
-                value={scaleK}
-                oninput={handleScaleK}
-                aria-label="Scale factor"
-              />
-              <button type="button" class="btn btn-op" onclick={applyScale}>Apply</button>
-            </div>
-          </fieldset>
-
-          <!-- Add rows -->
-          <fieldset class="op-group">
-            <legend class="op-legend">Add rows</legend>
-            <div class="op-row">
-              <span class="op-label">Row</span>
-              <select class="sel" bind:value={addDstRow}>
-                <option value={1}>① Row 1</option>
-                <option value={2}>② Row 2</option>
-              </select>
-              <span class="op-by">←</span>
-              <span class="op-label">Row</span>
-              <select class="sel" bind:value={addSrcRow}>
-                <option value={1}>① Row 1</option>
-                <option value={2}>② Row 2</option>
-              </select>
-              <span class="op-by">×</span>
-              <input
-                type="number"
-                class="num-input"
-                min="-10"
-                max="10"
-                value={addK}
-                oninput={handleAddK}
-                aria-label="Row multiplier"
-              />
-              <button type="button" class="btn btn-op" onclick={applyAdd}>Apply</button>
-            </div>
-          </fieldset>
-
-          <!-- Swap rows -->
-          <div class="op-inline">
-            <button type="button" class="btn btn-swap" onclick={applySwap}>
-              ⇅ Swap rows
-            </button>
-          </div>
+        <div class="check">
+          <span class="swatch blue"></span>
+          <Tex math="x + 2(x - 2) = 8" />
+          <span class="filled"><Tex math={filledIn(blue)} /></span>
+          <span class={['verdict', { fits: both }]}>{both ? '✓ true' : '✗ needs 8'}</span>
         </div>
+        <p role="status">
+          {#if both}
+            Same crossing, and this time <Tex math="x" /> was the only thing to find.
+          {:else}
+            <Tex math="x" /> is the only letter left to choose. It is {tidy(railX)} now.
+          {/if}
+        </p>
+      {:else}
+        <table>
+          <tbody>
+            {#each rows as { name, color, cells: [x, y, c] }}
+              <tr class={color}>
+                <th scope="row"><span class="swatch {color}"></span>{name}</th>
+                <td>{#if x}<Tex math={x} />{/if}</td>
+                <td>{#if y}<Tex math={y} />{/if}</td>
+                <td><Tex math={`= ${c}`} /></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <label>
+          How much red
+          <input type="range" min={mode === 'mix' ? -2 : -3} max={mode === 'mix' ? 3 : 2} step="0.25" bind:value={amount} />
+        </label>
+        <p role="status" class={{ long: mode === 'outcomes' }}>
+          {#if noX && noY && mix[2] === 0}
+            True for every <Tex math="x" /> and <Tex math="y" />, so the whole chart is orange. Red was blue cut in half, and it told you nothing new.
+          {:else if noX && noY}
+            Both letters are gone and what's left is false. Nothing you pick for <Tex math="x" /> and <Tex math="y" /> can fix that, so orange has no points at all.
+          {:else if noY}
+            No <Tex math="y" /> left. <Tex math={write(mix)} />, so <Tex math={`x = ${tidy(mix[2] / mix[0])}`} />.
+          {:else if noX}
+            No <Tex math="x" /> left. <Tex math={write(mix)} />, so <Tex math={`y = ${tidy(mix[2] / mix[1])}`} />.
+          {:else if amount === 0}
+            No red added yet, so orange is the blue line.
+          {:else if mode === 'mix'}
+            Orange goes through the crossing too.
+          {:else if pick === 0 && offChart}
+            Orange ran off the chart. It is still parallel to the other two.
+          {:else if pick === 0}
+            Three parallel lines. None of them meet.
+          {:else}
+            Orange is the same line again.
+          {/if}
+        </p>
       {/if}
-
-      <!-- Feedback readout -->
-      <div
-        class="readout"
-        class:readout-error={feedbackKind === 'error'}
-        class:readout-solved={feedbackKind === 'solved'}
-        class:readout-inconsistent={feedbackKind === 'inconsistent'}
-        class:readout-dependent={feedbackKind === 'dependent'}
-        aria-live="polite"
-      >
-        {#if feedback}
-          <span class="feedback-text">{feedback}</span>
-        {:else}
-          <span class="hint">Apply row operations to isolate variables. Same intersection, simpler equations.</span>
-        {/if}
-      </div>
-
-      <!-- Reset -->
-      <button type="button" class="btn btn-reset" onclick={reset}>Reset</button>
-
     </div>
-
-    <!-- Right column: Mafs graph -->
-    <div class="right-col">
-      <div class="stage">
-        <Mafs
-          width={360}
-          height={340}
-          viewBox={{ x: VIEW_X, y: VIEW_Y }}
-        >
-          <Coordinates.Cartesian />
-
-          <!-- Line 1 (ink-red) -->
-          {#if pts1}
-            <Line.ThroughPoints
-              point1={pts1[0]}
-              point2={pts1[1]}
-              color="var(--ink-red)"
-              weight={2.5}
-              opacity={0.85}
-            />
-          {/if}
-
-          <!-- Line 2 (ink-sea) -->
-          {#if pts2}
-            <Line.ThroughPoints
-              point1={pts2[0]}
-              point2={pts2[1]}
-              color="var(--ink-sea)"
-              weight={2.5}
-              opacity={0.85}
-            />
-          {/if}
-
-          <!-- Intersection dot -->
-          {#if originalSolution && !isInconsistent}
-            <Point
-              x={originalSolution.x}
-              y={originalSolution.y}
-              color={isDependent ? "var(--ink-teal)" : "var(--ink-coral)"}
-              opacity={1}
-            />
-          {/if}
-        </Mafs>
-      </div>
-
-      <!-- Graph legend -->
-      <div class="legend" aria-hidden="true">
-        <span class="legend-item">
-          <span class="legend-dot" style="background: var(--ink-red);"></span>
-          <span class="legend-label">① {eqStr(PRESETS[activePreset].eq1)}</span>
-        </span>
-        <span class="legend-item">
-          <span class="legend-dot" style="background: var(--ink-sea);"></span>
-          <span class="legend-label">② {eqStr(PRESETS[activePreset].eq2)}</span>
-        </span>
-        {#if originalSolution && !isInconsistent && !isDependent}
-          <span class="legend-item">
-            <span class="legend-dot" style="background: var(--ink-coral);"></span>
-            <span class="legend-label">({fmt(originalSolution.x)}, {fmt(originalSolution.y)})</span>
-          </span>
-        {/if}
-      </div>
-    </div>
-
-  </div><!-- /main-layout -->
-
-</div><!-- /widget -->
+  </div>
+</div>
 
 <style>
-  /* ── Widget shell ─────────────────────────────────────────────────────────── */
   .widget {
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
-
-  /* ── Preset chooser ──────────────────────────────────────────────────────── */
-  .presets {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .preset-btn {
-    font-family: var(--font-mono);
-    font-size: 0.77rem;
-    padding: 5px 12px;
-    border-radius: var(--radius-pill);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
-    white-space: nowrap;
-  }
-
-  .preset-btn:hover {
-    background: color-mix(in srgb, var(--ink-red) 10%, var(--demo-stage));
-    border-color: color-mix(in srgb, var(--ink-red) 35%, transparent);
-    color: var(--site-fg);
-  }
-
-  .preset-btn.active {
-    background: color-mix(in srgb, var(--ink-red) 16%, var(--demo-stage));
-    border-color: color-mix(in srgb, var(--ink-red) 55%, transparent);
-    color: var(--ink-red);
-    font-weight: 600;
-  }
-
-  /* ── Main two-column layout ──────────────────────────────────────────────── */
-  .main-layout {
-    display: grid;
-    grid-template-columns: 1fr 360px;
-    gap: 1rem;
-    align-items: start;
-  }
-
-  /* ── Left column ─────────────────────────────────────────────────────────── */
-  .left-col {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  /* ── Equations ───────────────────────────────────────────────────────────── */
-  .eq-display {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-radius: var(--radius-lg);
-    padding: 0.65rem 0.85rem;
-  }
-
-  .eq-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-height: 2rem;
-  }
-
-  .eq-row.highlight .eq-text {
-    color: var(--ink-sun);
-  }
-
-  .row-label {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: var(--site-fg-muted);
-    flex-shrink: 0;
-    width: 1.2rem;
-  }
-
-  .eq-text {
-    font-family: var(--font-mono);
-    font-size: clamp(0.95rem, 2.5vw, 1.1rem);
-    color: var(--site-fg);
-    font-variant-numeric: tabular-nums;
-    transition: color 200ms ease;
-    flex: 1;
-  }
-
-  /* ── Ops divider ─────────────────────────────────────────────────────────── */
-  .op-divider {
-    height: 1px;
-    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
-  }
-
-  /* ── Operations ──────────────────────────────────────────────────────────── */
-  .ops {
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-  }
-
-  .op-group {
-    border: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
-    border-radius: var(--radius-md);
-    padding: 0.5rem 0.7rem 0.6rem;
+  .widget p {
     margin: 0;
   }
-
-  .op-legend {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: var(--site-fg-muted);
-    padding: 0 4px;
+  .try {
+    font-weight: 600;
   }
 
-  .op-row {
+  .picks {
     display: flex;
-    align-items: center;
-    gap: 0.45rem;
     flex-wrap: wrap;
-    margin-top: 0.35rem;
-  }
-
-  .op-label {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    flex-shrink: 0;
-  }
-
-  .op-by {
-    font-family: var(--font-mono);
-    font-size: 0.88rem;
-    color: var(--site-fg-muted);
-  }
-
-  .sel {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 22%, transparent);
-    background: var(--demo-card);
-    color: var(--site-fg);
-    cursor: pointer;
-    max-width: 110px;
-  }
-
-  .num-input {
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-    width: 3.2rem;
-    padding: 4px 6px;
-    border-radius: var(--radius-sm);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 22%, transparent);
-    background: var(--demo-card);
-    color: var(--site-fg);
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .num-input:focus,
-  .sel:focus {
-    outline: 2px solid color-mix(in srgb, var(--ink-red) 55%, transparent);
-    outline-offset: 1px;
-  }
-
-  .op-inline {
-    display: flex;
-  }
-
-  /* ── Buttons ─────────────────────────────────────────────────────────────── */
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 6px 13px;
-    border-radius: var(--radius-md);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 120ms ease-out, background 120ms ease-out;
-  }
-
-  .btn:hover { transform: translateY(-1px); }
-  .btn:active { transform: translateY(0); }
-
-  .btn-op {
-    background: color-mix(in srgb, var(--ink-sea) 14%, var(--demo-stage));
-    border-color: color-mix(in srgb, var(--ink-sea) 40%, transparent);
-    color: var(--ink-sea);
-    font-weight: 600;
-  }
-
-  .btn-op:hover {
-    background: color-mix(in srgb, var(--ink-sea) 22%, var(--demo-stage));
-  }
-
-  .btn-swap {
-    background: color-mix(in srgb, var(--ink-sun) 12%, var(--demo-stage));
-    border-color: color-mix(in srgb, var(--ink-sun) 40%, transparent);
-    color: var(--ink-sun);
-  }
-
-  .btn-swap:hover {
-    background: color-mix(in srgb, var(--ink-sun) 20%, var(--demo-stage));
-  }
-
-  .btn-solve {
-    font-size: 0.72rem;
-    padding: 3px 9px;
-    background: color-mix(in srgb, var(--cta) 14%, var(--demo-stage));
-    border-color: color-mix(in srgb, var(--cta) 40%, transparent);
-    color: var(--cta);
-    font-weight: 600;
-  }
-
-  .btn-solve:hover {
-    background: color-mix(in srgb, var(--cta) 22%, var(--demo-stage));
-  }
-
-  .btn-reset {
-    align-self: flex-start;
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    padding: 5px 12px;
-  }
-
-  /* ── Readout / feedback ──────────────────────────────────────────────────── */
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.86rem;
-    color: var(--site-fg);
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-    padding-top: 0.55rem;
-    min-height: 2.6rem;
-    transition: color 200ms ease;
-  }
-
-  .hint {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  .feedback-text {
-    display: block;
-    line-height: 1.45;
-  }
-
-  .readout-error .feedback-text {
-    color: var(--ink-coral);
-  }
-
-  .readout-solved .feedback-text {
-    color: var(--cta);
-    font-weight: 700;
-    font-size: 0.95rem;
-  }
-
-  .readout-inconsistent .feedback-text {
-    color: var(--ink-sun);
-  }
-
-  .readout-dependent .feedback-text {
-    color: var(--ink-teal);
-  }
-
-  /* ── Right column: graph ─────────────────────────────────────────────────── */
-  .right-col {
-    display: flex;
-    flex-direction: column;
     gap: 0.5rem;
   }
+  button {
+    padding: 0.35rem 0.8rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--site-fg);
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  button:hover {
+    border-color: var(--ink-red);
+  }
+  button[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--ink-red-text);
+    color: var(--on-ink);
+  }
 
+  .body {
+    display: grid;
+    align-items: center;
+    gap: 1rem 1.25rem;
+  }
+  @media (min-width: 720px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr) 18rem;
+    }
+  }
   .stage {
-    width: 100%;
     background: var(--demo-stage);
     border-radius: var(--radius-lg);
     overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
   }
-
   .stage :global(svg) {
     display: block;
     width: 100%;
     height: auto;
-    max-width: 100%;
   }
-
-  /* ── Legend ──────────────────────────────────────────────────────────────── */
-  .legend {
+  .side {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
-    padding: 0 0.2rem;
+    gap: 0.85rem;
+  }
+  /* Room for the longest message, so nothing moves while the slider does. */
+  .side p {
+    min-height: 3.4em;
+  }
+  .side .long {
+    min-height: 6.8em;
   }
 
-  .legend-item {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .legend-dot {
+  /* The swatches copy how each line is drawn, so color is not the only clue. */
+  .swatch {
     display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: var(--radius-pill);
-    flex-shrink: 0;
+    width: 22px;
+    height: 3px;
+    border-radius: 2px;
+    vertical-align: middle;
+  }
+  .swatch.blue {
+    background: var(--ink-sea);
+  }
+  .swatch.red {
+    background: repeating-linear-gradient(90deg, var(--ink-red) 0 6px, transparent 6px 10px);
+  }
+  .swatch.orange {
+    height: 8px;
+    background: var(--ink-orange);
   }
 
-  .legend-label {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--site-fg-muted);
+  .check {
+    display: grid;
+    grid-template-columns: 22px 1fr;
+    align-items: center;
+    gap: 0.15rem 0.6rem;
+    font-size: 1.05rem;
+  }
+  .filled,
+  .verdict {
+    grid-column: 2;
+  }
+  .verdict {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink-red-text);
+  }
+  .verdict.fits {
+    color: var(--ink-teal-text);
   }
 
-  /* ── Mobile responsive ───────────────────────────────────────────────────── */
-  @media (max-width: 520px) {
-    .main-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .right-col {
-      order: -1;
-    }
-
-    .op-row {
-      gap: 0.35rem;
-    }
-
-    .sel {
-      max-width: 90px;
-      font-size: 0.78rem;
-    }
-
-    .num-input {
-      width: 2.8rem;
-    }
+  .widget table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    font-size: 1rem;
   }
-
-  /* ── Reduced motion ──────────────────────────────────────────────────────── */
-  @media (prefers-reduced-motion: reduce) {
-    .btn { transition: none; }
-    .preset-btn { transition: none; }
-    .eq-text { transition: none; }
-    .readout { transition: none; }
+  .widget :is(th, td) {
+    padding: 0.3rem 0 0.3rem 0.4rem;
+    border: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .widget th {
+    padding-left: 0;
+    text-align: left;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  th .swatch {
+    margin-right: 0.45rem;
+  }
+  tr.blue th {
+    color: var(--ink-sea-text);
+  }
+  tr.red th {
+    color: var(--ink-red-text);
+  }
+  tr.orange th {
+    color: var(--ink-orange-text);
+  }
+  .widget tr.orange :is(th, td) {
+    border-top: 1.5px solid var(--site-fg);
+  }
+  label {
+    font-size: 0.95rem;
+  }
+  input {
+    display: block;
+    width: 100%;
+    margin-top: 0.4rem;
   }
 </style>

@@ -1,8 +1,8 @@
 ---
 title: The only shape with a slope
 module: m2-algebra
-summary: A line is the one curve whose steepness never changes. Slope is that single number. The plane, the three equation forms, and parallel-versus-perpendicular all fall out of it.
-estimatedMinutes: 30
+summary: "A straight line climbs at the same rate all the way along, so one number says how steep it is. You'll get that number from two points, read it off an equation, and see what happens to it when the line makes a quarter turn."
+estimatedMinutes: 16
 order: 2
 conceptsCovered:
   - cartesian-plane
@@ -10,104 +10,158 @@ conceptsCovered:
   - slope-intercept-and-point-slope
   - parallel-and-perpendicular
   - equation-as-solution-set
+transformer: "Nearly two thirds of the numbers in your model sit in the part of each block called the MLP, and every one of those is a slope. It says how far one output climbs when one input goes up by 1. There's no $b$ on any of them, so an input of 0 always adds 0."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import LinePlayground from '../../components/demos/LinePlayground.svelte';
 
-<Step title="The plane is a set of pairs">
-The number line held one coordinate. Glue a second number line crossing it at a right angle and you get the **Cartesian plane**: every point is an ordered pair $(x, y)$.
+<Step title="Which points pass?">
+In module 1 an equation had one letter in it, and you looked for the number that made it true. This one has an $x$ and a $y$, so you need a pair of numbers. A pair is a spot on a chart. The first number says how far across, and the second says how far up.
 
-Now the move that matters. An equation in two variables, like $y = 2x - 1$, is not a thing to "solve." It's a **filter**. It looks at every point in the plane and keeps the ones that make the equation true. The set of survivors is the equation's graph.
+<LinePlayground client:visible mode="hunt" />
 
-For $y = 2x - 1$, the point $(3, 5)$ survives because $5 = 2(3) - 1$. The point $(3, 4)$ does not. Plot every survivor and a shape appears. An equation *is* its solution set.
+They line up, and that isn't luck. An equation with two letters in it works like a filter. Every point there is gets tested, and the ones that make the equation true are kept. Those points are its **graph**, and the graph of this one is a straight line.
+
+That means you can test a point without a picture. Put its numbers in. $(10, 6)$ is on this line, because $\tfrac{1}{2}(10) + 1$ is 6. $(10, 7)$ isn't.
 </Step>
 
-<Step title="Slope is a rate, and a line keeps it constant">
-Take any two points on a graph. Going from one to the other you rise some amount and run some amount:
+<Step title="One number for the whole line">
+Here's the same line. This time A and B are stuck to it.
+
+<LinePlayground client:visible mode="slide" />
+
+Make the triangle as big or as small as you like, and the last number still says 0.5. How far you go up, divided by how far you go across, is called the **slope**:
 
 $$
-\text{slope} = \frac{\text{rise}}{\text{run}} = \frac{\Delta y}{\Delta x}
+\text{slope} = \frac{\text{rise}}{\text{run}} = \frac{y_2 - y_1}{x_2 - x_1}
 $$
 
-That ratio is the **rate**: how much $y$ changes per unit of $x$.
+The small numbers only say which point you mean. From $(2, 3)$ to $(6, 13)$ you go up 10 and across 4, so the slope is $\tfrac{10}{4}$, or 2.5. You can start from either point, as long as you start from the same one on the top and on the bottom.
 
-Here's what makes a line a line. On a curve, this ratio depends on which two points you pick. On a **line**, it is the *same number* no matter which two points you choose. That constant rate is the defining property. A line is the only graph with a single, location-independent slope, and that one number is the line's whole identity.
+The slope tells you how far the line climbs for each step to the right. When a line goes down, the rise is negative, and so is the slope.
 
-<LinePlayground client:visible />
-
-Drag the two anchor points. The blue and coral legs are the run and the rise. Drag one anchor *along the line it's already on*: the slope readout does not move. Pick different points, get the same slope. That invariance is the lesson.
+Now think of a hill. It's steep in some places and nearly flat in others, so the answer depends on which two points you pick. A straight line is the only shape where it never does.
 </Step>
 
 <StepCheck
   id="the-only-shape-with-a-slope#slope-through-1-2-and-5-14"
   title="Rise over run"
-  prompt="slope = "
+  prompt="slope ="
   answer={3}
-  hint="Δy = 14 − 2 = 12. Δx = 5 − 1 = 4. slope = 12 / 4 = 3."
+  hint="How far up is it from the first point to the second? And how far across?"
+  why="It goes up $14 - 2 = 12$ and across $5 - 1 = 4$, and $12 \div 4$ is 3."
+  mistakes={{
+    12: "That's the rise. Now divide it by the run.",
+    4: "That's the run. The slope is the rise divided by it.",
+    2.8: "That's $14 \\div 5$, which only uses the second point. Measure from one point to the other.",
+  }}
 >
-Find the slope of the line through $(1, 2)$ and $(5, 14)$.
-
-Compute $\Delta y$ and $\Delta x$, then divide. **What is the slope?**
+A line goes through $(1, 2)$ and $(5, 14)$. What is its slope?
 </StepCheck>
 
-<Step title="Three forms, one line">
-A line has one slope, but you can write its equation several ways depending on which point you anchor to.
+<Step title="Three ways to write it">
+Now the points can go anywhere, and the line follows them.
 
-**Slope-intercept**, $y = mx + b$: anchored at the spot where the line crosses the $y$-axis. $m$ is the slope, $b$ is that crossing height.
+<LinePlayground client:visible mode="equations" />
 
-**Point-slope**, $y - y_0 = m(x - x_0)$: anchored at *any* point $(x_0, y_0)$ you already know is on the line. This is the more honest form, because a line doesn't care which point you name it from.
+All three equations describe the same line. The slope is in every one of them. What's different is where they start.
 
-Slope-intercept is just point-slope with the anchor forced to be $(0, b)$. Same line, same slope, different starting address. In the widget, both point-slope forms and the slope-intercept form update together as you drag, and they always describe the identical line.
+The first one starts from the teal dot, where the line crosses the $y$ axis. Its height is called $b$, and the slope is usually called $m$:
+
+$$
+y = mx + b
+$$
+
+This is **slope-intercept** form. Start at height $b$, and climb $m$ for every step across.
+
+The other two start from a point you know, like A. If that point is $(x_0, y_0)$, then any other point on the line is $x - x_0$ across from it and $y - y_0$ up from it. The up is always $m$ times the across:
+
+$$
+y - y_0 = m(x - x_0)
+$$
+
+This is **point-slope** form, and it's the one to reach for when you have a slope and a point. Say the slope is 2 and the line goes through $(3, 10)$. Then $y - 10 = 2(x - 3)$. Open the bracket, add 10 to both sides, and it's $y = 2x + 4$.
+
+Did you put one point right above the other? Then the run is 0, and you can't divide by 0. A line that goes straight up has no slope, and its equation is something like $x = 3$.
 </Step>
 
 <StepCheck
   id="the-only-shape-with-a-slope#y-intercept-slope-neg-2-point-3-neg-1"
-  title="Find the intercept"
-  prompt="b = "
+  title="Where does it cross?"
+  prompt="$b =$"
   answer={5}
-  hint="Substitute the point into y = −2x + b: −1 = −2(3) + b, so −1 = −6 + b, so b = 5."
+  hint="The point is on the line, so its numbers make the equation true. Put them in and see which letter is left."
+  why="$-1 = -2 \times 3 + b$ turns into $-1 = -6 + b$. Add 6 to both sides and $b$ is 5."
+  mistakes={{
+    '-7': "That turns $-2 \\times 3$ into 6. It's $-6$, so you add 6 to both sides.",
+    1: "That has the point the wrong way round. The first number is $x$, and the second is $y$.",
+    '-1': "That's the height at $x = 3$. $b$ is the height at $x = 0$.",
+  }}
 >
-A line has slope $-2$ and passes through $(3, -1)$. Its equation is $y = -2x + b$.
-
-Substitute the point to find $b$. **What is $b$?**
+A line has a slope of $-2$ and goes through $(3, -1)$, so its equation is $y = -2x + b$. What is $b$?
 </StepCheck>
 
-<Step title="Slope is geometric, not syntactic">
-A trap worth disarming now. In $y = mx + b$, the slope is the number in front of $x$. True. But that is a fact about *that form*, not about slope itself.
+<Step title="The number in front of x">
+It's tempting to find the number in front of $x$ and call it the slope. That only works when $y$ is alone on its side.
 
-Given $3x + 6y = 12$, the number in front of $x$ is $3$, and the slope is **not** $3$. Rearrange to slope-intercept: $6y = -3x + 12$, so $y = -\tfrac{1}{2}x + 2$. The slope is $-\tfrac{1}{2}$.
+In $3x + 6y = 12$ the number in front of $x$ is 3, but this line doesn't climb at all. It goes down. To see it, get $y$ alone with the moves from module 1:
 
-Slope is rise over run, a geometric quantity. "The coefficient of $x$" only reports it once the equation is in the one form built to display it. Get the equation into $y = mx + b$ before you read the slope off.
+$$
+\begin{aligned}
+6y &= -3x + 12 \\
+y &= -\tfrac{1}{2}x + 2
+\end{aligned}
+$$
+
+The slope is $-\tfrac{1}{2}$.
 </Step>
 
-<Step title="Parallel and perpendicular">
-Two non-vertical lines are **parallel** exactly when they have the same slope: $m_1 = m_2$. Same steepness, never meeting. Nothing subtle there.
+<StepCheck
+  id="the-only-shape-with-a-slope#slope-of-4x-minus-2y-equals-6"
+  title="Get y alone first"
+  prompt="slope ="
+  answer={2}
+  hint="Move the $4x$ across, then divide everything by $-2$. What does that do to the signs?"
+  why="$-2y = -4x + 6$, and dividing by $-2$ gives $y = 2x - 3$."
+  mistakes={{
+    4: "That's the number in front of $x$ before $y$ is alone. There's still a $-2$ in front of the $y$.",
+    '-4': "You've moved the $4x$ across. Now divide by $-2$ so that $y$ is alone.",
+    '-3': "That's $b$, where the line crosses the $y$ axis. The slope is the other number.",
+  }}
+>
+What is the slope of the line $4x - 2y = 6$?
+</StepCheck>
 
-**Perpendicular** is the surprising one. Two lines cross at a right angle exactly when
+<Step title="A quarter turn">
+Two lines with the same slope climb together and never meet. They're **parallel**, and there isn't much more to say about it. Lines that cross at a right angle are more interesting.
+
+<LinePlayground client:visible mode="turn" />
+
+Look at the two triangles. They're the same triangle, and the red one has made a quarter turn. What went across now goes up. What went up now goes across, to the left.
+
+So a line that goes up 2 for every 3 across turns into one that goes up 3 for every $-2$ across. The fraction flips over, and so does the sign:
 
 $$
-m_1 \cdot m_2 = -1
+\frac{2}{3} \quad \text{turns into} \quad -\frac{3}{2}
 $$
 
-Why? Rotating a direction by $90°$ sends a step of $(\Delta x, \Delta y)$ to a step of $(-\Delta y, \Delta x)$. The original slope is $\Delta y / \Delta x$; the rotated slope is $-\Delta x / \Delta y$. Multiply them and everything cancels to $-1$. So a perpendicular slope is the **negative reciprocal**: flip the fraction, flip the sign.
+Multiply the two and you get $-1$. That's true for any two lines at a right angle, which are called **perpendicular**. The only exception is a flat line. Turn that one and it goes straight up, so it hasn't got a slope to multiply.
 </Step>
 
 <StepCheck
   id="the-only-shape-with-a-slope#perpendicular-of-quarter-slope"
   title="Turn the corner"
-  prompt="perpendicular slope = "
+  prompt="slope ="
   answer={-4}
-  hint="The line has slope 1/4. Negative reciprocal: flip to 4/1, negate to −4."
+  hint="Flip the fraction over. Then check that the two slopes multiply to $-1$."
+  why="$\frac{1}{4}$ flips over to 4 and changes sign, and $\frac{1}{4} \times (-4) = -1$. The 7 only says how high the line sits."
+  mistakes={{
+    4: "It's steep enough, but both lines would be climbing. At a right angle, one goes up and the other comes down.",
+    '-0.25': "The sign has flipped, but the fraction hasn't.",
+    0.25: "That line would be parallel to this one.",
+  }}
 >
-A line has equation $y = \tfrac{1}{4}x + 7$. What is the slope of any line perpendicular to it?
-
-Take the negative reciprocal. **What is that slope?**
+What is the slope of a line at a right angle to $y = \tfrac{1}{4}x + 7$?
 </StepCheck>
-
-<Step title="Where this goes next">
-A line is one number's worth of information: its slope. The intercept just says where it sits. Every learning model you will meet starts here, because the simplest model that can learn anything is a straight line, and "fit a line to data" is the seed of all of it.
-
-`g(f(x))` is one layer wired into the next. `log(∏) = ∑(log)` is why a million tiny probabilities don't sink training. Everything that follows is those two facts at scale, and the line is the first object simple enough to see them coming.
-</Step>

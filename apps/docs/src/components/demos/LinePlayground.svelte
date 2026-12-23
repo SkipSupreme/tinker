@@ -1,359 +1,348 @@
 <script lang="ts">
-  import { Mafs, Coordinates, MovablePoint, Line, Text } from 'svelte-mafs';
+  /**
+   * One chart, four things to do with a straight line.
+   *   hunt       find points that make an equation true, and watch them line up
+   *   slide      move two points along a fixed line: rise over run stays put
+   *   equations  put two points anywhere and read their line three ways
+   *   turn       a line, and the one at a right angle to it
+   */
+  import { clamp, Coordinates, Line, Mafs, MovablePoint, Point, Polygon, Tex, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { untrack } from 'svelte';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { frac, gcd, plain, sum, term, tidy, wholeGrid } from './algebra';
 
-  let ax = $state(-2);
-  let ay = $state(-1);
-  let bx = $state(2);
-  let by = $state(2);
+  type Mode = 'hunt' | 'slide' | 'equations' | 'turn';
+  const { mode = 'slide' }: { mode?: Mode } = $props();
 
-  const rise = $derived(by - ay);
-  const run  = $derived(bx - ax);
-  const slope = $derived(run === 0 ? NaN : rise / run);
-  const yIntercept = $derived(Number.isFinite(slope) ? ay - slope * ax : NaN);
-
-  // Midpoints for the rise/run labels
-  const runMidX  = $derived((ax + bx) / 2);
-  const runMidY  = $derived(ay - 0.28);
-  const riseMidX = $derived(bx + 0.32);
-  const riseMidY = $derived((ay + by) / 2);
-
-  // Format helpers
-  function fmtNum(n: number, decimals = 2): string {
-    if (!Number.isFinite(n)) return '?';
-    // Show clean integer if it is one
-    if (Number.isInteger(n)) return String(n);
-    // Try simple halves/quarters
-    const r = Math.round(n * 4) / 4;
-    if (Math.abs(r - n) < 0.001 && r !== 0) {
-      if (Number.isInteger(r)) return String(r);
-      if (Number.isInteger(r * 2)) return (r * 2) + '/2'; // e.g. 1/2
-      if (Number.isInteger(r * 4)) return (r * 4) + '/4';
-    }
-    return n.toFixed(decimals);
-  }
-
-  // Remove leading '+' for display in equations
-  function coeff(n: number): string {
-    if (!Number.isFinite(n)) return '?';
-    return fmtNum(n);
-  }
-
-  // Equation form 1: y − ay = m(x − ax)
-  const eq1 = $derived.by(() => {
-    if (!Number.isFinite(slope)) return 'x = ' + coeff(ax) + '  (vertical line)';
-    const m = coeff(slope);
-    const dy = ay >= 0 ? ` − ${coeff(ay)}` : ` + ${coeff(-ay)}`;
-    const dx = ax >= 0 ? ` − ${coeff(ax)}` : ` + ${coeff(-ax)}`;
-    return `y${dy} = ${m}(x${dx})`;
-  });
-
-  // Equation form 2: y − by = m(x − bx)
-  const eq2 = $derived.by(() => {
-    if (!Number.isFinite(slope)) return 'x = ' + coeff(bx) + '  (vertical line)';
-    const m = coeff(slope);
-    const dy = by >= 0 ? ` − ${coeff(by)}` : ` + ${coeff(-by)}`;
-    const dx = bx >= 0 ? ` − ${coeff(bx)}` : ` + ${coeff(-bx)}`;
-    return `y${dy} = ${m}(x${dx})`;
-  });
-
-  // Slope-intercept: y = mx + b parts
-  const slopeStr = $derived(Number.isFinite(slope) ? coeff(slope) : '?');
-  const interceptStr = $derived(Number.isFinite(yIntercept) ? coeff(yIntercept) : '?');
-  const interceptSign = $derived(
-    Number.isFinite(yIntercept)
-      ? (yIntercept >= 0 ? ' + ' : ' − ')
-      : ' + '
-  );
-  const interceptAbs = $derived(
-    Number.isFinite(yIntercept) ? coeff(Math.abs(yIntercept)) : '?'
+  const view: { x: Vec2; y: Vec2 } = $derived(
+    mode === 'hunt' || mode === 'slide' ? { x: [-5, 5], y: [-2.5, 4.5] } : { x: [-8, 8], y: [-5.6, 5.6] },
   );
 
-  // On-canvas delta labels
-  const deltaX = $derived(run === 0 ? '0' : fmtNum(run, 1));
-  const deltaY = $derived(fmtNum(rise, 1));
-
-  // Snap A onto the line at its current x position (keeps m, b fixed, moves ay)
-  function snapA() {
-    if (!Number.isFinite(slope)) return;
-    ay = slope * ax + yIntercept;
+  let stage: HTMLDivElement;
+  /** 0 while the lesson step it sits in is hidden. */
+  let stageWidth = $state(700);
+  /** Chart units in one pixel, so a label keeps its distance on a phone too. */
+  const px = $derived((view.x[1] - view.x[0]) / (stageWidth || 700));
+  /** The spot `distance` pixels from a point, at a right angle to the line. Positive is the upper side. */
+  function offLine([x, y]: Vec2, [across, up]: Vec2, distance: number): Vec2 {
+    const reach = (distance * px * (Math.sign(across) || 1)) / Math.hypot(across, up);
+    return [x - up * reach, y + across * reach];
   }
+
+  // hunt and slide both use y = x/2 + 1.
+  const height = (x: number) => x / 2 + 1;
+
+  // --- hunt
+  const GOAL = 4;
+  let spot = $state<Vec2>([2, 3]);
+  let found = $state<Vec2[]>([]);
+  const passes = $derived(spot[1] === height(spot[0]));
+  const lineShows = $derived(found.length >= GOAL);
+  const onHalves: Constraint = ([x, y]) => [clamp(Math.round(x * 2) / 2, -4.5, 4.5), clamp(Math.round(y * 2) / 2, -2, 4)];
+
+  $effect(() => {
+    if (!passes) return;
+    const here: Vec2 = [spot[0], spot[1]];
+    untrack(() => {
+      if (found.some(([x]) => x === here[0])) return;
+      found.push(here);
+      if (found.length === GOAL) celebrateCorrect(stage);
+    });
+  });
+
+  // --- slide
+  let a = $state(-3);
+  let b = $state(3);
+  const run = $derived(b - a);
+  const rise = $derived(height(b) - height(a));
+  /** The spot on the line nearest to where they dragged, in tenths. */
+  const onLine = (low: number, high: number): Constraint => ([x, y]) => {
+    const nearest = clamp(Math.round(8 * (x + (y - 1) / 2)) / 10, low, high);
+    return [nearest, height(nearest)];
+  };
+
+  // --- equations and turn
+  /** Whole numbers, and never on top of the other point. */
+  const onGrid = (now: Vec2, other: Vec2, wide: number, high: number): Constraint => ([x, y]) => {
+    const next: Vec2 = [clamp(Math.round(x), -wide, wide), clamp(Math.round(y), -high, high)];
+    return next[0] === other[0] && next[1] === other[1] ? [now[0], now[1]] : next;
+  };
+
+  let p = $state<Vec2>([-4, -2]);
+  let q = $state<Vec2>([4, 4]);
+  const up = $derived(q[1] - p[1]);
+  const across = $derived(q[0] - p[0]);
+  const slope = $derived(across === 0 ? '' : frac(up, across));
+  const crossing = $derived(p[1] - (up / across) * p[0]);
+  const crossingTex = $derived(across === 0 ? '' : frac(p[1] * across - up * p[0], across));
+  function startingFrom([x0, y0]: Vec2): string {
+    const away = sum('x', tidy(-x0));
+    return `${sum('y', tidy(-y0))} = ${slope === '1' || x0 === 0 ? term(slope, away) : term(slope, `(${away})`)}`;
+  }
+  /** Axis numbers are at every second grid line, just under the x axis and just left of the y axis. */
+  const onNumber = (along: number, beside: number) =>
+    beside < 0 && beside > -28 * px && Math.abs(along) > 1 && Math.abs(along - 2 * Math.round(along / 2)) < 13 * px;
+  /** Above the line, or below it if that lands on an axis number or past the top. */
+  function nameSpot(at: Vec2): Vec2 {
+    const [x, y] = offLine(at, [across, up], 23);
+    return onNumber(x, y) || onNumber(y, x) || y > view.y[1] - 10 * px ? offLine(at, [across, up], -23) : [x, y];
+  }
+
+  const HOME: Vec2 = [0, 0];
+  let tip = $state<Vec2>([3, 2]);
+  const turned = $derived<Vec2>([-tip[1], tip[0]]);
+  const flat = $derived(tip[0] === 0 || tip[1] === 0);
+  const corner = $derived.by((): Vec2[] => {
+    const k = (14 * px) / Math.hypot(...tip);
+    const [u, v]: Vec2[] = [[tip[0] * k, tip[1] * k], [turned[0] * k, turned[1] * k]];
+    return [HOME, u, [u[0] + v[0], u[1] + v[1]], v];
+  });
+  /** For blue's slope, on the side of the line that its triangle is not on. Red's gets the same quarter turn as the line. */
+  const slopeSpot = $derived(offLine(tip, tip, tip[1] > 0 ? 30 : -30));
+  /** 2/3 on one line, for inside the chart, where a stacked fraction gets too small on a phone. */
+  function flatFrac(top: number, bottom: number): string {
+    const shared = gcd(top, bottom) * Math.sign(bottom);
+    return bottom === shared ? String(top / shared) : `${top / shared}/${bottom / shared}`;
+  }
+  const upAcross = ([x, y]: Vec2) => `\\dfrac{\\text{up }{${tidy(y)}}}{\\text{across }{${tidy(x)}}} = ${frac(y, x)}`;
 </script>
 
 <div class="widget">
-  <div class="stage">
-    <Mafs width={560} height={340} viewBox={{ x: [-4.5, 4.5], y: [-3, 3] }}>
-      <Coordinates.Cartesian />
+  <p class="try">
+    {#if mode === 'hunt'}
+      Drag the point until <Tex math={'y = \\tfrac{1}{2}x + 1'} /> comes out true. Find four spots where it does.
+    {:else if mode === 'slide'}
+      Slide A and B along the line. Which number refuses to change?
+    {:else if mode === 'equations'}
+      Drag A and B anywhere on the grid, and read the equations underneath.
+    {:else}
+      Drag the point on the blue line. The red line always stays at a right angle to it.
+    {/if}
+  </p>
 
-      <!-- The full line through A and B -->
-      <Line.ThroughPoints
-        point1={[ax, ay]}
-        point2={[bx, by]}
-        color="var(--ink-red)"
-        weight={2}
-        opacity={0.85}
-      />
+  <div class="stage" bind:this={stage} bind:clientWidth={stageWidth}>
+    <Mafs width={560} height={392} viewBox={view} label="Chart of a straight line">
+      {#each wholeGrid(view) as line}
+        <Line.Segment {...line} color="var(--mafs-grid-color)" weight={1} />
+      {/each}
 
-      <!-- Rise/run staircase (only if not vertical) -->
-      {#if run !== 0}
-        <!-- Run: horizontal segment from A to (bx, ay) -->
-        <Line.Segment
-          point1={[ax, ay]}
-          point2={[bx, ay]}
-          color="var(--ink-sea)"
-          weight={2}
-          opacity={0.65}
-        />
-        <!-- Rise: vertical segment from (bx, ay) to B -->
-        <Line.Segment
-          point1={[bx, ay]}
-          point2={[bx, by]}
-          color="var(--ink-coral)"
-          weight={2}
-          opacity={0.65}
-        />
-
-        <!-- Delta labels on canvas -->
-        <Text
-          x={runMidX}
-          y={runMidY}
-          color="var(--ink-sea)"
-          size={13}
-          latex={`\\Delta x=${deltaX}`}
-        />
-        <Text
-          x={riseMidX}
-          y={riseMidY}
-          color="var(--ink-coral)"
-          size={13}
-          latex={`\\Delta y=${deltaY}`}
-        />
+      {#if mode === 'hunt'}
+        {#if lineShows}
+          <Line.ThroughPoints point1={[0, 1]} point2={[2, 2]} color="var(--ink-sea)" weight={2.5} />
+        {/if}
+        <Coordinates.Cartesian grid={false} />
+        {#each found as [x, y]}
+          <Point {x} {y} color="var(--ink-sea)" />
+        {/each}
+        <MovablePoint bind:x={spot[0]} bind:y={spot[1]} color="var(--ink-orange)" step={0.5} constrain={onHalves} label="Point to test" />
+      {:else if mode === 'slide'}
+        <Line.ThroughPoints point1={[0, 1]} point2={[2, 2]} color="var(--ink-sea)" weight={2.5} />
+        <Line.Segment point1={[a, height(a)]} point2={[b, height(a)]} color="var(--ink-teal)" weight={3} />
+        <Line.Segment point1={[b, height(a)]} point2={[b, height(b)]} color="var(--ink-red)" weight={3} />
+        <Text x={(a + b) / 2} y={height(a) - 15 * px} latex={tidy(run)} color="var(--ink-teal-text)" size={15} />
+        <Text x={b + 24 * px} y={(height(a) + height(b)) / 2} latex={tidy(rise)} color="var(--ink-red-text)" size={15} />
+        <Text x={offLine([a, height(a)], [2, 1], 24)[0]} y={offLine([a, height(a)], [2, 1], 24)[1]} latex="A" size={15} />
+        <Text x={offLine([b, height(b)], [2, 1], 24)[0]} y={offLine([b, height(b)], [2, 1], 24)[1]} latex="B" size={15} />
+        <!-- With a step of 0.13, the up arrow also gets as far as the next tenth along this line. -->
+        <MovablePoint bind:x={a} y={height(a)} color="var(--ink-orange)" step={0.13} constrain={onLine(-4.4, b - 0.6)} label="Point A" />
+        <MovablePoint bind:x={b} y={height(b)} color="var(--ink-orange)" step={0.13} constrain={onLine(a + 0.6, 3.8)} label="Point B" />
+      {:else if mode === 'equations'}
+        <Line.ThroughPoints point1={p} point2={q} color="var(--ink-sea)" weight={2.5} />
+        <Coordinates.Cartesian grid={false} />
+        {#if Math.abs(crossing) < 5 && p[0] !== 0 && q[0] !== 0}
+          <Point x={0} y={crossing} color="var(--ink-teal)" />
+          <Text x={14 * px} y={crossing - 14 * px * (up * across < 0 ? -1 : 1)} latex="b" color="var(--ink-teal-text)" size={15} />
+        {/if}
+        <Text x={nameSpot(p)[0]} y={nameSpot(p)[1]} latex="A" size={15} />
+        <Text x={nameSpot(q)[0]} y={nameSpot(q)[1]} latex="B" size={15} />
+        <MovablePoint bind:x={p[0]} bind:y={p[1]} color="var(--ink-sea)" step={1} constrain={onGrid(p, q, 6, 5)} label="Point A" />
+        <MovablePoint bind:x={q[0]} bind:y={q[1]} color="var(--ink-sea)" step={1} constrain={onGrid(q, p, 6, 5)} label="Point B" />
+      {:else}
+        <Polygon points={[HOME, [tip[0], 0], tip]} color="var(--ink-sea)" weight={1.5} opacity={0.6} fillColor="var(--ink-sea)" fillOpacity={0.12} />
+        <Polygon points={[HOME, [0, tip[0]], turned]} color="var(--ink-red)" weight={1.5} opacity={0.6} fillColor="var(--ink-red)" fillOpacity={0.12} />
+        <Line.ThroughPoints point1={HOME} point2={tip} color="var(--ink-sea)" weight={2.5} />
+        <Line.ThroughPoints point1={HOME} point2={turned} color="var(--ink-red)" weight={2.5} />
+        <Polygon points={corner} color="var(--site-fg)" weight={1.25} opacity={0.6} />
+        {#if !flat}
+          <Text x={slopeSpot[0]} y={slopeSpot[1]} latex={flatFrac(tip[1], tip[0])} color="var(--ink-sea-text)" size={16} />
+          <Text x={-slopeSpot[1]} y={slopeSpot[0]} latex={flatFrac(turned[1], turned[0])} color="var(--ink-red-text)" size={16} />
+        {/if}
+        <MovablePoint bind:x={tip[0]} bind:y={tip[1]} color="var(--ink-sea)" step={1} constrain={onGrid(tip, HOME, 4, 4)} label="Point on the blue line" />
       {/if}
-
-      <!-- Point A -->
-      <MovablePoint bind:x={ax} bind:y={ay} color="var(--ink-red)" />
-      <!-- Point B -->
-      <MovablePoint bind:x={bx} bind:y={by} color="var(--ink-coral)" />
-
-      <!-- A / B labels -->
-      <Text x={ax + 0.18} y={ay + 0.32} color="var(--ink-red)" size={14} latex="A" />
-      <Text x={bx + 0.18} y={by + 0.32} color="var(--ink-coral)" size={14} latex="B" />
     </Mafs>
   </div>
 
-  <div class="readout" aria-live="polite">
-    <!-- Slope hero -->
-    <div class="slope-hero">
-      {#if Number.isFinite(slope)}
-        <span class="label">slope</span>
-        <span class="slope-val">
-          m = <span class="accent">{slopeStr}</span>
-        </span>
-        <span class="slope-fraction">
-          <span class="dot coral"></span>Δy = {deltaY}
-          &nbsp;/&nbsp;
-          <span class="dot sea"></span>Δx = {deltaX}
-        </span>
-      {:else}
-        <span class="label">slope</span>
-        <span class="slope-val undefined-slope">undefined — vertical line</span>
-      {/if}
+  {#if mode === 'hunt'}
+    <div class="sides">
+      <Tex math={`y = ${tidy(spot[1])}`} />
+      <span class={['verdict', { passes }]}>{passes ? 'equals' : 'does not equal'}</span>
+      <Tex math={`\\tfrac{1}{2}(${tidy(spot[0])}) + 1 = ${tidy(height(spot[0]))}`} />
     </div>
-
-    <!-- Three equation forms -->
-    <div class="equations">
-      <div class="eq-row">
-        <span class="eq-label">point-slope (A)</span>
-        <code class="eq-text">{eq1}</code>
-      </div>
-      <div class="eq-row">
-        <span class="eq-label">point-slope (B)</span>
-        <code class="eq-text">{eq2}</code>
-      </div>
-      {#if Number.isFinite(slope)}
-        <div class="eq-row featured">
-          <span class="eq-label">slope-intercept</span>
-          <code class="eq-text">
-            y = <span class="accent">{slopeStr}</span>x{interceptSign}<span class="accent">{interceptAbs}</span>
-          </code>
-        </div>
-      {/if}
-    </div>
-
-    <!-- Snap + hint -->
-    <div class="footer">
-      <button class="snap-btn" onclick={snapA} disabled={!Number.isFinite(slope)}>
-        snap A onto line
-      </button>
-      <p class="hint">
-        drag either anchor — the slope and intercept don't care which two points you pick
+    <div class="foot">
+      <p role="status">
+        {#if lineShows}
+          They line up. Every other point on this line passes too, and nothing off it does.
+        {:else}
+          {found.length || 'None'} found so far.
+        {/if}
       </p>
+      <button type="button" onclick={() => (found = [])} disabled={found.length === 0}>Start over</button>
     </div>
-  </div>
+  {:else if mode === 'slide'}
+    <div class="sides">
+      <span class="key rise">rise {plain(rise)}</span>
+      <span class="key run">run {plain(run)}</span>
+      <Tex math={`\\dfrac{\\text{rise}}{\\text{run}} = \\dfrac{${tidy(rise)}}{${tidy(run)}} = ${tidy(rise / run)}`} />
+    </div>
+  {:else if mode === 'equations' && across === 0}
+    <p class="note">
+      This line is <Tex math={`x = ${tidy(p[0])}`} />. It goes straight up, so the run is 0. You can't divide by that, which means the line has no slope.
+    </p>
+  {:else if mode === 'equations'}
+    <dl>
+      <dt>from <Tex math="b" /></dt>
+      <dd><Tex math={`y = ${sum(term(slope, 'x'), crossingTex)}`} /></dd>
+      <dt>from <Tex math="A" /></dt>
+      <dd><Tex math={startingFrom(p)} /></dd>
+      <dt>from <Tex math="B" /></dt>
+      <dd><Tex math={startingFrom(q)} /></dd>
+    </dl>
+  {:else if flat}
+    <p class="note">One line is flat, so its slope is 0. The other goes straight up and has no slope, so there is nothing to compare.</p>
+  {:else}
+    <dl>
+      <dt class="blue">blue slope</dt>
+      <dd><Tex math={upAcross(tip)} /></dd>
+      <dt class="red">red slope</dt>
+      <dd><Tex math={upAcross(turned)} /></dd>
+    </dl>
+  {/if}
 </div>
 
 <style>
   .widget {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: 0.85rem;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
-
-  /* ── Stage ── */
+  .widget p {
+    margin: 0;
+  }
+  .try {
+    font-weight: 600;
+  }
   .stage {
-    width: 100%;
     background: var(--demo-stage);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
-
-  /* ── Readout ── */
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 0.65rem;
-    font-family: var(--font-mono);
-    color: var(--site-fg);
+  .stage :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
   }
 
-  /* Slope hero */
-  .slope-hero {
+  .sides {
     display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
     flex-wrap: wrap;
-  }
-  .label {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    flex-shrink: 0;
-  }
-  .slope-val {
-    font-size: 1.25rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-  }
-  .slope-val.undefined-slope {
-    font-size: 0.95rem;
-    font-weight: 500;
-    color: var(--site-fg-muted);
-  }
-  .slope-fraction {
-    font-size: 0.8rem;
-    color: var(--site-fg-muted);
-    display: flex;
     align-items: center;
-    gap: 0.25rem;
-    font-variant-numeric: tabular-nums;
+    gap: 0.4rem 0.9rem;
+    min-height: 3rem;
+    font-size: 1.1rem;
   }
-  .dot {
-    display: inline-block;
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    flex-shrink: 0;
-  }
-  .dot.coral { background: var(--ink-coral); }
-  .dot.sea   { background: var(--ink-sea); }
-
-  /* Equations */
-  .equations {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .eq-row {
-    display: grid;
-    grid-template-columns: 11rem 1fr;
-    gap: 0.5rem;
-    align-items: baseline;
-  }
-  .eq-label {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
-    font-family: var(--font-body);
-    white-space: nowrap;
-  }
-  .eq-text {
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-    background: none;
-    border: none;
-    padding: 0;
-  }
-  .eq-row.featured .eq-text {
+  .verdict {
     font-size: 1rem;
     font-weight: 600;
+    color: var(--ink-red-text);
   }
-  .accent { color: var(--ink-red); }
-
-  /* Footer */
-  .footer {
-    display: flex;
+  .verdict.passes {
+    color: var(--ink-teal-text);
+  }
+  .key {
+    display: inline-flex;
     align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-width: 5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-  .snap-btn {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    padding: 0.3rem 0.75rem;
-    border-radius: var(--radius-pill);
-    border: 1px solid color-mix(in srgb, var(--ink-red) 50%, transparent);
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    color: var(--ink-red);
-    cursor: pointer;
-    transition: background 0.15s ease;
-    white-space: nowrap;
-    flex-shrink: 0;
+  .key::before {
+    content: '';
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: currentColor;
   }
-  .snap-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ink-red) 16%, transparent);
+  .rise {
+    color: var(--ink-red-text);
   }
-  .snap-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    line-height: 1.4;
+  .run {
+    color: var(--ink-teal-text);
   }
 
-  /* Mobile */
-  @media (max-width: 520px) {
-    .eq-row {
-      grid-template-columns: 1fr;
-      gap: 0.1rem;
-    }
-    .slope-hero {
-      gap: 0.4rem;
-    }
-    .footer {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.5rem;
-    }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+  .foot p {
+    flex: 1 1 10rem;
+  }
+  button {
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--site-fg);
+    padding: 0.35rem 0.7rem;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--ink-orange);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: 0.35rem 1.25rem;
+    min-height: 6.4rem;
+    margin: 0;
+  }
+  dt {
+    font-size: 0.95rem;
+    color: var(--site-fg-muted);
+  }
+  .blue,
+  .red {
+    font-weight: 600;
+  }
+  .blue {
+    color: var(--ink-sea-text);
+  }
+  .red {
+    color: var(--ink-red-text);
+  }
+  dd {
+    margin: 0;
+    font-size: 1.1rem;
+    white-space: nowrap;
+  }
+  .note {
+    min-height: 6.4rem;
   }
 </style>

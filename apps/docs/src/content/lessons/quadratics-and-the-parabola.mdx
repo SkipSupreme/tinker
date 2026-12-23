@@ -1,8 +1,8 @@
 ---
 title: Quadratics and the parabola
 module: m2-algebra
-summary: A quadratic is one curve, the parabola, wearing three different equations. Vertex form, factored form, standard form. The quadratic formula is not magic; it is completing the square, done once.
-estimatedMinutes: 30
+summary: "Square the x and a straight line turns into a curve with one turning point. You'll read that curve in three ways, find where it crosses zero, and build the quadratic formula yourself."
+estimatedMinutes: 15
 order: 5
 conceptsCovered:
   - polynomials-and-degree
@@ -10,142 +10,203 @@ conceptsCovered:
   - factoring-and-vieta
   - completing-the-square
   - discriminant
+transformer: "To guess what comes next, an attention head compares every character with itself and with all the ones before it. For $n$ characters that's $\\tfrac{1}{2}n^2 + \\tfrac{1}{2}n$ comparisons. Your model reads 64 at a time, which takes 2,080. Twice the text would take 8,256, almost four times as many."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import ParabolaSurgery from '../../components/demos/ParabolaSurgery.svelte';
 
-<Step title="Polynomials and degree">
-A **polynomial** is a sum of terms, each a number times a whole-number power of the variable:
-
-$$
-a_n x^n + \dots + a_2 x^2 + a_1 x + a_0
-$$
-
-The **degree** is the largest power with a nonzero coefficient. Degree $1$ is a line, $y = a_1 x + a_0$, last lesson's object. This lesson is degree $2$:
-
-$$
-y = ax^2 + bx + c
-$$
-
-That $x^2$ term bends the graph. A degree-2 polynomial is a **quadratic**, and its graph is a **parabola**: a single smooth U (or, when $a$ is negative, an upside-down U).
-</Step>
-
-<Step title="One curve, three equations">
-The parabola is the real object. The equation is just how you write it down, and there are three useful ways, each anchored to something different.
-
-**Standard form**, $y = ax^2 + bx + c$: the default, good for reading off $c$ (the $y$-intercept).
-
-**Vertex form**, $y = a(x - h)^2 + k$: anchored at the **vertex** $(h, k)$, the parabola's turning point. This form says "take the simplest parabola $y = ax^2$ and shift it to sit at $(h, k)$."
-
-**Factored form**, $y = a(x - r_1)(x - r_2)$: anchored at the **roots** $r_1, r_2$, the spots where the curve crosses the $x$-axis.
-
+<Step title="Three equations for one curve">
 <ParabolaSurgery client:visible />
 
-Drag the vertex to move the parabola; drag the steepness handle to bend it. All three equations update at once. They are never in conflict, because they are three descriptions of the one curve you're holding.
+This curve is a **parabola**, and you get one whenever the highest power of $x$ is 2. (An expression built from whole-number powers of $x$ is called a **polynomial**, and its highest power is its **degree**. A line has degree 1. This has degree 2, and it's also called a **quadratic**.)
+
+There's one curve here and three equations for it, and each equation is good at telling you something different.
+
+$y = a(x - h)^2 + k$ tells you where the curve turns, at $(h, k)$. A square is never less than 0, and $(x - h)^2$ is 0 only when $x$ is $h$. Everywhere else the curve is higher, or lower if $a$ is negative.
+
+$y = a(x - r_1)(x - r_2)$ tells you where it crosses the $x$ axis, at $r_1$ and $r_2$. Those are called the **roots**.
+
+$y = ax^2 + bx + c$ tells you the height where $x$ is 0, which is $c$. This is the one you'll usually be given, and the interesting parts are hidden in it. The rest of this lesson is about getting them out.
+
+The $a$ is the same number in all three. It says how steep the curve is, and which way up.
 </Step>
 
-<Step title="The vertex sits at -b/(2a)">
-A parabola is perfectly symmetric about a vertical line through its vertex. That line sits at
+<Step title="Where does it turn?">
+To find the turning point, open up the first equation. You know how to do the square from lesson 1:
 
 $$
-x = -\frac{b}{2a}
+\begin{gathered}
+a(x - h)^2 + k \\
+= ax^2 - 2ah\,x + ah^2 + k
+\end{gathered}
 $$
 
-so the vertex's $x$-coordinate is $-b/(2a)$, and its height is whatever $y$ you get by plugging that $x$ back in. Every parabola written in standard form hands you its turning point through this one formula.
+Put that next to $ax^2 + bx + c$. The number in front of $x$ has to be the same in both, so $b = -2ah$. Divide both sides by $-2a$:
+
+$$
+h = -\frac{b}{2a}
+$$
+
+That's where it turns. For the height, put that $x$ into the equation. Take $y = 2x^2 - 8x + 3$. Here $h$ is $-\frac{-8}{2 \times 2}$, which is 2, and the height there is $8 - 16 + 3 = -5$. So this one turns at $(2, -5)$.
+
+Finding the lowest point of a curve will matter a lot later on. Training a model comes down to looking for one.
 </Step>
 
 <StepCheck
   id="quadratics-and-the-parabola#vertex-x-of-x2-minus-6x-plus-5"
   title="Find the turning point"
-  prompt="vertex x = "
+  prompt="It turns at $x =$"
   answer={3}
-  hint="For y = x² − 6x + 5, a = 1 and b = −6. Vertex x = −b/(2a) = −(−6)/(2·1) = 6/2 = 3."
+  hint="Which number is $a$, and which is $b$? The minus sign belongs to $b$."
+  why="$a$ is 1 and $b$ is $-6$, so $-\frac{b}{2a}$ is $\frac{6}{2}$."
+  mistakes={{
+    '-3': "$b$ is $-6$, and the formula flips its sign. What is $-(-6)$?",
+    6: "That's $-b$. It still has to be divided by $2a$.",
+    5: "That's $c$, the height where $x$ is 0.",
+  }}
 >
-The quadratic $y = x^2 - 6x + 5$ has $a = 1$ and $b = -6$.
-
-Find the $x$-coordinate of its vertex using $x = -b/(2a)$. **What is it?**
+At which $x$ does $y = x^2 - 6x + 5$ turn around?
 </StepCheck>
 
-<Step title="Factoring: roots by sum and product">
-For a quadratic $x^2 + bx + c$ (with $a = 1$), factoring means finding two numbers $r_1, r_2$ so that
+<Step title="A sum and a product">
+Now take hold of the crossings.
+
+<ParabolaSurgery client:visible mode="roots" />
+
+The product is the number at the end. The sum is in front of $x$, with its sign flipped. Multiply the brackets and you can see where both of them come from:
 
 $$
-x^2 + bx + c = (x - r_1)(x - r_2)
+\begin{gathered}
+(x - r_1)(x - r_2) \\
+= x^2 - (r_1 + r_2)x + r_1 r_2
+\end{gathered}
 $$
 
-Multiply the right side out and match: the two roots **multiply to $c$** and **add to $-b$**. That pairing is called Vieta's relation, and it turns factoring into a small search: find two numbers with the right product and the right sum.
+So you can work backwards. Where does $x^2 - 8x + 15$ cross zero? You need two numbers that multiply to 15 and add up to 8. That's 3 and 5, so it's $(x - 3)(x - 5)$. This is factoring again, and it's a small guessing game.
 
-For $x^2 - 5x + 6$: you need two numbers multiplying to $6$ and adding to $5$. That's $2$ and $3$. So $x^2 - 5x + 6 = (x - 2)(x - 3)$, and the roots are $x = 2$ and $x = 3$.
-</Step>
-
-<Step title="Zero product, not zero and">
-Once factored, finding the roots uses one property: if a product is zero, **at least one factor is zero**.
-
-So $(x - 2)(x - 3) = 0$ forces $x - 2 = 0$ **or** $x - 3 = 0$. That's an *or*, giving two separate roots, $x = 2$ and $x = 3$. It is not an *and*; no single $x$ makes both factors zero at once. The parabola crosses the axis at each root in turn, not at both simultaneously.
+Why does that give you the crossings? You want $(x - 3)(x - 5)$ to be 0, and the only way for a product to be 0 is for one of its parts to be 0. Either $x$ is 3, or $x$ is 5. No single $x$ does both.
 </Step>
 
 <StepCheck
   id="quadratics-and-the-parabola#factor-roots-2-and-3"
-  title="Factor and read the roots"
-  prompt="smaller root = "
+  title="Play the game"
+  prompt="The smaller one is"
   answer={2}
-  hint="Two numbers that multiply to 6 and add to 5: that's 2 and 3. So x² − 5x + 6 = (x−2)(x−3), roots 2 and 3. The smaller is 2."
+  hint="Which two numbers multiply to 6 and add up to 5?"
+  why="2 and 3 multiply to 6 and add up to 5, so it's $(x - 2)(x - 3)$."
+  mistakes={{
+    3: "That's one of them. The question asks for the smaller one.",
+    '-2': "$-2$ and $-3$ do multiply to 6, but they add up to $-5$. You need a sum of 5.",
+    1: "1 and 6 multiply to 6, but they add up to 7.",
+  }}
 >
-Factor $x^2 - 5x + 6$ into $(x - r_1)(x - r_2)$ by finding two numbers with product $6$ and sum $5$.
-
-**What is the smaller of the two roots?**
+$x^2 - 5x + 6$ is 0 for two values of $x$. What is the smaller one?
 </StepCheck>
 
-<Step title="Completing the square, once">
-Factoring is lovely when the roots are tidy integers. They usually aren't. So instead of guessing, derive a formula that always works, by **completing the square**.
+<Step title="When guessing doesn't work">
+Try the game on $x^2 - 4x + 1$. You need two whole numbers that multiply to 1 and add up to 4, and there aren't any. The curve does cross zero, though, so there must be another way to find out where.
 
-Start from $ax^2 + bx + c = 0$. Divide by $a$, move the constant, and add exactly the right number to make the left side a perfect square:
+Here's one that always works. $(x - 2)^2$ is $x^2 - 4x + 4$, which is almost what you have. You're only 3 short, so add 3 to both sides:
 
 $$
-\left(x + \frac{b}{2a}\right)^2 = \frac{b^2 - 4ac}{4a^2}
+\begin{aligned}
+x^2 - 4x + 1 &= 0 \\
+x^2 - 4x + 4 &= 3 \\
+(x - 2)^2 &= 3 \\
+x - 2 &= \pm\sqrt{3} \\
+x &= 2 \pm \sqrt{3}
+\end{aligned}
 $$
 
-Take the square root of both sides and solve for $x$. Nothing here is a trick; it's the rewrites from lesson 1, applied with care. What falls out is the **quadratic formula**:
+The $\pm$ says "plus or minus". It has to be there because $\sqrt{3}$ and $-\sqrt{3}$ both square to 3. So the two crossings are near 0.27 and 3.73.
+
+Where did $(x - 2)^2$ come from? The 2 is half of the 4 in $4x$. Halve the number in front of $x$, square that, and you have the number you need at the end. This is called **completing the square**.
+</Step>
+
+<StepCheck
+  id="quadratics-and-the-parabola#complete-x2-plus-6x"
+  title="Complete this one"
+  prompt="Add"
+  answer={9}
+  hint="$(x + n)^2$ has $2n$ in front of its $x$. What does $n$ have to be here?"
+  why="Half of 6 is 3, and $(x + 3)^2$ opens into $x^2 + 6x + 9$."
+  mistakes={{
+    36: "That's $6^2$. Halve the 6 before you square it, because the middle term is made of two equal pieces.",
+    3: "That's the number inside the bracket. You need what its square adds at the end.",
+  }}
+>
+What do you have to add to $x^2 + 6x$ to make it the square of something?
+</StepCheck>
+
+<Step title="Do it once, with letters">
+Nobody wants to go through that every time. So do it once with letters, and keep the result.
+
+$$
+\begin{aligned}
+ax^2 + bx + c &= 0 \\
+x^2 + \tfrac{b}{a}x &= -\tfrac{c}{a} \\
+x^2 + \tfrac{b}{a}x + \tfrac{b^2}{4a^2} &= \tfrac{b^2}{4a^2} - \tfrac{c}{a} \\
+\left(x + \tfrac{b}{2a}\right)^2 &= \tfrac{b^2 - 4ac}{4a^2} \\
+x + \tfrac{b}{2a} &= \pm\tfrac{\sqrt{b^2 - 4ac}}{2a}
+\end{aligned}
+$$
+
+Line by line:
+
+1. This is what you want to solve.
+2. Divide everything by $a$, and move the plain number across.
+3. Halve $\tfrac{b}{a}$, square it, and add that to both sides.
+4. The left side is a square now. On the right, $\tfrac{c}{a}$ is the same as $\tfrac{4ac}{4a^2}$, so the two fractions can be put together.
+5. Take the square root of both sides, with a $\pm$.
+
+Move the last piece across and you have the **quadratic formula**:
 
 $$
 x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
 $$
 
-It is completing the square, frozen into a reusable result. Factoring is just this formula's easy special case, the one where the roots happen to be nice.
+It's easier to remember if you can see what it says. $-\frac{b}{2a}$ is where the curve turns, and that's right in the middle. The rest, $\frac{\sqrt{b^2 - 4ac}}{2a}$, is how far you go to each side of the middle to get to a crossing.
 </Step>
 
-<Step title="The discriminant counts the roots">
-Look at the piece under the square root:
+<StepCheck
+  id="quadratics-and-the-parabola#formula-2x2-minus-3x-minus-2"
+  title="Use the formula"
+  prompt="The larger one is"
+  answer={2}
+  hint="$a$ is 2, $b$ is $-3$ and $c$ is $-2$. Work out $b^2 - 4ac$ first."
+  why="$b^2 - 4ac$ is $9 + 16 = 25$, so $x$ is $\frac{3 + 5}{4} = 2$ or $\frac{3 - 5}{4} = -\frac{1}{2}$."
+  mistakes={{
+    '-0.5': "That's the smaller one, and it's right. The question asks for the larger one.",
+    4: "That divides by 2. The bottom is $2a$, and $a$ is 2 here.",
+    0.5: "That starts from $-3$. $b$ is $-3$, so $-b$ is 3.",
+  }}
+>
+$2x^2 - 3x - 2 = 0$ has two answers. What is the larger one?
+</StepCheck>
 
-$$
-\Delta = b^2 - 4ac
-$$
+<Step title="Does it cross at all?">
+<ParabolaSurgery client:visible mode="discriminant" />
 
-This is the **discriminant**, and its sign alone tells you the root structure before you compute anything.
+The number under the root decides everything, so it has its own name. $b^2 - 4ac$ is the **discriminant**.
 
-- $\Delta > 0$: the square root is a real nonzero number, the $\pm$ splits it, **two real roots**. The parabola crosses the $x$-axis twice.
-- $\Delta = 0$: the square root is zero, the $\pm$ does nothing, **one repeated root**. The parabola just kisses the axis at its vertex.
-- $\Delta < 0$: the square root of a negative number is not real, **no real roots**. The parabola floats entirely above or below the axis.
+When it's more than 0, you get two crossings, one on each side of the middle. When it's 0, there's nothing to add or subtract, so both crossings land on the turning point and the curve only touches the axis. When it's less than 0, you're looking for a number whose square is negative. There isn't one, and the curve never reaches the axis.
 
-You can see why in the widget: as the parabola slides off the $x$-axis, the discriminant badge flips sign in step with the crossings disappearing.
+It's worth working out first. It tells you whether there's anything to look for.
 </Step>
 
 <StepCheck
   id="quadratics-and-the-parabola#discriminant-no-real-roots"
-  title="Compute the discriminant"
-  prompt="Δ = "
+  title="Will it cross?"
+  prompt="$b^2 - 4ac =$"
   answer={-16}
-  hint="For x² + 2x + 5: a = 1, b = 2, c = 5. Δ = b² − 4ac = 2² − 4(1)(5) = 4 − 20 = −16."
+  hint="$a$ is 1, $b$ is 2 and $c$ is 5. Square the $b$ before you subtract anything."
+  why="$2^2 - 4 \times 1 \times 5$ is $4 - 20$. That's less than 0, so this curve never crosses the axis."
+  mistakes={{
+    24: "That adds the 20. The formula has a minus in front of $4ac$, and nothing here is negative.",
+    '-18': "That uses $b$ where the formula has $b^2$. The 2 has to be squared.",
+  }}
 >
-For $x^2 + 2x + 5$, compute the discriminant $\Delta = b^2 - 4ac$.
-
-**What is $\Delta$?** (Its sign tells you this parabola never touches the $x$-axis.)
+What is the discriminant of $x^2 + 2x + 5$?
 </StepCheck>
-
-<Step title="Where this goes next">
-A quadratic is the simplest curved function, and the parabola is the shape of the simplest loss surface you can optimize. When module 10 teaches gradient descent, the first bowl it rolls a ball down is a parabola, and the minimum it hunts for is the vertex you've been dragging around.
-
-`g(f(x))` is one layer wired into the next. `log(∏) = ∑(log)` is why a million tiny probabilities don't sink training. Everything that follows is those two facts at scale, and the parabola is the curve they first bend.
-</Step>

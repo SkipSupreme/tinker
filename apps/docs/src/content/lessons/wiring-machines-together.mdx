@@ -1,8 +1,8 @@
 ---
 title: Wiring machines together
 module: m2-algebra
-summary: A function is a machine with one input and one output, every single time. Composition wires one machine's output into the next one's input, which is exactly what a neural network is.
-estimatedMinutes: 35
+summary: "A function takes a number in and gives one back. Feed one function into another and the order starts to matter. Run one backwards and you have its inverse, if it has one."
+estimatedMinutes: 18
 order: 4
 conceptsCovered:
   - function-as-machine
@@ -10,144 +10,169 @@ conceptsCovered:
   - domain-and-range
   - function-composition
   - inverse-functions
+transformer: "The whole model is functions inside functions: `output(blocks(embed(text)))`. The text goes into the innermost one, and the guesses come out of the outermost. Inside `blocks` there are four more, one after another. Swap two of those and you have a different function from the one you trained."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import MachineWiring from '../../components/demos/MachineWiring.svelte';
 
-<Step title="A function is a machine">
-A **function** is a rule with one job: take an input, produce an output. Two conditions, no more.
+<Step title="Something goes in, something comes out">
+Here are two machines on a pipe. The number on the slider goes in at the left.
 
-- It is **deterministic**: the same input always yields the same output.
-- It produces **exactly one** output per input. Never zero, never two.
+<MachineWiring client:visible mode="run" />
 
-That's it. You already write these all day. A function in your language of choice, one that takes an argument and returns a value with no surprises, *is* a mathematical function. School made this feel exotic; it isn't. It's a pure function.
+Each box is a **function**. A number goes in, the rule is applied to it, and a number comes out. Only two things are required. The same number in always gives the same number out, and you always get exactly one.
 
-A function is not required to be a formula. It can be a lookup table, a piecewise rule with an `if` in it, a trained model with a billion parameters. As long as one input deterministically gives one output, it's a function. "Function equals formula" is a school habit worth dropping today.
+It doesn't have to be a formula. A price list is a function, because you look up an item and get one price. The model you'll train is a function too. A piece of text goes in, and out come 65 numbers, one for each character that could be next.
 </Step>
 
-<Step title="Domain, codomain, range">
-A machine comes with a spec sheet.
+<Step title="How to read f(x)">
+$f(x) = 2x + 1$ tells you what the blue box does. $f$ is the name of the function, and the brackets hold whatever you put in. So $f(3)$ is $2(3) + 1$, which is 7. You say it "f of 3".
 
-The **domain** is the set of legal inputs, the values you're allowed to feed it. The **codomain** is the declared universe the outputs live in. The **range** is the set of outputs the machine *actually* produces as the input sweeps the whole domain.
-
-For $f(x) = x^2$ with domain "all real numbers": you may feed it anything, but the range is only the non-negative numbers, because a square is never negative. Domain is the inputs you're allowed; range is the outputs you really get.
-
-The **vertical-line test** is just the "exactly one output" rule, drawn. If any vertical line hits a graph twice, that $x$ has two $y$'s, and the graph is not a function.
-</Step>
-
-<Step title="f(x) is evaluation, not multiplication">
-The notation $f(x)$ trips people because it looks like $f$ times $x$. It is not.
-
-$f(x)$ means: **the output of machine $f$ when the input is $x$.** It is a function call. If it helps, read it as `f.call(x)` or `f(x)` the way you'd write it in code, because that is precisely what it is.
-
-So $f(7)$ doesn't multiply anything. It runs the machine $f$ on the input $7$ and names whatever comes out.
+It does look like $f$ times $x$, which is a shame, because nothing is being multiplied. If you write code, it's a function call, and it means the same thing there.
 </Step>
 
 <StepCheck
   id="wiring-machines-together#evaluate-3x-minus-2-at-7"
   title="Run the machine"
-  prompt="f(7) = "
+  prompt="$f(7) =$"
   answer={19}
-  hint="f(x) = 3x − 2 means: multiply the input by 3, then subtract 2. f(7) = 3(7) − 2 = 21 − 2 = 19."
+  hint="Put 7 wherever the rule has an $x$."
+  why="$3(7) - 2$ is $21 - 2$."
+  mistakes={{
+    21: "That's $3 \\times 7$. There's still a 2 to take away.",
+    15: "That takes the 2 away first. The multiplying goes first, so it's $21 - 2$.",
+    35: "That reads $3x$ as 37. A number next to a letter means multiply.",
+  }}
 >
-Let $f(x) = 3x - 2$. Evaluate the function at the input $7$.
-
-**What is $f(7)$?**
+If $f(x) = 3x - 2$, what is $f(7)$?
 </StepCheck>
 
-<Step title="Composition: wire the output into the next input">
-Now the move this whole lesson is built around. Take two machines and **wire them in series**: send the output of the first straight into the input of the second.
+<Step title="One inside the other">
+When the ball went through both boxes, this is what you worked out:
 
-That's **composition**, written $(g \circ f)(x) = g(f(x))$. Run $f$ on $x$, take what comes out, run $g$ on that.
+$$
+g(f(3)) = g(7) = 49
+$$
 
-<MachineWiring client:visible />
+Read it from the inside out. The 3 sits right next to $f$, so $f$ goes first, and $g$ gets whatever comes out. Brackets work the way they always do. The inside has to be finished before the outside can start.
 
-Pick a rule for each machine, draw the wire from one output port to the next input port, then drop an input value in and run it. Watch the value get relabeled as it clears each machine. That pipeline, an input flowing through stacked machines, is not a metaphor for a neural network. It is the shape of one.
-</Step>
-
-<Step title="Read composition right to left">
-The notation $g(f(x))$ is read **from the inside out**. The input $x$ touches $f$ first, because $f$ is the innermost machine, the one wrapped directly around $x$. Then $g$ runs on the result.
-
-This catches everyone once: $g \circ f$ does **not** mean "do $g$ first." The machine nearest the input runs first. In $g(f(x))$, that's $f$. Trace the parentheses from the center outward and you'll never get the order wrong.
+Feeding one function into another is called **composition**. Some books write $(g \circ f)(x)$, with a small circle. It's the same as $g(f(x))$, and $f$ still goes first, even though you read $g$ first.
 </Step>
 
 <StepCheck
   id="wiring-machines-together#compose-g-after-f-at-4"
-  title="Compose two machines"
-  prompt="(g∘f)(4) = "
+  title="Two in a row"
+  prompt="$g(f(4)) =$"
   answer={14}
-  hint="Inner first: f(4) = 4 + 3 = 7. Then g(7) = 2(7) = 14."
+  hint="Which one is right next to the 4? Run that one, then give its answer to the other."
+  why="$f(4)$ is 7, and $g(7)$ is 14."
+  mistakes={{
+    7: "That's $f(4)$. It still has to go through $g$.",
+    11: "That runs $g$ first. The one closest to the number goes first, and that's $f$.",
+    56: "That multiplies $f(4)$ by $g(4)$. Instead, $g$ should get $f$'s answer as its input.",
+  }}
 >
-Let $f(x) = x + 3$ and $g(x) = 2x$. Compute $(g \circ f)(4)$.
-
-Run the inner machine $f$ first, then feed its output to $g$. **What is $(g \circ f)(4)$?**
+Let $f(x) = x + 3$ and $g(x) = 2x$. What is $g(f(4))$?
 </StepCheck>
-
-<Step title="Order matters">
-Swap the wiring and you usually get a different machine. With the same $f(x) = x + 3$ and $g(x) = 2x$:
-
-$$
-(g \circ f)(4) = g(f(4)) = g(7) = 14
-$$
-$$
-(f \circ g)(4) = f(g(4)) = f(8) = 11
-$$
-
-Different answers. In general $g \circ f \neq f \circ g$. Composition is not commutative.
-
-This is not a technicality. It's the reason a neural network's layer order is a *design decision*. Stack attention then a feed-forward block, or the other way around, and you have built two different functions. The wiring order is part of the architecture.
-</Step>
 
 <StepCheck
   id="wiring-machines-together#compose-f-after-g-at-4"
-  title="The other order"
-  prompt="(f∘g)(4) = "
+  title="The other way round"
+  prompt="$f(g(4)) =$"
   answer={11}
-  hint="Inner first: g(4) = 2(4) = 8. Then f(8) = 8 + 3 = 11."
+  hint="$g$ is the one right next to the 4. What does it give you?"
+  why="$g(4)$ is 8, and $f(8)$ is 11."
+  mistakes={{
+    14: "That's $g(f(4))$, which runs $f$ first. Here $g$ is on the inside, so it goes first.",
+    8: "That's $g(4)$. It still has to go through $f$.",
+  }}
 >
-Same $f(x) = x + 3$ and $g(x) = 2x$. Now compute $(f \circ g)(4)$, the other order.
-
-**What is $(f \circ g)(4)$?**
+Let $f(x) = x + 3$ and $g(x) = 2x$. What is $f(g(4))$?
 </StepCheck>
 
-<Step title="The deep-network preview">
-Wire three machines, then four, then ninety-six. An input enters, gets transformed, passes to the next stage, again, again, and a prediction falls out the end.
+<Step title="Does the order matter?">
+Now you can change the rules and swap the boxes.
 
-That run, input flowing forward through a stack of composed machines, has a name you'll hear from module 11 onward: the **forward pass**. A deep network is $f_{96}(\dots f_2(f_1(x)) \dots)$. What's missing from today's version is only the *content* of each machine: a matrix multiply and a nonlinear bend, which modules 7 and 11 supply. The skeleton, composition, you already have.
+<MachineWiring client:visible mode="swap" />
+
+Most of the time it does. Double 3, add 1 and square, and you get 49. Square 3 first, then double and add 1, and you get 19.
+
+Some pairs don't care. $x + 3$ and $x - 1$ leave you 2 higher whichever goes first. If you haven't found another pair yet, there's one more in the list. But unless you've checked, assume the order matters. Most things are like socks and shoes.
 </Step>
 
-<Step title="Inverses: running the machine backwards">
-Every machine raises a question: can you undo it? The **inverse** $f^{-1}$ is the machine that takes $f$'s output and hands back the original input. Composing a function with its inverse gets you nowhere, which is the point: $f^{-1}(f(x)) = x$.
+<StepChoice
+  id="wiring-machines-together#which-pair-commutes"
+  title="Which pair doesn't care?"
+  single
+  hint="Put a number like 2 or 3 through each pair, both ways round."
+  why="Either way the number ends up 6 times as big, because you can multiply in any order."
+>
+Which of these pairs gives the same answer in either order, for every number you put in?
 
-One notation warning. $f^{-1}$ does **not** mean $1/f$. The $-1$ is not a reciprocal exponent here; it's the symbol for "the inverse machine." $f^{-1}(x)$ and $\tfrac{1}{f(x)}$ are unrelated. Different operation, unlucky collision of notation.
+<Choice why="Put in 3. If $f$ goes first you get 7, and if $g$ goes first you get 8.">$f(x) = 2x$ and $g(x) = x + 1$</Choice>
+<Choice correct>$f(x) = 3x$ and $g(x) = 2x$</Choice>
+<Choice why="Put in 2. If $f$ goes first you get 12, and if $g$ goes first you get 36.">$f(x) = x^2$ and $g(x) = 3x$</Choice>
+</StepChoice>
 
-To find an inverse, run the construction backwards. For $f(x) = 5x + 1$: $f$ multiplies by $5$ then adds $1$, so $f^{-1}$ subtracts $1$ then divides by $5$, giving $f^{-1}(x) = \tfrac{x - 1}{5}$. It's the outside-in peel from module 1, packaged as its own function.
+<Step title="What's allowed in">
+Some functions are picky. $\frac{1}{x}$ has no answer for 0. The **square root** $\sqrt{x}$ is the number, 0 or more, that you square to get $x$. So $\sqrt{9}$ is 3, and $\sqrt{-9}$ isn't anything, because no number squares to $-9$.
+
+The numbers a function accepts are its **domain**. The numbers that can come out are its **range**. You can put anything you like into $x^2$, but nothing below 0 ever comes out, so its range is 0 and up.
+</Step>
+
+<Step title="Run it backwards">
+Here $f$ has already run, and you choose what comes after it.
+
+<MachineWiring client:visible mode="undo" />
+
+$f$ doubled the number and then added 1. To get back, you take off the 1 and then halve. The last thing on is the first thing off, the same as when you solved equations in module 1.
+
+A function that undoes $f$ is called its **inverse**, and you write it $f^{-1}$. For this one, $f^{-1}(x) = \frac{x - 1}{2}$.
+
+That small $-1$ doesn't mean "one over". Pick $\frac{1}{x}$ up there and see for yourself. It brings back one number out of seven. (In the last lesson of this module a small $-1$ *will* mean "one over", when it's on a number and not on the name of a function. Sorry about that. Nobody asked us.)
 </Step>
 
 <StepCheck
   id="wiring-machines-together#inverse-5x-plus-1-at-11"
-  title="Undo the machine"
-  prompt="f⁻¹(11) = "
+  title="Undo this one"
+  prompt="$f^{-1}(11) =$"
   answer={2}
-  hint="f(x) = 5x + 1, so f⁻¹ undoes it: subtract 1, then divide by 5. f⁻¹(11) = (11 − 1)/5 = 10/5 = 2."
+  hint="Which number does $f$ turn into 11?"
+  why="Take off the 1 and divide by 5. To check, $f(2)$ is $5(2) + 1$, which is 11."
+  mistakes={{
+    56: "That's $f(11)$. You want the number that $f$ turns into 11.",
+    1.2: "That divides by 5 first. Adding 1 was the last thing $f$ did, so it comes off first.",
+  }}
 >
-Let $f(x) = 5x + 1$. Its inverse is $f^{-1}(x) = \tfrac{x - 1}{5}$.
-
-Evaluate the inverse at $11$. **What is $f^{-1}(11)$?**
+If $f(x) = 5x + 1$, what is $f^{-1}(11)$?
 </StepCheck>
 
-<Step title="Inverses need the right domain">
-Not every machine can be run backwards. $f(x) = x^2$ sends both $2$ and $-2$ to $4$. Asked to invert $4$, the machine can't choose; an inverse would need to return two values, and then it isn't a function.
+<Step title="When there's no way back">
+This time $f$ squares the number.
 
-The fix is not to give up, it's to **restrict the domain**. Limit $f(x) = x^2$ to inputs $x \ge 0$ and now every output traces back to exactly one input. On that restricted domain $f^{-1}(x) = \sqrt{x}$ is a genuine function.
+<MachineWiring client:visible mode="undoSquare" />
 
-Domain restriction isn't bureaucracy. It is the thing that *makes the inverse exist*. A function can be inverted exactly when it's one-to-one, and choosing the domain is how you make it one-to-one.
+Squaring turns 3 and $-3$ into the same 9. After that, nobody can tell you which one it was, so $x^2$ has no inverse. A function only has one if different numbers always come out different.
+
+You can fix it by being strict about what goes in. Let in only 0 and up, and a 9 can only have come from 3. With that smaller domain, $x^2$ does have an inverse, and it's $\sqrt{x}$.
+
+Remember this for the last lesson of the module. It's about the inverse of another function, and that one is strict about what goes in too.
 </Step>
 
-<Step title="Where this goes next">
-You can build machines, wire them in series, and run them backwards. Composition is the forward pass; inverses are the seed of running a computation in reverse, which module 12 will turn into backpropagation.
+<StepChoice
+  id="wiring-machines-together#which-cannot-be-undone"
+  title="Which ones can't be undone?"
+  hint="Look for two different numbers that come out the same."
+  why="$\lvert x \rvert$ turns 3 and $-3$ into the same 3, and $0x$ turns everything into 0."
+>
+Any number is allowed in. Which of these functions have no inverse?
 
-`g(f(x))` is one layer wired into the next. `log(∏) = ∑(log)` is why a million tiny probabilities don't sink training. Everything that follows is those two facts at scale, and you just built the first one with your own hands.
-</Step>
+<Choice why="Take off the 3, then double. Every number comes back.">$\frac{x}{2} + 3$</Choice>
+<Choice correct>$\lvert x \rvert$</Choice>
+<Choice why="Flip the sign a second time and you're back where you started.">$-x$</Choice>
+<Choice correct>$0x$</Choice>
+</StepChoice>

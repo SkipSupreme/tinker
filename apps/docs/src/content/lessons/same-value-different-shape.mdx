@@ -1,8 +1,8 @@
 ---
 title: Same value, different shape
 module: m2-algebra
-summary: The distributive law and combining like terms are rewrites. They change what an expression looks like without touching what it computes. Substitution is the check that proves it.
-estimatedMinutes: 25
+summary: "You can rewrite an expression without changing what it comes to. That's most of what people mean by algebra, and there's a quick way to catch yourself when a step goes wrong."
+estimatedMinutes: 10
 order: 1
 conceptsCovered:
   - multi-variable-expressions
@@ -10,120 +10,170 @@ conceptsCovered:
   - distributive-law
   - rewrites-preserve-value
   - substitution-as-type-check
+transformer: "While your model trains, each of its 206,016 numbers gets pulled a little toward 0 at every step. When the pull is strongest, $w$ becomes $w - 0.0003w$. The code collects the like terms first, so each number needs only one multiplication, `w * 0.9997`."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import ExpressionRewriter from '../../components/demos/ExpressionRewriter.svelte';
 
-<Step title="An expression is a recipe">
-Module 1 left you with single-variable expressions and the tree behind them. Module 2 takes the lid off: more variables, more structure, but no new *kind* of object.
+<Step title="Shorter, but still the same">
+Give $x$ a value and an expression comes to a number. You can also change how the expression is written and have it come to the same number, and that's what this whole lesson is about.
 
-An expression like $3(2x + 5) - (x - 4)$ is still just a recipe. Hand it values for its variables and it collapses to a single number. The variables are named boxes; the operators are the steps; the output is whatever falls out the bottom.
+Tap the pieces and work your way down to something shorter.
 
-The new skill this lesson is about isn't evaluating expressions. It's *rewriting* them: turning one expression into a different-looking expression that computes the exact same thing.
+<ExpressionRewriter client:visible />
+
+Unless you took a wrong turn, the column on the right never moved. Every line is the first one written another way. Now drag the slider, and the whole column moves together. That's the real test. Two expressions are the same when they come to the same number whatever $x$ is.
+
+The short version is worth having. $3(2x + 5) - (x - 4)$ takes five calculations to work out, and $5x + 19$ takes two.
 </Step>
 
-<Step title="Like terms: same box, same power">
-Two terms are **like terms** when their variable parts are identical: the same letters raised to the same powers. $3x$ and $5x$ are like terms. $3x$ and $3y$ are not. $3x$ and $3x^2$ are not.
+<Step title="Like terms">
+Look at the line $6x + 15 - x + 4$. The pieces being added are called **terms**, and each one owns the sign in front of it. So this one has $6x$, $15$, $-x$ and $4$. Swap them around as much as you like, as long as every sign travels with its term.
 
-Like terms collapse together by adding *only their coefficients*: $3x + 5x = 8x$. Unlike terms just sit side by side; there's nothing to merge.
+You can only merge terms that count the same thing. Six $x$'s take away one $x$ is five $x$'s. The 15 and the 4 are both plain numbers, so they make 19. And there it stops, because $5x + 19$ is five of one thing and nineteen of another.
 
-Why is this legal? Because $3x + 5x$ means "three copies of $x$ plus five copies of $x$," which is eight copies of $x$, for *every* value $x$ could take. You're not solving anything. You're noticing that two ways of writing the count are the same count.
+Terms you can merge are called **like terms**. $x$ and $x^2$ look like family, but they aren't like terms. When $x$ is 10, one of them is 10 and the other is 100. So $3x^2 + 2x$ is already as short as it gets.
 </Step>
 
 <StepCheck
   id="same-value-different-shape#combine-like-terms-at-a-5"
   title="Collect the like terms"
-  prompt="value at a = 5 = "
+  prompt="It comes to"
   answer={20}
-  hint="4a − 2a = 2a, and 7 + 3 = 10, so the expression is 2a + 10. At a = 5: 2(5) + 10 = 20."
+  hint="How many $a$'s are left when the $-2a$ has done its job? Then do the plain numbers."
+  why="$4a - 2a$ is $2a$, and $7 + 3$ is 10. That makes $2a + 10$, and with $a = 5$ it's 20."
+  mistakes={{
+    40: "That has $6a$ in it. The minus sign belongs to the $2a$, so two of the $a$'s go away.",
+    60: "That turns $2a + 10$ into $12a$. The 2 counts $a$'s and the 10 is a plain number, so they stay apart.",
+    14: "That takes the 3 away too. The minus sign only goes with the $2a$.",
+  }}
 >
-Simplify $4a + 7 - 2a + 3$ by combining like terms. Then evaluate your simplified expression at $a = 5$.
+Make this as short as you can, then put in $a = 5$.
 
-**What is the value?**
+$$
+4a + 7 - 2a + 3
+$$
+
+What does it come to?
 </StepCheck>
 
-<Step title="The distributive law, both directions">
-Here is the one structural rule that does most of the work in algebra:
+<Step title="Opening a bracket">
+You opened $3(2x + 5)$ and got $6x + 15$. The 3 has to multiply both terms, because the whole bracket is there three times:
+
+$$
+\begin{gathered}
+(2x + 5) + (2x + 5) + (2x + 5) \\
+= 6x + 15
+\end{gathered}
+$$
+
+That's three $2x$'s and three 5's. It works the same way for any numbers:
 
 $$
 a(b + c) = ab + ac
 $$
 
-Read left to right, it's **distributing**: a product wrapped around a sum becomes a sum of products. Read right to left, it's **factoring**: a sum with a shared piece becomes a single product.
-
-It's not a coincidence or a convention. Picture a rectangle that is $a$ tall and $(b + c)$ wide. Its area is $a(b+c)$. Now slice it down the middle into an $a \times b$ piece and an $a \times c$ piece. Same rectangle, same area, two names for it. That's the whole proof.
-
-<ExpressionRewriter client:visible />
-
-Click a node in the tree and pick a rewrite. Distribute a product into a sum, combine like terms, factor a common piece back out. The tree changes shape with every move. Watch the **value at x = 2** readout the entire time.
+Read it from left to right and it's called **distributing**. Read it from right to left and it's called **factoring**, which is what the *Take out the 6* button does at the end of the second example. Both terms of $6x - 6$ have a 6 in them, so the 6 goes out front and leaves $6(x - 1)$.
 </Step>
 
-<Step title="The thing that never moves">
-You just watched an expression's tree get rearranged repeatedly, and the **value at x = 2** readout did not flinch. That is the point of the whole lesson.
+<Step title="A minus in front of a bracket">
+Go back to the first example and get this one wrong on purpose. Open $-(x - 4)$ as $-x - 4$.
 
-A rewrite is a *value-preserving* transformation. It changes the syntax (what the expression looks like, how its tree is shaped) and leaves the semantics (what it computes, for every input) untouched. Distributing, factoring, collecting like terms: all of them are this.
-
-This is exactly what a compiler does when it optimizes your code, and what a computer algebra system does when it simplifies. The expression on the screen is allowed to change. The function it denotes is not.
-</Step>
-
-<Step title="The minus-sign trap">
-One rewrite causes more wrong answers than all the others combined: distributing a *negative*.
-
-The expression $-(x - 4)$ is shorthand for $-1 \cdot (x - 4)$. Distribute the $-1$ into **both** terms:
+With $x$ at 2, that line comes to 21 while the ones above it say 29. Here's what happened. The minus takes away everything in the bracket, and the bracket is 4 less than $x$. Take away a whole $x$ and you've taken 4 too much, so you have to give the 4 back:
 
 $$
 -(x - 4) = -x + 4
 $$
 
-Not $-x - 4$. The $-1$ hits the $x$ *and* the $-4$, and a negative times a negative is a positive. Miss the second term and every sign downstream is wrong. When you see a minus sign in front of a parenthesis, treat it as a $-1$ that must touch everything inside.
+You can also read the minus as $-1$ times the bracket. Then it's the rule you already have. The $-1$ multiplies both terms, and $-1 \times (-4)$ is 4.
+
+Everybody gets caught by this now and then, so it's worth a habit. When there's a minus in front of a bracket, look at the last sign inside and make sure it flipped.
 </Step>
 
 <StepCheck
   id="same-value-different-shape#distribute-and-collect-at-x-3"
-  title="Distribute, then collect"
-  prompt="value at x = 3 = "
+  title="Two brackets"
+  prompt="It comes to"
   answer={5}
-  hint="3(2x−5) = 6x−15. −2(x−4) = −2x+8. Sum: 4x−7. At x = 3: 4(3)−7 = 5."
+  hint="Open both brackets first. What does the $-2$ do to the $-4$?"
+  why="Opened up it's $6x - 15 - 2x + 8$, and that collects to $4x - 7$. With $x = 3$ it's 5."
+  mistakes={{
+    '-11': "That opens $-2(x - 4)$ as $-2x - 8$. What do you get when you multiply $-2$ by $-4$?",
+    1: "That's $4x - 11$. The 4 got its sign flipped, but it still has to be doubled.",
+    15: "That opens $3(2x - 5)$ as $6x - 5$. The 3 multiplies both terms.",
+  }}
 >
-Simplify $3(2x - 5) - 2(x - 4)$. Distribute both products first, mind the signs, then combine like terms. Evaluate the result at $x = 3$.
+Open the brackets, collect the like terms, and then put in $x = 3$.
 
-**What is the value?**
+$$
+3(2x - 5) - 2(x - 4)
+$$
+
+What does it come to?
 </StepCheck>
 
-<Step title="Substitution is the type check">
-How do you *know* a rewrite didn't break anything? You substitute.
+<Step title="Check it with a number">
+Nobody has to mark this for you. Pick a number for $x$, work out the line you started with and the line you ended with, and see whether they agree. (If you write code, that's a unit test.)
 
-Pick a value, plug it into the original expression and into your rewritten one, and confirm they land on the same number. They have to, if the rewrite was legal, because a legal rewrite preserves value at *every* input.
+Pick something like 3 or 7. With 0, every $x$ disappears and takes its mistakes with it. With 1, you can't tell $x$ from $x^2$. And any number can get lucky. $x^2$ and $2x$ both come to 4 when $x$ is 2, and they're nothing like the same expression.
 
-In code you'd call this a test. You changed the implementation; you ran it on a known input; you asserted the output is unchanged. Same instinct, same safety. One substitution won't *prove* two expressions are equal everywhere, but it catches almost every slip, and the slips it catches are the sign errors and the dropped terms that would otherwise haunt you for three more steps.
+So if the two lines don't agree, there's a slip somewhere for sure. If they do, you're very likely fine, and a second number makes it likelier.
 </Step>
 
-<Step title="When distribution does not apply">
-A warning that will save you later. The distributive law connects multiplication and addition. It does **not** mean exponents distribute over addition.
+<Step title="Squares don't open like that">
+Try the check on this one. Is $(x + 3)^2$ the same as $x^2 + 9$?
+
+Put in 10. The first comes to $13^2$, which is 169. The second comes to $100 + 9$, which is 109. So they're different, and there's 60 missing.
+
+To see where it went, write the square as $(x + 3)(x + 3)$. Everything in the first bracket multiplies everything in the second, and that makes four products:
+
+| | $x$ | $3$ |
+| --- | --- | --- |
+| $x$ | $x^2$ | $3x$ |
+| $3$ | $3x$ | $9$ |
+
+$x^2$ and $9$ are only two of them. The other two are $3x$ each, and together they make $6x$, which is the missing 60. So $(x + 3)^2$ is $x^2 + 6x + 9$. With letters everywhere:
 
 $$
-(a + b)^2 \neq a^2 + b^2
+(a + b)^2 = a^2 + 2ab + b^2
 $$
 
-Check it: $(2 + 3)^2 = 5^2 = 25$, but $2^2 + 3^2 = 4 + 9 = 13$. Not equal. The correct expansion is $(a+b)^2 = a^2 + 2ab + b^2$, and the extra $2ab$ is the two off-diagonal rectangles when you draw $(a+b)$ by $(a+b)$ as a square. The cross terms are real area; you can't wish them away.
+Keep that middle term in mind. Most of lesson 5 is built on it.
 </Step>
 
 <StepCheck
   id="same-value-different-shape#square-a-sum-at-2-3"
   title="Square a sum"
-  prompt="(a + b)² at a=2, b=3 = "
+  prompt="It comes to"
   answer={25}
-  hint="(a+b)² means square the whole sum: (2+3)² = 5² = 25. It is NOT a² + b² = 13."
+  hint="What's inside the brackets goes first."
+  why="$2 + 3$ is 5, and $5^2$ is 25. Opened up it's $4 + 12 + 9$, which is 25 again."
+  mistakes={{
+    13: "That squares the 2 and the 3 separately. Add them first, or you lose the middle term.",
+    10: "That's $5 \\times 2$. Squaring 5 means $5 \\times 5$.",
+  }}
 >
-Evaluate $(a + b)^2$ at $a = 2$ and $b = 3$. Add *first*, then square the result.
-
-**What is the value?**
+What does $(a + b)^2$ come to when $a = 2$ and $b = 3$?
 </StepCheck>
 
-<Step title="Where this goes next">
-You can now take an expression and reshape it: distribute, factor, collect like terms, and prove you didn't break it by substituting. Every later lesson leans on this. Solving an equation will mean rewriting it into a shape you can read off; deriving the quadratic formula will be one long chain of legal rewrites.
+<StepCheck
+  id="same-value-different-shape#x-term-of-x-plus-5-squared"
+  title="Find the middle term"
+  prompt="The missing number is"
+  answer={10}
+  hint="Write it as $(x + 5)(x + 5)$. Which of the four products have a single $x$ in them?"
+  why="Two of the four products are $5x$, and together they make $10x$."
+  mistakes={{
+    5: "That's one of them. Each 5 multiplies the $x$ in the other bracket, so it happens twice.",
+    25: "That's the plain number at the end, $5 \\times 5$.",
+    0: "Try it with $x = 10$. $15^2$ is 225, and $100 + 25$ is only 125. The middle term is the other 100.",
+  }}
+>
+$$
+(x + 5)^2 = x^2 + \text{?}\,x + 25
+$$
 
-`g(f(x))` is one layer of a neural network wired into the next. `log(∏) = ∑(log)` is why a million tiny probabilities don't sink training. Everything in this module is those two facts at scale, and rewriting expressions without changing their value is the ground they stand on.
-</Step>
+What number goes in front of the $x$?
+</StepCheck>

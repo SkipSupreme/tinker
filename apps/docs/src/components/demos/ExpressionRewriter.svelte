@@ -1,619 +1,202 @@
 <script lang="ts">
-  // ─── AST Types ───────────────────────────────────────────────────────────────
+  /**
+   * Algebra line by line, the way it goes on paper. Every line has its value
+   * next to it. A legal move leaves that column alone, and a wrong one shows up
+   * in it straight away, so wrong moves are on offer too.
+   */
+  import { Tex } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { gcd, plain, sum, term } from './algebra';
 
-  type Expr =
-    | { kind: 'num'; value: number }
-    | { kind: 'term'; coef: number; varName: string }  // e.g. 3x, -x
-    | { kind: 'op'; op: '+' | '-' | '*'; left: Expr; right: Expr };
+  /** One signed piece of a sum: 6x, -4, or a bracket such as 3(2x + 5). */
+  interface Piece {
+    k: number;
+    letter?: string;
+    inside?: [Piece, Piece];
+  }
+  type Line = Piece[];
 
-  // ─── Presets ─────────────────────────────────────────────────────────────────
+  const EXAMPLES: { letter: string; start: Line }[] = [
+    { letter: 'x', start: [{ k: 3, inside: [{ k: 2, letter: 'x' }, { k: 5 }] }, { k: -1, inside: [{ k: 1, letter: 'x' }, { k: -4 }] }] },
+    { letter: 'x', start: [{ k: 2, inside: [{ k: 3, letter: 'x' }, { k: -1 }] }, { k: -4 }] },
+    { letter: 'a', start: [{ k: 7, letter: 'a' }, { k: -3 }, { k: -5, letter: 'a' }, { k: 9 }] },
+  ];
+  const MOST_LINES = 8;
 
-  interface Preset {
-    label: string;
-    expr: Expr;
-    xVal: number;
+  const value = (line: Line, at: number): number =>
+    line.reduce((total, p) => total + p.k * (p.inside ? value(p.inside, at) : p.letter ? at : 1), 0);
+  const write = (p: Piece): string =>
+    p.inside ? term(String(p.k), `(${writeLine(p.inside)})`) : p.letter ? term(String(p.k), p.letter) : String(p.k);
+  const writeLine = (line: Line): string => sum(...line.map(write));
+
+  const times = (k: number, p: Piece): Piece => ({ ...p, k: k * p.k });
+  const match = (a: Piece, b: Piece): boolean => !a.inside && !b.inside && a.letter === b.letter;
+  const hasPair = (line: Line): boolean => line.some((p, i) => line.some((q, j) => j > i && match(p, q)));
+
+  /** The right way to open a bracket next to the way people get it wrong. */
+  function openings({ k, inside }: Piece): Line[] {
+    const [first, second] = inside!;
+    const right = [times(k, first), times(k, second)];
+    // Skips the second term. With a minus in front, forgets to flip it.
+    const wrong = [times(k, first), times(k > 0 ? 1 : -k, second)];
+    // Not always in the same order, or people would learn where to tap.
+    return k % 2 === 1 ? [wrong, right] : [right, wrong];
   }
 
-  function makePresets(): Preset[] {
-    // 3·(2x + 5) − (x − 4)  →  evaluates at x=2 as 3*(4+5)-(2-4) = 27+2 = 29
-    const p1: Expr = {
-      kind: 'op', op: '-',
-      left: {
-        kind: 'op', op: '*',
-        left: { kind: 'num', value: 3 },
-        right: {
-          kind: 'op', op: '+',
-          left: { kind: 'term', coef: 2, varName: 'x' },
-          right: { kind: 'num', value: 5 }
-        }
-      },
-      right: {
-        kind: 'op', op: '-',
-        left: { kind: 'term', coef: 1, varName: 'x' },
-        right: { kind: 'num', value: 4 }
-      }
-    };
+  let paper: HTMLDivElement;
+  let example = $state(0);
+  let lines = $state.raw<Line[]>([EXAMPLES[0].start]);
+  let at = $state(2);
+  /** Where in the last line they tapped: a bracket to open, or the first of a pair. */
+  let held = $state<number | null>(null);
+  let unlike = $state(false);
+  /** The bracket they opened the wrong way. */
+  let slip = $state.raw<Piece | null>(null);
+  const finished = new Set<number>();
 
-    // 2·(3x − 1) − 4  →  at x=2: 2*(6-1)-4 = 10-4 = 6
-    const p2: Expr = {
-      kind: 'op', op: '-',
-      left: {
-        kind: 'op', op: '*',
-        left: { kind: 'num', value: 2 },
-        right: {
-          kind: 'op', op: '-',
-          left: { kind: 'term', coef: 3, varName: 'x' },
-          right: { kind: 'num', value: 1 }
-        }
-      },
-      right: { kind: 'num', value: 4 }
-    };
+  const letter = $derived(EXAMPLES[example].letter);
+  const live = $derived(lines[lines.length - 1]);
+  const truth = $derived(value(lines[0], at));
+  const values = $derived(lines.map((line) => value(line, at)));
+  const holding = $derived(held === null ? null : live[held]);
+  const brackets = $derived(live.some((p) => p.inside));
+  const pairs = $derived(hasPair(live));
+  const shared = $derived(live.length > 1 ? live.reduce((g, p) => gcd(g, p.k), 0) : 1);
 
-    // 4a + 7 − 2a + 3  →  at a=2: 8+7-4+3 = 14
-    const p3: Expr = {
-      kind: 'op', op: '+',
-      left: {
-        kind: 'op', op: '-',
-        left: {
-          kind: 'op', op: '+',
-          left: { kind: 'term', coef: 4, varName: 'a' },
-          right: { kind: 'num', value: 7 }
-        },
-        right: { kind: 'term', coef: 2, varName: 'a' }
-      },
-      right: { kind: 'num', value: 3 }
-    };
-
-    return [
-      { label: '3(2x+5) − (x−4)', expr: p1, xVal: 2 },
-      { label: '2(3x−1) − 4',     expr: p2, xVal: 2 },
-      { label: '4a+7 − 2a+3',     expr: p3, xVal: 2 },
-    ];
+  function choose(i: number) {
+    example = i;
+    lines = [EXAMPLES[i].start];
+    letGo();
   }
 
-  const PRESETS = makePresets();
-
-  // ─── Evaluator ───────────────────────────────────────────────────────────────
-
-  function evaluate(e: Expr, varVal: number, varName: string): number {
-    if (e.kind === 'num') return e.value;
-    if (e.kind === 'term') return e.coef * varVal;
-    const l = evaluate(e.left, varVal, varName);
-    const r = evaluate(e.right, varVal, varName);
-    if (e.op === '+') return l + r;
-    if (e.op === '-') return l - r;
-    return l * r;
+  function letGo() {
+    held = null;
+    unlike = false;
+    slip = null;
   }
 
-  // ─── Pretty-printer ──────────────────────────────────────────────────────────
+  function writeNext(line: Line) {
+    lines = [lines[0], ...lines.slice(1).slice(2 - MOST_LINES), line];
+    letGo();
+    if (line.some((p) => p.inside) || hasPair(line) || value(line, at) !== truth || finished.has(example)) return;
+    finished.add(example);
+    celebrateCorrect(paper);
+  }
 
-  function pretty(e: Expr, parentOp?: string, side?: 'left' | 'right'): string {
-    if (e.kind === 'num') return String(e.value);
-    if (e.kind === 'term') {
-      if (e.coef === 1) return e.varName;
-      if (e.coef === -1) return '-' + e.varName;
-      return String(e.coef) + e.varName;
+  function tap(i: number) {
+    const piece = live[i];
+    const first = held;
+    unlike = false;
+    held = first === i ? null : i;
+    if (first === null || first === i || piece.inside || live[first].inside) return;
+    if (!match(live[first], piece)) {
+      unlike = true;
+      return;
     }
-    const lStr = pretty(e.left, e.op, 'left');
-    const rStr = pretty(e.right, e.op, 'right');
-    let inner = '';
-    if (e.op === '*') {
-      inner = lStr + '·' + rStr;
-    } else {
-      inner = lStr + ' ' + e.op + ' ' + rStr;
-    }
-    // Parenthesise when needed for unambiguous display
-    const needParens =
-      (parentOp === '*' && (e.op === '+' || e.op === '-')) ||
-      (parentOp === '-' && side === 'right' && (e.op === '+' || e.op === '-'));
-    return needParens ? '(' + inner + ')' : inner;
+    const [keep, drop] = [Math.min(first, i), Math.max(first, i)];
+    writeNext(live.map((p, j) => (j === keep ? { ...p, k: live[keep].k + live[drop].k } : p)).filter((_, j) => j !== drop));
   }
 
-  // ─── Deep-clone ──────────────────────────────────────────────────────────────
-
-  function clone(e: Expr): Expr {
-    if (e.kind === 'num') return { ...e };
-    if (e.kind === 'term') return { ...e };
-    return { kind: 'op', op: e.op, left: clone(e.left), right: clone(e.right) };
+  function open(pieces: Line) {
+    const i = held!;
+    const bracket = live[i];
+    writeNext([...live.slice(0, i), ...pieces, ...live.slice(i + 1)]);
+    if (value(lines[lines.length - 1], at) !== truth) slip = bracket;
   }
 
-  // ─── Rewrite Rules ───────────────────────────────────────────────────────────
-
-  // Returns null if the rule doesn't apply; otherwise the new subtree
-  function tryDistribute(e: Expr): Expr | null {
-    if (e.kind !== 'op' || e.op !== '*') return null;
-    const { left, right } = e;
-    // a * (b ± c)
-    if (right.kind === 'op' && (right.op === '+' || right.op === '-')) {
-      const a = clone(left);
-      return {
-        kind: 'op', op: right.op,
-        left:  { kind: 'op', op: '*', left: a, right: clone(right.left) },
-        right: { kind: 'op', op: '*', left: clone(left), right: clone(right.right) }
-      };
-    }
-    // (b ± c) * a  — less common but valid
-    if (left.kind === 'op' && (left.op === '+' || left.op === '-')) {
-      const a = clone(right);
-      return {
-        kind: 'op', op: left.op,
-        left:  { kind: 'op', op: '*', left: clone(left.left), right: a },
-        right: { kind: 'op', op: '*', left: clone(left.right), right: clone(right) }
-      };
-    }
-    return null;
-  }
-
-  // Fold a * b where both are constants (num nodes) into a single num
-  function tryFoldMul(e: Expr): Expr | null {
-    if (e.kind !== 'op' || e.op !== '*') return null;
-    // num * term -> term with updated coef
-    if (e.left.kind === 'num' && e.right.kind === 'term') {
-      return { kind: 'term', coef: e.left.value * e.right.coef, varName: e.right.varName };
-    }
-    if (e.right.kind === 'num' && e.left.kind === 'term') {
-      return { kind: 'term', coef: e.right.value * e.left.coef, varName: e.left.varName };
-    }
-    if (e.left.kind === 'num' && e.right.kind === 'num') {
-      return { kind: 'num', value: e.left.value * e.right.value };
-    }
-    return null;
-  }
-
-  // Check if two exprs are "like terms" (can be combined under + or -)
-  function likeTermInfo(
-    a: Expr, b: Expr, op: '+' | '-'
-  ): Expr | null {
-    // num + num
-    if (a.kind === 'num' && b.kind === 'num') {
-      const val = op === '+' ? a.value + b.value : a.value - b.value;
-      return { kind: 'num', value: val };
-    }
-    // term + term (same varName)
-    if (a.kind === 'term' && b.kind === 'term' && a.varName === b.varName) {
-      const coef = op === '+' ? a.coef + b.coef : a.coef - b.coef;
-      if (coef === 0) return { kind: 'num', value: 0 };
-      return { kind: 'term', coef, varName: a.varName };
-    }
-    return null;
-  }
-
-  function tryCombine(e: Expr): Expr | null {
-    if (e.kind !== 'op' || (e.op !== '+' && e.op !== '-')) return null;
-    const combined = likeTermInfo(e.left, e.right, e.op);
-    if (combined !== null) return combined;
-    return null;
-  }
-
-  // Factor: a*b + a*c → a*(b+c)  or  num*x + num2*x → (num+num2)*x (handled by combine)
-  function tryFactor(e: Expr): Expr | null {
-    if (e.kind !== 'op' || (e.op !== '+' && e.op !== '-')) return null;
-    const { left, right, op } = e;
-    if (left.kind !== 'op' || left.op !== '*') return null;
-    if (right.kind !== 'op' || right.op !== '*') return null;
-    // Check if left.left == right.left (same num factor)
-    const la = left.left; const lb = left.right;
-    const ra = right.left; const rb = right.right;
-    if (la.kind === 'num' && ra.kind === 'num' && la.value === ra.value) {
-      return {
-        kind: 'op', op: '*',
-        left: clone(la),
-        right: { kind: 'op', op, left: clone(lb), right: clone(rb) }
-      };
-    }
-    return null;
-  }
-
-  // ─── Apply rule to node identified by path ────────────────────────────────────
-
-  type Path = ('left' | 'right')[];
-
-  function getAt(e: Expr, path: Path): Expr {
-    let cur: Expr = e;
-    for (const step of path) {
-      if (cur.kind !== 'op') throw new Error('bad path');
-      cur = cur[step];
-    }
-    return cur;
-  }
-
-  type RuleId = 'distribute' | 'combine' | 'foldMul' | 'factor';
-
-  function applyAt(root: Expr, path: Path, rule: RuleId): Expr {
-    if (path.length === 0) {
-      const node = getAt(root, []);
-      let result: Expr | null = null;
-      if (rule === 'distribute') result = tryDistribute(node);
-      if (rule === 'combine')   result = tryCombine(node);
-      if (rule === 'foldMul')   result = tryFoldMul(node);
-      if (rule === 'factor')    result = tryFactor(node);
-      return result ?? root;
-    }
-    const [step, ...rest] = path;
-    if (root.kind !== 'op') return root;
-    if (step === 'left') {
-      return { ...clone(root), left: applyAt(root.left, rest, rule) };
-    } else {
-      return { ...clone(root), right: applyAt(root.right, rest, rule) };
-    }
-  }
-
-  // ─── Available rules for a node ──────────────────────────────────────────────
-
-  interface AvailableRule {
-    id: RuleId;
-    label: string;
-    desc: string;
-  }
-
-  function rulesForNode(e: Expr): AvailableRule[] {
-    const rules: AvailableRule[] = [];
-    if (tryDistribute(e)) rules.push({
-      id: 'distribute',
-      label: 'Distribute',
-      desc: 'Expand: a·(b±c) → a·b ± a·c'
-    });
-    if (tryCombine(e)) rules.push({
-      id: 'combine',
-      label: 'Combine like terms',
-      desc: 'Merge matching terms into one'
-    });
-    if (tryFoldMul(e)) rules.push({
-      id: 'foldMul',
-      label: 'Simplify product',
-      desc: 'Multiply the constants together'
-    });
-    if (tryFactor(e)) rules.push({
-      id: 'factor',
-      label: 'Factor out',
-      desc: 'Reverse distribute: a·b ± a·c → a·(b±c)'
-    });
-    return rules;
-  }
-
-  // Check if any rule is applicable anywhere in tree
-  function anyRuleApplies(e: Expr): boolean {
-    const local = rulesForNode(e);
-    if (local.length > 0) return true;
-    if (e.kind === 'op') {
-      return anyRuleApplies(e.left) || anyRuleApplies(e.right);
-    }
-    return false;
-  }
-
-  // ─── SVG Tree Layout ─────────────────────────────────────────────────────────
-
-  const NODE_R = 22;     // node circle radius
-  const V_GAP  = 64;     // vertical spacing between levels
-  const H_GAP  = 14;     // horizontal gap between leaf slots
-
-  interface LayoutNode {
-    id: string;
-    expr: Expr;
-    path: Path;
-    x: number;
-    y: number;
-    label: string;
-    parentId: string | null;
-    rules: AvailableRule[];
-  }
-
-  let idSeq = 0;
-  function buildLayout(e: Expr, path: Path, depth: number, parentId: string | null): LayoutNode[] {
-    const myId = 'n' + idSeq++;
-    const nodes: LayoutNode[] = [];
-    const label = nodeLabel(e);
-    const rules = rulesForNode(e);
-
-    if (e.kind === 'op') {
-      idSeq; // already incremented
-      const leftNodes  = buildLayout(e.left,  [...path, 'left'],  depth + 1, myId);
-      const rightNodes = buildLayout(e.right, [...path, 'right'], depth + 1, myId);
-      nodes.push(...leftNodes, ...rightNodes);
-      const leftRoot  = leftNodes[leftNodes.length - 1];   // last pushed = the root of left subtree
-      const rightRoot = rightNodes[rightNodes.length - 1];
-      const mx = (leftRoot.x + rightRoot.x) / 2;
-      nodes.push({ id: myId, expr: e, path, x: mx, y: depth * V_GAP, label, parentId, rules });
-    } else {
-      // Leaf: assign x later during final pass
-      nodes.push({ id: myId, expr: e, path, x: 0, y: depth * V_GAP, label, parentId, rules });
-    }
-    return nodes;
-  }
-
-  function nodeLabel(e: Expr): string {
-    if (e.kind === 'num') return String(e.value);
-    if (e.kind === 'term') {
-      if (e.coef === 1) return e.varName;
-      if (e.coef === -1) return '-' + e.varName;
-      return e.coef + e.varName;
-    }
-    return e.op === '*' ? '×' : e.op;
-  }
-
-  function layout(root: Expr): { nodes: LayoutNode[]; width: number; height: number } {
-    idSeq = 0;
-    const raw = buildLayout(root, [], 0, null);
-
-    // Assign x to leaves in order
-    const leaves = raw.filter(n => n.expr.kind !== 'op');
-    const leafW = NODE_R * 2 + H_GAP;
-    leaves.forEach((leaf, i) => { leaf.x = i * leafW + NODE_R + H_GAP; });
-
-    // Bottom-up: fix x of internal nodes to be midpoint of children
-    const byId = new Map(raw.map(n => [n.id, n]));
-    // Process nodes from deepest to shallowest
-    const sorted = [...raw].sort((a, b) => b.y - a.y);
-    for (const n of sorted) {
-      if (n.expr.kind === 'op') {
-        // find children (nodes whose parentId === n.id)
-        const children = raw.filter(c => c.parentId === n.id);
-        if (children.length > 0) {
-          n.x = children.reduce((sum, c) => sum + c.x, 0) / children.length;
-        }
-      }
-    }
-
-    const maxX = Math.max(...raw.map(n => n.x)) + NODE_R + H_GAP;
-    const maxY = Math.max(...raw.map(n => n.y)) + NODE_R * 2 + 16;
-    return { nodes: raw, width: maxX, height: maxY };
-  }
-
-  // ─── State ───────────────────────────────────────────────────────────────────
-
-  let presetIdx = $state(0);
-  let expr = $state<Expr>(clone(PRESETS[0].expr));
-  let selectedPath = $state<Path | null>(null);
-  let history = $state<Expr[]>([]);
-  let animKey = $state(0); // bump to trigger CSS transition
-
-  const preset = $derived(PRESETS[presetIdx]);
-  const xVal = $derived(preset.xVal);
-  const varName = $derived(inferVar(expr));
-
-  function inferVar(e: Expr): string {
-    if (e.kind === 'term') return e.varName;
-    if (e.kind === 'op') {
-      return inferVar(e.left) || inferVar(e.right);
-    }
-    return 'x';
-  }
-
-  const currentValue = $derived(evaluate(expr, xVal, varName));
-  const canonicalValue = $derived(evaluate(PRESETS[presetIdx].expr, xVal, varName));
-
-  const linearForm = $derived(pretty(expr));
-  const simplified = $derived(!anyRuleApplies(expr));
-
-  const treeLayout = $derived(layout(expr));
-
-  const selectedNode = $derived(
-    selectedPath !== null
-      ? treeLayout.nodes.find(n => pathEq(n.path, selectedPath!)) ?? null
-      : null
-  );
-
-  const availableRules = $derived(selectedNode ? rulesForNode(selectedNode.expr) : []);
-
-  function pathEq(a: Path, b: Path): boolean {
-    if (a.length !== b.length) return false;
-    return a.every((s, i) => s === b[i]);
-  }
-
-  // ─── Actions ─────────────────────────────────────────────────────────────────
-
-  function selectNode(path: Path) {
-    if (selectedPath && pathEq(selectedPath, path)) {
-      selectedPath = null;
-    } else {
-      selectedPath = path;
-    }
-  }
-
-  function applyRule(rule: RuleId) {
-    if (selectedPath === null) return;
-    history = [...history, clone(expr)];
-    expr = applyAt(expr, selectedPath, rule);
-    selectedPath = null;
-    animKey++;
+  function takeOut() {
+    const [first, second] = live.map((p) => ({ ...p, k: p.k / shared }));
+    writeNext([{ k: shared, inside: [first, second] }]);
   }
 
   function undo() {
-    if (history.length === 0) return;
-    expr = history[history.length - 1];
-    history = history.slice(0, -1);
-    selectedPath = null;
-    animKey++;
-  }
-
-  function reset() {
-    expr = clone(PRESETS[presetIdx].expr);
-    history = [];
-    selectedPath = null;
-    animKey++;
-  }
-
-  function switchPreset(idx: number) {
-    presetIdx = idx;
-    expr = clone(PRESETS[idx].expr);
-    history = [];
-    selectedPath = null;
-    animKey++;
-  }
-
-  // ─── SVG sizing ──────────────────────────────────────────────────────────────
-
-  const SVG_PAD = 16;
-  const svgWidth  = $derived(Math.max(treeLayout.width  + SVG_PAD * 2, 280));
-  const svgHeight = $derived(Math.max(treeLayout.height + SVG_PAD,     120));
-
-  // Clickable = has at least one rule OR its parent does (we let user click any node)
-  // Actually: click any node; the panel shows only applicable rules.
-  // Highlight clickable = nodes where rules apply
-  function isClickable(n: LayoutNode): boolean {
-    return n.rules.length > 0;
-  }
-
-  function nodeColor(n: LayoutNode): string {
-    if (selectedNode && pathEq(n.path, selectedNode.path)) return 'var(--ink-red)';
-    if (n.expr.kind === 'op') return 'var(--ink-sea)';
-    if (n.expr.kind === 'term') return 'var(--ink-coral)';
-    return 'var(--ink-sun)';
-  }
-
-  function nodeFg(n: LayoutNode): string {
-    // Always white-ish on saturated bg
-    return 'var(--on-color-fg)';
+    lines = lines.slice(0, -1);
+    letGo();
   }
 </script>
 
 <div class="widget">
-  <!-- Preset picker -->
-  <div class="toolbar" role="group" aria-label="Choose expression">
-    {#each PRESETS as p, i}
-      <button
-        class="preset-btn"
-        class:active={presetIdx === i}
-        onclick={() => switchPreset(i)}
-        aria-pressed={presetIdx === i}
-      >{p.label}</button>
+  <div class="examples" role="group" aria-label="Expression">
+    {#each EXAMPLES as { start }, i}
+      <button type="button" class="example" aria-pressed={example === i} onclick={() => choose(i)}><Tex math={writeLine(start)} /></button>
     {/each}
   </div>
 
-  <!-- SVG Tree -->
-  <div class="stage" aria-label="Expression tree diagram">
-    {#key animKey}
-      <svg
-        class="tree-svg"
-        viewBox="{-SVG_PAD} {-SVG_PAD} {svgWidth} {svgHeight}"
-        width={svgWidth}
-        height={svgHeight}
-        aria-hidden="true"
-      >
-        <!-- Edges -->
-        {#each treeLayout.nodes as n}
-          {#if n.parentId !== null}
-            {@const parent = treeLayout.nodes.find(p => p.id === n.parentId)}
-            {#if parent}
-              <line
-                x1={parent.x} y1={parent.y}
-                x2={n.x}      y2={n.y}
-                stroke="color-mix(in srgb, var(--site-fg) 22%, transparent)"
-                stroke-width="2"
-              />
+  <div class="stage" bind:this={paper}>
+    <div class="paper">
+      <p class="column">at <Tex math={`${letter} = ${at}`} /></p>
+      <ol>
+        {#each lines as line, n}
+          <li>
+            {#if n < lines.length - 1 || slip || !(brackets || pairs)}
+              <span class="line"><Tex math={writeLine(line)} /></span>
+            {:else}
+              <span class="line live">
+                {#each line as piece, i}
+                  <button
+                    type="button"
+                    class="piece"
+                    aria-label={`${piece.inside ? 'Open' : 'Pick'} ${write(piece)}`}
+                    aria-pressed={held === i}
+                    onclick={() => tap(i)}
+                  ><Tex math={i === 0 ? write(piece) : `${piece.k < 0 ? '-' : '+'}\\;${write({ ...piece, k: Math.abs(piece.k) })}`} /></button>
+                {/each}
+              </span>
             {/if}
-          {/if}
+            <span class={['value', { wrong: values[n] !== truth }]}>
+              {#if values[n] !== truth}<span aria-hidden="true">✗&nbsp;</span>{/if}{plain(values[n])}
+            </span>
+          </li>
         {/each}
-
-        <!-- Nodes -->
-        {#each treeLayout.nodes as n}
-          {@const clickable = isClickable(n)}
-          {@const isSelected = selectedNode !== null && pathEq(n.path, selectedNode.path)}
-          <g
-            class="tree-node"
-            class:clickable
-            class:selected={isSelected}
-            onclick={() => selectNode(n.path)}
-            onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n.path); }}}
-            role="button"
-            tabindex={clickable ? 0 : -1}
-            aria-label="{n.label} node{clickable ? ', click to apply rewrite' : ''}"
-            aria-pressed={isSelected}
-          >
-            <!-- Hover ring for clickable nodes -->
-            {#if clickable && !isSelected}
-              <circle
-                cx={n.x} cy={n.y}
-                r={NODE_R + 4}
-                fill="none"
-                stroke="color-mix(in srgb, var(--ink-sea) 35%, transparent)"
-                stroke-width="2"
-                stroke-dasharray="4 3"
-                class="pulse-ring"
-              />
-            {/if}
-            <circle
-              cx={n.x} cy={n.y}
-              r={NODE_R}
-              fill={nodeColor(n)}
-              stroke={isSelected ? 'var(--on-color-fg)' : 'none'}
-              stroke-width={isSelected ? 2 : 0}
-              style="filter: drop-shadow(0 2px 6px color-mix(in srgb, {nodeColor(n)} 50%, transparent))"
-            />
-            <text
-              x={n.x} y={n.y}
-              text-anchor="middle"
-              dominant-baseline="central"
-              font-family="var(--font-mono)"
-              font-size={n.label.length > 3 ? '10' : '13'}
-              font-weight="600"
-              fill={nodeFg(n)}
-              pointer-events="none"
-            >{n.label}</text>
-          </g>
-        {/each}
-      </svg>
-    {/key}
+      </ol>
+    </div>
   </div>
 
-  <!-- Readout -->
-  <div class="readout" aria-live="polite">
-    <!-- Invariant value -->
-    <div class="invariant">
-      <span class="invariant-label">Invariant</span>
-      <span class="invariant-eq">value at {varName} = {xVal}</span>
-      <span class="invariant-val">{currentValue}</span>
-      {#if Math.abs(currentValue - canonicalValue) > 0.001}
-        <span class="invariant-warn" role="alert">Changed! (expected {canonicalValue})</span>
-      {/if}
-    </div>
-
-    <!-- Linear expression -->
-    <div class="linear-expr">
-      <span class="expr-label">Expression:</span>
-      <span class="expr-text">{linearForm}</span>
-    </div>
-
-    <!-- Simplified badge -->
-    {#if simplified}
-      <div class="simplified-badge" role="status" aria-live="polite">
-        Fully simplified &#10003;
-      </div>
-    {/if}
-  </div>
-
-  <!-- Rule panel -->
-  <div class="rule-panel">
-    {#if selectedNode === null}
-      <p class="hint">
-        {#if simplified}
-          No more rewrites available. The expression is fully simplified.
+  <div class="say" role="status">
+    {#if slip}
+      <p>
+        This line gives {plain(value(live, at))} and the one above it gives {plain(truth)}, so they are different expressions.
+        {#if slip.k > 0}
+          The <Tex math={String(slip.k)} /> multiplies both terms, and the <Tex math={write(slip.inside![1])} /> got skipped.
         {:else}
-          Click a node to see available rewrite rules.
-          Dashed-ring nodes have rules ready to apply.
+          The minus flips both terms, and the <Tex math={write(slip.inside![1])} /> got skipped.
         {/if}
       </p>
-    {:else if availableRules.length === 0}
-      <p class="hint">No rewrite rules apply to this node. Try a parent or sibling.</p>
+      <button type="button" class="go" onclick={undo}>Take it back</button>
+    {:else if holding?.inside}
+      <p>What does <Tex math={write(holding)} /> open into?</p>
+      {#each openings(holding) as pieces}
+        <button type="button" class="go" onclick={() => open(pieces)}><Tex math={writeLine(pieces)} /></button>
+      {/each}
+    {:else if unlike}
+      <p>One of those counts <Tex math={letter} />'s and the other is a plain number, so they stay apart.</p>
+    {:else if holding && !live.some((p) => p !== holding && match(p, holding))}
+      <p>Nothing out here matches that one yet. There is something for it inside the bracket.</p>
+    {:else if holding}
+      <p>Now tap the other {#if holding.letter}term with <Tex math={letter} />{:else}plain number{/if}.</p>
+    {:else if brackets && pairs}
+      <p>Tap a bracket to multiply it out, or two terms that match to add them.</p>
+    {:else if brackets && live.length === 1}
+      <p>That was the same move backwards. Tap the bracket and it opens again.</p>
+    {:else if brackets}
+      <p>Tap a bracket to multiply it out.</p>
+    {:else if pairs}
+      <p>No brackets left. Tap two terms that match to add them.</p>
     {:else}
-      <div class="rules-list" role="group" aria-label="Available rewrite rules">
-        {#each availableRules as rule}
-          <button class="rule-btn" onclick={() => applyRule(rule.id)}>
-            <span class="rule-name">{rule.label}</span>
-            <span class="rule-desc">{rule.desc}</span>
-          </button>
-        {/each}
-      </div>
+      <p>As short as it gets. The same number, {lines.length} ways. Try another <Tex math={letter} />.</p>
+      {#if shared > 1}
+        <button type="button" class="go" onclick={takeOut}>Take out the <Tex math={String(shared)} /></button>
+      {/if}
     {/if}
+  </div>
 
-    <div class="action-row">
-      <button class="action-btn" onclick={undo} disabled={history.length === 0} aria-label="Undo last rewrite">
-        &larr; Undo
-      </button>
-      <button class="action-btn" onclick={reset} aria-label="Reset to original expression">
-        Reset
-      </button>
-    </div>
+  <div class="controls">
+    <label class="slider">
+      <span class="name"><Tex math={`${letter} = ${at}`} /></span>
+      <input type="range" min="-5" max="5" step="1" bind:value={at} aria-label={`Value of ${letter}`} />
+    </label>
+    <button type="button" class="quiet" onclick={undo} disabled={lines.length === 1}>Undo</button>
+    <button type="button" class="quiet" onclick={() => choose(example)}>Start over</button>
   </div>
 </div>
 
@@ -621,293 +204,138 @@
   .widget {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: 0.9rem;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
+  }
+  button {
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--site-fg);
+    padding: 0.35rem 0.7rem;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--ink-orange);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
-  /* ── Toolbar ── */
-  .toolbar {
+  .examples {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.5rem;
   }
-
-  .preset-btn {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    padding: 0.3rem 0.65rem;
+  .example {
     border-radius: var(--radius-pill);
-    border: 1.5px solid var(--site-border);
-    background: transparent;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-    line-height: 1.3;
+  }
+  .example[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--ink-sea-text);
+    color: var(--on-ink);
   }
 
-  .preset-btn:hover {
-    border-color: var(--ink-sea);
-    color: var(--site-fg);
-  }
-
-  .preset-btn.active {
-    background: var(--ink-sea);
-    border-color: var(--ink-sea);
-    color: var(--on-color-fg);
-    font-weight: 600;
-  }
-
-  /* ── Stage ── */
   .stage {
-    width: 100%;
     background: var(--demo-stage);
     border-radius: var(--radius-lg);
-    overflow-x: auto;
-    overflow-y: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 100px;
-    padding: 0.5rem 0;
+    padding: 0.75rem clamp(0.6rem, 3vw, 1.5rem) 1rem;
   }
-
-  .tree-svg {
-    display: block;
-    max-width: 100%;
-    overflow: visible;
+  .paper {
+    max-width: 32rem;
+    /* Room for the longest worked example, so the page holds still. */
+    min-height: 16.5rem;
+    margin: 0 auto;
   }
-
-  /* Node hover/click */
-  .tree-node {
-    cursor: default;
-    outline: none;
-  }
-
-  .tree-node.clickable {
-    cursor: pointer;
-  }
-
-  .tree-node.clickable circle:last-of-type {
-    transition: r 0.15s ease;
-  }
-
-  .tree-node.clickable:hover circle:last-of-type,
-  .tree-node.clickable:focus circle:last-of-type {
-    r: 25;
-  }
-
-  .pulse-ring {
-    animation: pulse-dash 2s linear infinite;
-  }
-
-  @keyframes pulse-dash {
-    to { stroke-dashoffset: -14; }
-  }
-
-  /* ── Readout ── */
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 0.6rem;
-  }
-
-  .invariant {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    background: color-mix(in srgb, var(--ink-teal) 12%, transparent);
-    border: 1.5px solid color-mix(in srgb, var(--ink-teal) 40%, transparent);
-    border-radius: var(--radius-md);
-    padding: 0.4rem 0.75rem;
-  }
-
-  .invariant-label {
-    font-family: var(--font-body);
-    font-size: 0.68rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--ink-teal);
-    background: color-mix(in srgb, var(--ink-teal) 18%, transparent);
-    border-radius: var(--radius-pill);
-    padding: 0.1rem 0.45rem;
-  }
-
-  .invariant-eq {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+  .column {
+    margin: 0 0 0.25rem;
+    text-align: right;
+    font-size: 0.9rem;
     color: var(--site-fg-muted);
-    flex: 1;
   }
-
-  .invariant-val {
-    font-family: var(--font-mono);
-    font-size: 1.3rem;
-    font-weight: 700;
-    color: var(--ink-teal);
-    line-height: 1;
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
   }
-
-  .invariant-warn {
-    font-family: var(--font-body);
-    font-size: 0.75rem;
-    color: var(--site-error);
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.6rem;
+    margin: 0;
+    border-top: 1px solid var(--site-border);
+    font-size: 1.1rem;
+  }
+  .live {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.35rem 0;
+  }
+  .piece {
+    padding: 0.2rem 0.55rem;
+    border-color: color-mix(in srgb, var(--ink-orange) 55%, transparent);
+    font-size: 1.1rem;
+  }
+  .piece[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--ink-orange-text);
+    color: var(--on-ink);
+  }
+  .value {
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
-  }
-
-  .linear-expr {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .expr-label {
-    font-family: var(--font-body);
-    font-size: 0.75rem;
-    color: var(--site-fg-muted);
+    color: var(--ink-teal-text);
     white-space: nowrap;
   }
-
-  .expr-text {
-    font-family: var(--font-mono);
-    font-size: 0.92rem;
-    color: var(--site-fg);
-    font-weight: 500;
+  .value.wrong {
+    color: var(--ink-red-text);
   }
 
-  .simplified-badge {
-    display: inline-flex;
+  .say {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.3rem;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--ink-teal);
-    background: color-mix(in srgb, var(--ink-teal) 12%, transparent);
-    border: 1.5px solid color-mix(in srgb, var(--ink-teal) 35%, transparent);
-    border-radius: var(--radius-pill);
-    padding: 0.25rem 0.75rem;
-    align-self: flex-start;
+    gap: 0.5rem 0.75rem;
+    min-height: 3rem;
   }
-
-  /* ── Rule panel ── */
-  .rule-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .hint {
+  .say p {
     margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
   }
-
-  .rules-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-
-  .rule-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.1rem;
-    padding: 0.5rem 0.85rem;
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    border: 1.5px solid color-mix(in srgb, var(--ink-red) 25%, transparent);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    text-align: left;
-    transition: background 0.15s, border-color 0.15s;
-  }
-
-  .rule-btn:hover {
-    background: color-mix(in srgb, var(--ink-red) 16%, transparent);
-    border-color: var(--ink-red);
-  }
-
-  .rule-name {
-    font-family: var(--font-body);
-    font-size: 0.85rem;
+  .go {
+    border-color: var(--ink-orange);
+    color: var(--ink-orange-text);
     font-weight: 600;
-    color: var(--ink-red);
+  }
+  .go:hover {
+    background: color-mix(in srgb, var(--ink-orange) 10%, transparent);
   }
 
-  .rule-desc {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--site-fg-muted);
-  }
-
-  /* ── Action row ── */
-  .action-row {
+  .controls {
     display: flex;
-    gap: 0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
   }
-
-  .action-btn {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    font-weight: 600;
-    padding: 0.3rem 0.8rem;
-    border-radius: var(--radius-pill);
-    border: 1.5px solid var(--site-border);
-    background: transparent;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  .slider {
+    flex: 1 1 16rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
   }
-
-  .action-btn:hover:not(:disabled) {
-    border-color: var(--site-fg);
-    color: var(--site-fg);
+  .slider input {
+    flex: 1;
   }
-
-  .action-btn:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-
-  /* ── Mobile ── */
-  @media (max-width: 520px) {
-    .preset-btn {
-      font-size: 0.66rem;
-      padding: 0.25rem 0.5rem;
-    }
-
-    .invariant-val {
-      font-size: 1.05rem;
-    }
-
-    .expr-text {
-      font-size: 0.82rem;
-    }
-
-    .rule-btn {
-      padding: 0.4rem 0.65rem;
-    }
-
-    .rule-desc {
-      font-size: 0.66rem;
-    }
-  }
-  /* Ambient status pulses pause under reduced motion (DESIGN.md: idle/ambient
-     loops stop; one-shot user feedback stays). */
-  @media (prefers-reduced-motion: reduce) {
-    .pulse-ring { animation: none; }
+  .name {
+    min-width: 3.6rem;
+    white-space: nowrap;
   }
 </style>

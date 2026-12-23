@@ -1,621 +1,269 @@
 <script lang="ts">
   /**
-   * LogScope — teaches log(∏pᵢ) = ∑log(pᵢ).
-   * Three probability markers on a log-scale strip.
-   * Multiply track detects IEEE-754 underflow to 0.
-   * Log-sum track stays finite. The moment they diverge is the lesson.
+   * Why a log turns multiplying into adding.
+   *   ruler      two lengths laid end to end on a log ruler: they multiply
+   *   logs       the same ruler with the log of every number written underneath
+   *   underflow  multiply 64 probabilities and hit 0, add their logs and don't
    */
+  import { Line, Mafs, MovablePoint, Point, Tex, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { tidy } from './algebra';
 
-  // ── State ─────────────────────────────────────────────────────────────────
+  type Mode = 'ruler' | 'logs' | 'underflow';
+  const { mode = 'logs' }: { mode?: Mode } = $props();
 
-  // Store each pᵢ as its base-10 exponent for stable log-scale dragging.
-  // exponent ∈ [-320, 0], p = 10^exponent.
-  let exps: number[] = $state([-1, -2, -1.3]); // ~ 0.1, 0.01, 0.05
+  const log = Math.log10;
 
-  const MIN_EXP = -320;
-  const MAX_EXP = 0; // p = 1
+  // --- ruler and logs. Across, the chart measures log10. Up, it measures pixels.
+  let a = $state(4);
+  let b = $state(5);
+  const endA = $derived(log(a));
+  const endB = $derived(log(a) + log(b));
 
-  function clampExp(e: number): number {
-    return Math.max(MIN_EXP, Math.min(MAX_EXP, e));
+  const TICKS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  const NUMBERED = [1, 2, 3, 5, 10, 20, 30, 50, 100];
+  const LOG_TICKS = Array.from({ length: 21 }, (_, i) => i / 10);
+
+  /** The log scale takes 52 pixels at the bottom, and everything else moves up. */
+  const lift = $derived(mode === 'logs' ? 52 : 0);
+  const ruler = $derived(lift + 40);
+  const rowB = $derived(lift + 94);
+  const rowA = $derived(lift + 144);
+  const tall = $derived(lift + 184);
+  const across: Vec2 = $derived(mode === 'logs' ? [-0.3, 2.1] : [-0.1, 2.1]);
+
+  /** 0 while the lesson step it sits in is hidden. */
+  let stageWidth = $state(700);
+  /** A bar's name goes above the middle of the bar, but never sticks out to the left of it. */
+  function nameAt(from: number, to: number): number {
+    const halfName = ((mode === 'logs' ? 62 : 14) * (across[1] - across[0])) / (stageWidth || 700);
+    return Math.max(from + halfName, (from + to) / 2);
   }
+  const nameOf = (n: number) => (mode === 'logs' ? `\\log ${n} = ${log(n).toFixed(3)}` : String(n));
 
-  function prob(e: number): number {
-    return Math.pow(10, e);
-  }
+  const whole = (x: number) => Math.min(10, Math.max(1, Math.round(10 ** x)));
+  const dragA: Constraint = ([x]) => [log(whole(x)), rowA];
+  const dragB: Constraint = ([x]) => [endA + log(whole(x - endA)), rowB];
+  /** An arrow key moves a handle to the next whole number, and those get closer together. */
+  const toNext = (n: number) => log((n + 1) / n);
 
-  // ── Derived computations ───────────────────────────────────────────────────
-
-  const p1 = $derived(prob(exps[0]));
-  const p2 = $derived(prob(exps[1]));
-  const p3 = $derived(prob(exps[2]));
-
-  const product = $derived(p1 * p2 * p3);
-
-  // true product in log space for checking
-  const trueLogProduct = $derived(exps[0] + exps[1] + exps[2]); // log10 sum
-
-  // JS multiplied to literal 0 while all inputs are positive
-  const underflowed = $derived(product === 0 && p1 > 0 && p2 > 0 && p3 > 0);
-
-  // Log-sum track (log10 for readability with the exponent display)
-  const logSum = $derived(Math.log10(p1) + Math.log10(p2) + Math.log10(p3));
-  // = exps[0] + exps[1] + exps[2] since log10(10^e) = e, but compute properly
-  const logSumActual = $derived(
-    exps[0] + exps[1] + exps[2]
-  );
-
-  // log10 of the JS product (breaks on underflow)
-  const logOfProduct = $derived(
-    underflowed
-      ? -Infinity
-      : product > 0
-        ? Math.log10(product)
-        : -Infinity
-  );
-
-  // Verdict
-  const verdict = $derived(
-    underflowed
-      ? `Product underflowed to 0. log₁₀(0) = −∞. Sum of logs = ${logSumActual.toFixed(2)} (exact).`
-      : `No underflow yet. Both tracks agree: ${logSumActual.toFixed(4)}`
-  );
-
-  // ── Formatting helpers ────────────────────────────────────────────────────
-
-  function fmtProb(p: number): string {
-    if (p >= 0.001) return p.toPrecision(3);
-    const e = Math.log10(p);
-    return `10^(${e.toFixed(1)})`;
-  }
-
-  function fmtProduct(p: number, uf: boolean): string {
-    if (uf) return '0  ← UNDERFLOW';
-    if (p >= 0.001) return p.toPrecision(3);
-    const e = Math.log10(p);
-    return `10^(${e.toFixed(2)})`;
-  }
-
-  function fmtLogOfProduct(val: number, uf: boolean): string {
-    if (uf) return '−∞  (broken)';
-    if (!Number.isFinite(val)) return '−∞';
-    return val.toFixed(4);
-  }
-
-  // ── SVG strip geometry ────────────────────────────────────────────────────
-
-  const STRIP_W = 600;
-  const STRIP_H = 72;
-  const MARKER_R = 10;
-  const TICK_EXPS = [0, -50, -100, -150, -200, -250, -300];
-
-  function expToX(e: number): number {
-    // maps [MIN_EXP, MAX_EXP] → [MARKER_R, STRIP_W - MARKER_R]
-    const frac = (e - MIN_EXP) / (MAX_EXP - MIN_EXP);
-    return MARKER_R + frac * (STRIP_W - 2 * MARKER_R);
-  }
-
-  function xToExp(x: number): number {
-    const frac = (x - MARKER_R) / (STRIP_W - 2 * MARKER_R);
-    return MIN_EXP + frac * (MAX_EXP - MIN_EXP);
-  }
-
-  // ── Drag logic ────────────────────────────────────────────────────────────
-
-  let dragging: number | null = $state(null);
-  let svgEl: SVGSVGElement | null = $state(null);
-
-  function getClientX(e: MouseEvent | TouchEvent): number {
-    if ('touches' in e && e.touches.length > 0) return e.touches[0].clientX;
-    if ('clientX' in e) return e.clientX;
-    return 0;
-  }
-
-  function svgX(clientX: number): number {
-    if (!svgEl) return 0;
-    const rect = svgEl.getBoundingClientRect();
-    return ((clientX - rect.left) / rect.width) * STRIP_W;
-  }
-
-  function onPointerDown(idx: number, e: MouseEvent | TouchEvent) {
-    e.preventDefault();
-    dragging = idx;
-  }
-
-  function onPointerMove(e: MouseEvent | TouchEvent) {
-    if (dragging === null) return;
-    const cx = getClientX(e);
-    const x = svgX(cx);
-    const newExp = clampExp(xToExp(x));
-    exps = exps.map((v, i) => (i === dragging ? newExp : v));
-  }
-
-  function onPointerUp() {
-    dragging = null;
-  }
-
-  // ── Keyboard stepper ─────────────────────────────────────────────────────
-
-  function onKeyDown(idx: number, e: KeyboardEvent) {
-    const step = e.shiftKey ? 10 : 1;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      exps = exps.map((v, i) => (i === idx ? clampExp(v - step) : v));
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      exps = exps.map((v, i) => (i === idx ? clampExp(v + step) : v));
-    }
-  }
-
-  // ── Preset buttons ────────────────────────────────────────────────────────
-
-  function pushSmall() {
-    exps = [-200, -200, -200]; // product = 10^-600 → underflows
-  }
-
-  function resetValues() {
-    exps = [-1, -2, -1.3];
-  }
-
-  // ── Marker colors ─────────────────────────────────────────────────────────
-
-  const MARKER_COLORS = [
-    'var(--ink-sun)',
-    'var(--ink-teal)',
-    'var(--ink-red)',
-  ];
-
-  const LABELS = ['p₁', 'p₂', 'p₃'];
+  // --- underflow
+  const MOST = 64;
+  /** The last power of 0.1 that a 32-bit number can still tell from 0. */
+  const LAST = 45;
+  let count = $state(8);
+  const product = $derived.by(() => {
+    let p = 1;
+    for (let i = 0; i < count; i++) p = Math.fround(p * Math.fround(0.1));
+    return p;
+  });
+  const productTex = $derived.by(() => {
+    if (product === 0) return '0';
+    const [digits, power] = product.toExponential(1).split('e');
+    return `${digits} \\times 10^{${power}}`;
+  });
 </script>
 
-<svelte:window
-  onmousemove={onPointerMove}
-  onmouseup={onPointerUp}
-  ontouchmove={onPointerMove}
-  ontouchend={onPointerUp}
-/>
-
 <div class="widget">
-  <!-- Log-scale strip stage -->
-  <div class="stage">
-    <svg
-      bind:this={svgEl}
-      viewBox="0 0 {STRIP_W} {STRIP_H}"
-      width="100%"
-      height={STRIP_H}
-      aria-label="Logarithmic probability strip. Drag markers to set p₁, p₂, p₃."
-      role="img"
-    >
-      <!-- Track background -->
-      <rect x={MARKER_R} y={STRIP_H / 2 - 6} width={STRIP_W - 2 * MARKER_R} height={12} rx={6}
-        fill="color-mix(in srgb, var(--site-fg) 8%, transparent)" />
+  <p class="try">
+    {#if mode === 'ruler'}
+      Drag the end of each bar. What does the ruler do with your two numbers?
+    {:else if mode === 'logs'}
+      Same ruler, with the log of each number written underneath. Find every pair whose logs add up to 1.
+    {:else}
+      A model gave each right character a probability of 0.1. Make the text longer until something breaks.
+    {/if}
+  </p>
 
-      <!-- Gradient fill from right (p=1) to left (tiny p) -->
-      <defs>
-        <linearGradient id="track-grad" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0%" stop-color="var(--ink-coral)" stop-opacity="0.18" />
-          <stop offset="100%" stop-color="var(--ink-sea)" stop-opacity="0.18" />
-        </linearGradient>
-      </defs>
-      <rect x={MARKER_R} y={STRIP_H / 2 - 6} width={STRIP_W - 2 * MARKER_R} height={12} rx={6}
-        fill="url(#track-grad)" />
-
-      <!-- Tick marks -->
-      {#each TICK_EXPS as te}
-        {@const tx = expToX(te)}
-        <line x1={tx} y1={STRIP_H / 2 - 12} x2={tx} y2={STRIP_H / 2 + 12}
-          stroke="color-mix(in srgb, var(--site-fg) 20%, transparent)" stroke-width="1" />
-        <text
-          x={tx}
-          y={STRIP_H - 4}
-          text-anchor="middle"
-          font-size="9"
-          font-family="var(--font-mono)"
-          fill="var(--site-fg-muted)"
-        >
-          {te === 0 ? '1' : `10^${te}`}
-        </text>
-      {/each}
-
-      <!-- Direction labels -->
-      <text x={MARKER_R + 4} y={14} font-size="9" font-family="var(--font-mono)"
-        fill="var(--ink-coral)">← tiny</text>
-      <text x={STRIP_W - MARKER_R - 4} y={14} font-size="9" font-family="var(--font-mono)"
-        text-anchor="end" fill="var(--ink-sea)">large →</text>
-
-      <!-- Draggable markers -->
-      {#each exps as e, idx}
-        {@const mx = expToX(e)}
-        {@const color = MARKER_COLORS[idx]}
-        <g
-          role="slider"
-          aria-label="{LABELS[idx]} = {fmtProb(prob(e))}"
-          aria-valuemin={MIN_EXP}
-          aria-valuemax={MAX_EXP}
-          aria-valuenow={e}
-          tabindex="0"
-          style="cursor: ew-resize; outline: none;"
-          onmousedown={(ev) => onPointerDown(idx, ev)}
-          ontouchstart={(ev) => onPointerDown(idx, ev)}
-          onkeydown={(ev) => onKeyDown(idx, ev)}
-        >
-          <!-- Vertical line from track to marker -->
-          <line x1={mx} y1={STRIP_H / 2 - 6} x2={mx} y2={STRIP_H / 2 - 16}
-            stroke={color} stroke-width="2" />
-          <!-- Marker circle -->
-          <circle cx={mx} cy={STRIP_H / 2 - 22} r={MARKER_R}
-            fill={color}
-            stroke="var(--demo-card)"
-            stroke-width="2"
-          />
-          <!-- Label -->
-          <text x={mx} y={STRIP_H / 2 - 18} text-anchor="middle"
-            font-size="9" font-family="var(--font-mono)"
-            fill="var(--demo-card)" font-weight="700">
-            {LABELS[idx]}
-          </text>
-        </g>
-      {/each}
-    </svg>
-  </div>
-
-  <!-- Controls -->
-  <div class="controls">
-    <button class="btn-danger" onclick={pushSmall}>push all three tiny</button>
-    <button class="btn-reset" onclick={resetValues}>reset</button>
-  </div>
-
-  <!-- Per-probability display -->
-  <div class="probs-row">
-    {#each exps as e, idx}
-      {@const color = MARKER_COLORS[idx]}
-      <div class="prob-chip" style="--chip-color: {color};">
-        <span class="prob-label" style="color: {color};">{LABELS[idx]}</span>
-        <span class="prob-val">{fmtProb(prob(e))}</span>
-        <div class="exp-stepper">
-          <button
-            aria-label="decrease {LABELS[idx]} exponent"
-            onclick={() => { exps = exps.map((v, i) => i === idx ? clampExp(v - 10) : v); }}
-          >−</button>
-          <span class="exp-val">10^{e.toFixed(0)}</span>
-          <button
-            aria-label="increase {LABELS[idx]} exponent"
-            onclick={() => { exps = exps.map((v, i) => i === idx ? clampExp(v + 10) : v); }}
-          >+</button>
-        </div>
+  {#if mode === 'underflow'}
+    <div class="race">
+      <div class="lane red">
+        <span class="what">multiply them</span>
+        <span class="track">
+          <span class="fill" style:width="{product === 0 ? 0 : (100 * count) / MOST}%"></span>
+          <span class="void" style:left="{(100 * LAST) / MOST}%"></span>
+        </span>
+        <span class="result"><Tex math={productTex} /></span>
       </div>
-    {/each}
-  </div>
-
-  <!-- Two computation tracks -->
-  <div class="tracks">
-    <!-- Multiply track -->
-    <div class="track track-multiply" class:underflow={underflowed}>
-      <div class="track-header">
-        <span class="track-title">multiply track</span>
-        <span class="track-formula">p₁ × p₂ × p₃</span>
+      <div class="lane teal">
+        <span class="what">add their logs</span>
+        <span class="track"><span class="fill" style:width="{(100 * count) / MOST}%"></span></span>
+        <span class="result"><Tex math={`-${count}`} /></span>
       </div>
-      <div class="track-value" class:underflow-value={underflowed}
-        aria-live="polite"
-        aria-label="Product: {fmtProduct(product, underflowed)}">
-        {fmtProduct(product, underflowed)}
-      </div>
-      {#if underflowed}
-        <div class="track-alert">underflowed to 0 — information lost</div>
-        <div class="log-of-product broken">
-          log₁₀(product) = {fmtLogOfProduct(logOfProduct, underflowed)}
-        </div>
+    </div>
+    <label class="slider">
+      <span>{count} character{count === 1 ? '' : 's'}</span>
+      <input type="range" min="1" max={MOST} step="1" bind:value={count} aria-label="Number of characters" />
+    </label>
+    <p class="verdict" role="status">
+      {#if product === 0}
+        The product is 0 now. A worse model would get 0 as well, so there is nothing left to compare. The sum of logs didn't notice.
+      {:else if count >= 43}
+        The digits are going wrong. The smallest number 32 bits can hold is about <Tex math={'1.4 \\times 10^{-45}'} />.
       {:else}
-        <div class="log-of-product ok">
-          log₁₀(product) = {logOfProduct.toFixed(4)}
-        </div>
+        Both lanes hold the same fact. The log of the top number is the bottom number.
+      {/if}
+    </p>
+  {:else}
+    <div class="stage" bind:clientWidth={stageWidth} style:--tall="{tall}px">
+      <Mafs width={700} height={tall} viewBox={{ x: across, y: [0, tall] }} preserveAspectRatio={false} label="Two bars laid end to end above a ruler">
+        <!-- The ruler. Each number sits as far along as its log. -->
+        <Line.Segment point1={[0, ruler]} point2={[2, ruler]} color="var(--mafs-fg)" weight={1.5} />
+        {#each TICKS as n}
+          <Line.Segment point1={[log(n), ruler]} point2={[log(n), ruler + (NUMBERED.includes(n) ? 10 : 6)]} color="var(--mafs-fg)" weight={1} />
+        {/each}
+        {#each NUMBERED as n}
+          <Text x={log(n)} y={ruler - 15} latex={String(n)} size={14} />
+        {/each}
+        {#if mode === 'logs'}
+          <Line.Segment point1={[0, lift - 12]} point2={[2, lift - 12]} color="var(--mafs-fg)" weight={1.5} />
+          {#each LOG_TICKS as t}
+            <Line.Segment point1={[t, lift - 12]} point2={[t, lift - 12 + (t % 0.5 === 0 ? 10 : 6)]} color="var(--mafs-fg)" weight={1} />
+          {/each}
+          {#each [0, 0.5, 1, 1.5, 2] as t}
+            <Text x={t} y={lift - 27} latex={tidy(t)} size={14} />
+          {/each}
+          <Text x={-0.17} y={lift - 12} latex={'\\log'} size={15} />
+        {/if}
+
+        <!-- The second bar starts where the first one stops. -->
+        <Line.Segment point1={[endA, rowA]} point2={[endA, rowB]} color="var(--site-fg-muted)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+        <Line.Segment point1={[endB, rowB]} point2={[endB, ruler]} color="var(--ink-teal)" weight={2} />
+        <Line.Segment point1={[0, rowA]} point2={[endA, rowA]} color="var(--ink-sea)" weight={8} />
+        <Line.Segment point1={[endA, rowB]} point2={[endB, rowB]} color="var(--ink-red)" weight={8} />
+        <Text x={nameAt(0, endA)} y={rowA + 23} latex={nameOf(a)} color="var(--ink-sea-text)" size={16} />
+        <Text x={nameAt(endA, endB)} y={rowB + 23} latex={nameOf(b)} color="var(--ink-red-text)" size={16} />
+        <Point x={endB} y={ruler} color="var(--ink-teal)" />
+        {#if mode === 'logs'}<Point x={endB} y={lift - 12} color="var(--ink-teal)" />{/if}
+
+        <MovablePoint bind:x={() => endA, (x) => (a = whole(x))} y={rowA} color="var(--ink-sea)" step={toNext(a)} constrain={dragA} label="End of the first bar" />
+        <MovablePoint bind:x={() => endB, (x) => (b = whole(x - endA))} y={rowB} color="var(--ink-red)" step={toNext(b)} constrain={dragB} label="End of the second bar" />
+      </Mafs>
+    </div>
+
+    <div class="sums">
+      <span class="a"><Tex math={String(a)} /></span><Tex math="\times" /><span class="b"><Tex math={String(b)} /></span><Tex math="=" /><span class="ab"><Tex math={String(a * b)} /></span>
+      {#if mode === 'logs'}
+        <span class="a"><Tex math={`\\log ${a}`} /></span><Tex math="+" /><span class="b"><Tex math={`\\log ${b}`} /></span><Tex math="=" /><span class="ab"><Tex math={`\\log ${a * b}`} /></span>
+        <span class="a"><Tex math={log(a).toFixed(3)} /></span><Tex math="+" /><span class="b"><Tex math={log(b).toFixed(3)} /></span><Tex math="=" /><span class="ab"><Tex math={log(a * b).toFixed(3)} /></span>
       {/if}
     </div>
-
-    <!-- Log-sum track -->
-    <div class="track track-log">
-      <div class="track-header">
-        <span class="track-title">log-sum track</span>
-        <span class="track-formula">log₁₀(p₁) + log₁₀(p₂) + log₁₀(p₃)</span>
-      </div>
-      <div class="track-value log-value"
-        aria-live="polite"
-        aria-label="Sum of logs: {logSumActual.toFixed(4)}">
-        {logSumActual.toFixed(4)}
-      </div>
-      <div class="log-of-product ok">
-        still exact — no underflow possible
-      </div>
-    </div>
-  </div>
-
-  <!-- Identity reconciliation -->
-  <div class="reconcile" aria-live="polite">
-    <span class="reconcile-label">identity check:</span>
-    {#if underflowed}
-      <span class="reconcile-broken">log₁₀(product) = −∞</span>
-      <span class="reconcile-vs">≠</span>
-      <span class="reconcile-ok">∑log = {logSumActual.toFixed(2)}</span>
-      <span class="reconcile-note">identity broken by underflow</span>
-    {:else}
-      <span class="reconcile-ok">log₁₀(product) ≈ ∑log = {logSumActual.toFixed(4)}</span>
-      <span class="reconcile-note">identity holds</span>
-    {/if}
-  </div>
-
-  <!-- Readout + hint -->
-  <div class="readout" aria-live="polite">
-    {verdict}
-    <p class="hint">
-      Drag the markers tiny. Watch the multiply track collapse to zero while the
-      sum-of-logs track keeps the real number. That collapse is why every
-      training loss is a sum of logs.
-    </p>
-  </div>
+  {/if}
 </div>
 
 <style>
   .widget {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: 0.95rem;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
+  }
+  .widget p {
+    margin: 0;
+  }
+  .try {
+    font-weight: 600;
   }
 
   .stage {
-    width: 100%;
     background: var(--demo-stage);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
-    padding: 0.5rem 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .stage :global(svg) {
+    display: block;
+    width: 100%;
+    height: var(--tall);
   }
 
-  /* ── Controls ─────────────────────────────────────────────────────────── */
-  .controls {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  button {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    border: none;
-    border-radius: var(--radius-pill);
-    padding: 0.35rem 0.9rem;
-    cursor: pointer;
-    transition: filter 0.15s;
-  }
-  button:hover { filter: brightness(1.1); }
-  button:active { filter: brightness(0.9); }
-
-  .btn-danger {
-    background: color-mix(in srgb, var(--ink-coral) 15%, transparent);
-    color: var(--ink-coral);
-    border: 1px solid color-mix(in srgb, var(--ink-coral) 30%, transparent);
-    font-weight: 600;
-  }
-
-  .btn-reset {
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    color: var(--site-fg-muted);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 15%, transparent);
-  }
-
-  /* ── Per-probability chips ────────────────────────────────────────────── */
-  .probs-row {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .prob-chip {
-    flex: 1;
-    min-width: 120px;
-    background: color-mix(in srgb, var(--chip-color) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--chip-color) 25%, transparent);
-    border-radius: var(--radius-md);
-    padding: 0.45rem 0.6rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-
-  .prob-label {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    font-weight: 700;
-  }
-
-  .prob-val {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  .exp-stepper {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    margin-top: 0.15rem;
-  }
-
-  .exp-stepper button {
-    padding: 0.1rem 0.45rem;
-    font-size: 0.85rem;
-    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
-    color: var(--site-fg);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 15%, transparent);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    line-height: 1;
-  }
-
-  .exp-val {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--site-fg-muted);
-    flex: 1;
-    text-align: center;
-  }
-
-  /* ── Two-track panel ─────────────────────────────────────────────────── */
-  .tracks {
+  .sums {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.6rem;
+    grid-template-columns: repeat(5, max-content);
+    justify-content: center;
+    justify-items: center;
+    align-items: baseline;
+    gap: 0.35rem 0.9rem;
+    font-size: 1.15rem;
+  }
+  .a {
+    color: var(--ink-sea-text);
+  }
+  .b {
+    color: var(--ink-red-text);
+  }
+  .ab {
+    color: var(--ink-teal-text);
   }
 
-  @media (max-width: 520px) {
-    .tracks { grid-template-columns: 1fr; }
+  .race {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1rem;
+    background: var(--demo-stage);
+    border-radius: var(--radius-lg);
   }
-
+  .lane {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 0.35rem 1rem;
+  }
+  .red {
+    --ink: var(--ink-red);
+    --words: var(--ink-red-text);
+  }
+  .teal {
+    --ink: var(--ink-teal);
+    --words: var(--ink-teal-text);
+  }
+  .what,
+  .result {
+    font-weight: 600;
+    color: var(--words);
+  }
+  .result {
+    font-size: 1.15rem;
+  }
   .track {
-    border-radius: var(--radius-md);
-    padding: 0.7rem 0.8rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    position: relative;
+    height: 18px;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--site-border);
+  }
+  .fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--ink);
+  }
+  /* Past here a 32-bit number can only be 0. */
+  .void {
+    position: absolute;
+    inset: 0 0 0 auto;
+    background: repeating-linear-gradient(45deg, var(--demo-stage) 0 5px, var(--ink) 5px 7px);
   }
 
-  .track-multiply {
-    background: color-mix(in srgb, var(--ink-coral) 6%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ink-coral) 20%, transparent);
-  }
-
-  .track-multiply.underflow {
-    background: color-mix(in srgb, var(--ink-coral) 14%, transparent);
-    border-color: color-mix(in srgb, var(--ink-coral) 50%, transparent);
-  }
-
-  .track-log {
-    background: color-mix(in srgb, var(--ink-sea) 6%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ink-sea) 20%, transparent);
-  }
-
-  .track-header {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-  }
-
-  .track-title {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--site-fg-muted);
-  }
-
-  .track-formula {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--site-fg-muted);
-    opacity: 0.7;
-  }
-
-  .track-value {
-    font-family: var(--font-mono);
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--site-fg);
-    word-break: break-all;
-  }
-
-  .track-value.underflow-value {
-    color: var(--ink-coral);
-    font-size: 1.1rem;
-  }
-
-  .log-value {
-    color: var(--ink-sea);
-  }
-
-  .track-alert {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 700;
-    color: var(--ink-coral);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .log-of-product {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-  }
-
-  .log-of-product.ok {
-    color: var(--ink-sea);
-  }
-
-  .log-of-product.broken {
-    color: var(--ink-coral);
-    font-weight: 700;
-  }
-
-  /* ── Identity reconciliation ─────────────────────────────────────────── */
-  .reconcile {
+  .slider {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
+    gap: 0.9rem;
   }
-
-  .reconcile-label {
-    color: var(--site-fg-muted);
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .slider span {
+    min-width: 7rem;
+    font-variant-numeric: tabular-nums;
   }
-
-  .reconcile-ok {
-    color: var(--ink-sea);
-    font-weight: 600;
+  .slider input {
+    flex: 1;
+    min-width: 0;
   }
-
-  .reconcile-broken {
-    color: var(--ink-coral);
-    font-weight: 700;
-  }
-
-  .reconcile-vs {
-    color: var(--ink-coral);
-    font-weight: 700;
-    font-size: 1rem;
-  }
-
-  .reconcile-note {
-    font-size: 0.7rem;
-    color: var(--site-fg-muted);
-    font-style: italic;
-  }
-
-  /* ── Readout + hint ──────────────────────────────────────────────────── */
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.83rem;
-    color: var(--site-fg);
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 0.5rem;
-  }
-
-  .hint {
-    margin: 0.2rem 0 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
+  .verdict {
+    min-height: 5.1em;
   }
 </style>
