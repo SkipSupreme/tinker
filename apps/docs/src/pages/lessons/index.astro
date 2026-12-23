@@ -305,13 +305,6 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   [data-progress='started'] .tick { background: linear-gradient(90deg, var(--river) 50%, transparent 0); border-color: var(--river); }
   [data-progress='finished'] .tick { background: var(--river); border-color: var(--river); }
 
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
   @media (max-width: 640px) {
     .map { --stone: 40px; --gap: 0.9rem; }
     .stone :global(.otter) { width: 44px; }

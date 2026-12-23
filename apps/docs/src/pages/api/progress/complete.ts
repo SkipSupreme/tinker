@@ -20,10 +20,7 @@ export const POST: APIRoute = async ({ request }) => {
   const ctx = await requireSession(request, env);
   if ('error' in ctx) return ctx.error;
 
-  const rl = await checkRateLimit(ctx.db, `progress:complete:${ctx.session.user.id}`, {
-    limit: 60,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(ctx.db, `progress:complete:${ctx.session.user.id}`, 60);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many requests');
 
   let body: unknown;

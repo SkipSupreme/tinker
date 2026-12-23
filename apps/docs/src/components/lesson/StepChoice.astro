@@ -31,7 +31,7 @@ interface Props {
 const { id, title, single = false, hint, why, html = false } = Astro.props;
 ---
 
-<section class="step" data-step data-step-id={id} data-choice data-single={String(single)}>
+<section data-step data-step-id={id} data-choice data-single={String(single)}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />

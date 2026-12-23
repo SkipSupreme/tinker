@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { lessonView } from './schema';
 import type { DB } from './db';
 
@@ -41,11 +41,13 @@ export interface AnonProgressEntry extends ViewInput {
 }
 
 // D1 allows 100 bound values in a statement, and each row uses 8.
+// https://developers.cloudflare.com/d1/platform/limits/
 const ROWS_PER_STATEMENT = 12;
 
 /**
  * Moves progress made before signing in into the account. Keeps the earliest
- * first visit, the latest visit, and the first finish.
+ * first visit, the latest visit, and the first finish. Doing it twice changes
+ * nothing, because the browser sends it again if it doesn't hear back.
  */
 export async function mergeAnonProgress(db: DB, userId: string, entries: AnonProgressEntry[]): Promise<void> {
   for (let i = 0; i < entries.length; i += ROWS_PER_STATEMENT) {
@@ -59,45 +61,9 @@ export async function mergeAnonProgress(db: DB, userId: string, entries: AnonPro
           moduleSlug: sql`excluded.module_slug`,
           firstSeenAt: sql`min(${lessonView.firstSeenAt}, excluded.first_seen_at)`,
           lastSeenAt: sql`max(${lessonView.lastSeenAt}, excluded.last_seen_at)`,
-          viewCount: sql`${lessonView.viewCount} + excluded.view_count`,
+          viewCount: sql`max(${lessonView.viewCount}, excluded.view_count)`,
           completedAt: sql`coalesce(${lessonView.completedAt}, excluded.completed_at)`,
         },
       });
   }
-}
-
-export interface ContinueLesson {
-  courseSlug: string;
-  moduleSlug: string;
-  lessonSlug: string;
-  lastSeenAt: Date;
-}
-
-export async function getMostRecent(
-  db: DB,
-  userId: string,
-  courseSlug: string,
-): Promise<ContinueLesson | null> {
-  const row = await db
-    .select()
-    .from(lessonView)
-    .where(and(eq(lessonView.userId, userId), eq(lessonView.courseSlug, courseSlug)))
-    .orderBy(desc(lessonView.lastSeenAt))
-    .limit(1)
-    .get();
-  if (!row) return null;
-  return {
-    courseSlug: row.courseSlug,
-    moduleSlug: row.moduleSlug,
-    lessonSlug: row.lessonSlug,
-    lastSeenAt: row.lastSeenAt,
-  };
-}
-
-export async function getCompletedLessons(db: DB, userId: string): Promise<Set<string>> {
-  const rows = await db
-    .select({ slug: lessonView.lessonSlug, completedAt: lessonView.completedAt })
-    .from(lessonView)
-    .where(eq(lessonView.userId, userId));
-  return new Set(rows.filter((r) => r.completedAt).map((r) => r.slug));
 }

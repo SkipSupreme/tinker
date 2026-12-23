@@ -25,7 +25,7 @@
   let turn = 0;
 
   // The prompt box can't hold a line break, and every speech starts with one.
-  const start = $derived(encode(prompt.endsWith(':') ? `${prompt}\n` : prompt || '\n'));
+  const start = $derived(encode(prompt.endsWith(':') ? `${prompt}\n` : prompt));
   const strange = $derived([...new Set([...prompt].filter((c) => !VOCAB.includes(c)))]);
   const spot = $derived(letters[Math.min(at, letters.length - 1)]);
   const ranked = $derived(spot && rank(spot.scores, knobs));
@@ -76,9 +76,9 @@
   }
 
   onMount(() => {
-    void savedModel().then((saved) => {
+    void savedModel().then(async (saved) => {
       try {
-        if (saved) files = { ...files, mine: openFile(saved.file) };
+        if (saved) files = { ...files, mine: await openFile(saved.file) };
       } catch {
         /* An older file. Ours will do. */
       }

@@ -96,7 +96,7 @@
     {#if failed === 'no-gpu'}
       This browser won't let a page use the GPU, so it can't train these. In one that does, two runs from the same seed end with the same fingerprint every time.
     {:else if failed}
-      The GPU stopped answering. Try again.
+      {runs.find((r) => r.phase === 'failed')?.problem}
     {:else if result && result.same === result.all}
       The same model twice. All {count(result.all)} weights match, down to the last bit.
     {:else if result}

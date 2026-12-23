@@ -112,6 +112,7 @@ const certificates = [
 
 <script>
   import { forgetSignedIn } from '../lib/auth-state';
+  import { clearProgress } from '../lib/local-progress';
 
   const dialog = document.querySelector<HTMLDialogElement>('[data-dialog]')!;
   const failed = dialog.querySelector<HTMLElement>('[data-failed]')!;
@@ -126,11 +127,12 @@ const certificates = [
     const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
     if (res?.ok) {
       forgetSignedIn();
+      clearProgress();
       location.assign('/');
       return;
     }
     really.disabled = false;
-    failed.textContent = "That didn't work, and nothing was deleted. Try again in a minute.";
+    failed.textContent = "That didn't go through. Reload the page to see whether your account is still there.";
   });
 </script>
 

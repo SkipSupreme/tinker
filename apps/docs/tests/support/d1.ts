@@ -13,24 +13,30 @@ export interface TestDb {
   close: () => void;
 }
 
+/** https://developers.cloudflare.com/d1/platform/limits/ */
+const D1_MAX_BOUND_VALUES = 100;
+
+const MIGRATIONS = join(__dirname, '../../migrations');
+export const migrations = () => readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort();
+export function migrate(sqlite: Database.Database, file: string): void {
+  const statements = readFileSync(join(MIGRATIONS, file), 'utf8').split('--> statement-breakpoint');
+  for (const statement of statements.map((s) => s.trim()).filter(Boolean)) sqlite.prepare(statement).run();
+}
+
 export function makeTestDb(): TestDb {
   const sqlite = new Database(':memory:');
   sqlite.pragma('foreign_keys = ON');
-  const client = drizzle(sqlite, { schema });
-  const dir = join(__dirname, '../../migrations');
-  let files: string[] = [];
-  try {
-    files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
-  } catch {
-    files = [];
-  }
-  for (const f of files) {
-    const sql = readFileSync(join(dir, f), 'utf8');
-    for (const stmt of sql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
-      sqlite.prepare(stmt).run();
-    }
-  }
-  return { client, sqlite, close: () => sqlite.close() };
+  for (const file of migrations()) migrate(sqlite, file);
+
+  // SQLite takes thousands of values in a statement. D1 doesn't, and a test that
+  // passes here has to work there.
+  const prepare = sqlite.prepare.bind(sqlite);
+  sqlite.prepare = ((sql: string) => {
+    const bound = sql.split('?').length - 1;
+    if (bound > D1_MAX_BOUND_VALUES) throw new Error(`D1_ERROR: too many SQL variables: ${bound}, and D1 takes ${D1_MAX_BOUND_VALUES}`);
+    return prepare(sql);
+  }) as typeof sqlite.prepare;
+  return { client: drizzle(sqlite, { schema }), sqlite, close: () => sqlite.close() };
 }
 
 /** The parts of Cloudflare's D1 that drizzle uses, on top of the same in-memory database. */
@@ -56,9 +62,5 @@ export function asD1({ sqlite }: TestDb): D1Database {
       },
     };
   };
-  const d1 = {
-    prepare: (sql: string) => prepare(sql),
-    batch: (statements: { all: () => Promise<unknown> }[]) => Promise.all(statements.map((s) => s.all())),
-  };
-  return d1 as unknown as D1Database;
+  return { prepare: (sql: string) => prepare(sql) } as unknown as D1Database;
 }

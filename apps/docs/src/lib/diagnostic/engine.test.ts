@@ -32,7 +32,7 @@ describe('where it sends people', () => {
     [0, 'm1-pre-algebra'],
     [1, 'm2-algebra'],
     [2, 'm3-trigonometry'],
-    [3, 'm5-calculus'],
+    [3, 'm4-precalc'],
     [4, 'm6-multivariable'],
     [5, 'm8-probability'],
     [6, 'm9-information-theory'],
@@ -47,7 +47,7 @@ describe('where it sends people', () => {
   it('does not credit a level after one lucky answer', () => {
     const s = take((level, nth) => level <= 3 || (level === 4 && nth === 0));
     expect(s.answered.filter((a) => a.level === 4)).toHaveLength(3);
-    expect(result(s).entryModule).toBe('m5-calculus');
+    expect(result(s).entryModule).toBe('m4-precalc');
   });
 
   it('forgives one slip', () => {

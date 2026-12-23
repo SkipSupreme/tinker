@@ -54,6 +54,12 @@ describe('placement', () => {
     expect(b!.takenAt.getTime()).toBeGreaterThan(a!.takenAt.getTime());
   });
 
+  it('keeps the newer result when an older one arrives late from another browser', async () => {
+    await upsertPlacement(db.client, USER, { ...sample, entryModule: 'm10-optimization', takenAt: new Date('2026-05-02T12:00:00Z') });
+    await upsertPlacement(db.client, USER, { ...sample, takenAt: new Date('2026-05-01T12:00:00Z') });
+    expect((await getPlacement(db.client, USER, COURSE))?.entryModule).toBe('m10-optimization');
+  });
+
   it('preserves a supplied takenAt (anon-merge keeps original timestamp)', async () => {
     const original = new Date('2026-05-01T12:00:00.000Z');
     await upsertPlacement(db.client, USER, { ...sample, takenAt: original });

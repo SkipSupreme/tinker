@@ -2,7 +2,7 @@
 export const prerender = false;
 import Base from '../layouts/Base.astro';
 import AuthForm, { type Mode } from '../components/auth/AuthForm.svelte';
-import { returnPath } from '../lib/return-path';
+import { authLink, returnPath } from '../lib/return-path';
 import { createAuth, getSession } from '../server/auth';
 import { canSendEmail } from '../server/email';
 import { getEnv } from '../server/env';
@@ -17,11 +17,12 @@ const env = getEnv();
 // A new account gets the welcome page, unless they came here from a lesson.
 const usual = mode === 'signup' ? '/welcome' : '/lessons';
 const next = returnPath(params.get('callbackURL'), env.PUBLIC_SITE_URL, usual);
+const returning = next !== usual;
 
 if (mode !== 'reset' && (await getSession(createAuth(env), Astro.request.headers))) return Astro.redirect(next);
 
 const canReset = await canSendEmail(env.RESEND_API_KEY);
-if (mode === 'forgot' && !canReset) return Astro.redirect('/auth?mode=signin');
+if (mode === 'forgot' && !canReset) return Astro.redirect(authLink('signin', returning ? next : null));
 ---
 
 <Base title={TITLES[mode]} noindex>
@@ -29,7 +30,7 @@ if (mode === 'forgot' && !canReset) return Astro.redirect('/auth?mode=signin');
     client:load
     mode={mode}
     next={next}
-    returning={next !== usual}
+    returning={returning}
     token={params.get('token') ?? undefined}
     canReset={canReset}
     justReset={params.get('reset') === 'done'}

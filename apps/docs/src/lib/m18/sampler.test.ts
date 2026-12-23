@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from './engine';
 import { pick, rank, write } from './sampler';
+import { encode } from './text';
 
 const open = { temperature: 1, topK: 65, topP: 1 };
 
@@ -35,6 +36,17 @@ describe('rank', () => {
   it('never keeps nothing', () => {
     expect(rank([1, 1], { ...open, topP: 0 }).kept).toBe(1);
   });
+
+  it('keeps all 65 at the top of the slider, however unlikely the last ones are', () => {
+    const scores = Array.from({ length: 65 }, (_, i) => -i);
+    expect(rank(scores, { ...open, temperature: 0.3 }).kept).toBe(65);
+  });
+
+  it('takes the likeliest one at temperature zero', () => {
+    const ranked = rank([1, 3, 2], { ...open, temperature: 0 });
+    expect(ranked.p).toEqual([1, 0, 0]);
+    expect(ranked.ids[pick(ranked, 0.999)]).toBe(1);
+  });
 });
 
 describe('pick', () => {
@@ -55,6 +67,13 @@ describe('pick', () => {
 });
 
 describe('write', () => {
+  it('starts from a line break when it is given nothing to go on', async () => {
+    const seen: number[][] = [];
+    const next = async (ids: number[]) => (seen.push([...ids]), new Float32Array(65));
+    for await (const _ of write(next, [], 1, open, seededRng('go')));
+    expect(seen).toEqual([encode('\n')]);
+  });
+
   it('feeds every letter back in, and repeats itself with the same dice', async () => {
     // A model that always wants the character after the last one.
     const next = async (ids: number[]) => Float32Array.from({ length: 65 }, (_, id) => (id === ids.at(-1)! + 1 ? 9 : 0));

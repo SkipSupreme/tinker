@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte, max } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, max, sql } from 'drizzle-orm';
 import { fsrsCard, stepCheck, stepIdAlias } from './schema';
 import type { DB } from './db';
 import { findQuestion, type Question } from './step-manifest';
@@ -11,25 +11,9 @@ import {
 } from './fsrs';
 
 /**
- * Service layer for the SR (spaced-repetition) loop, backing
- * /api/steps/answer, /api/review/queue, and /api/review/grade.
- *
- * Ties Phase B's `fsrs_card` + `step_check` tables to the Phase D `fsrs.ts`
- * wrapper. Persistence + identifier-mapping live here; the FSRS algorithm
- * stays in fsrs.ts.
- *
- * The endpoint files are thin wrappers (auth -> parse -> call service ->
- * format response). Business logic lives here and is covered by
- * steps.test.ts.
- *
- * All public functions accept an optional `now` parameter so callers
- * (notably tests) can drive deterministic schedules. Production callers
- * leave `now` undefined and get `new Date()`.
- *
- * TODO: there is no integration-test pattern in this codebase for invoking
- * Astro APIRoute modules against a mocked cloudflare:workers env. When one
- * is added (likely with the recap/key-idea/streak endpoint batch in Phase
- * F/I/J), backfill end-to-end coverage for the SR loop.
+ * Reviews: what a learner answered, and when each question should come back.
+ * fsrs.ts works out the dates. This file stores them and follows questions that
+ * were renamed. `now` is there for the tests.
  */
 
 export interface StepAttemptInput {
@@ -53,16 +37,6 @@ export interface StepAttemptResult {
 
 export interface ReviewGradeResult {
   stepId: string;
-  due: Date;
-  state: 0 | 1 | 2 | 3;
-  reps: number;
-  lapses: number;
-}
-
-export interface DueCardSummary {
-  stepId: string;
-  lessonSlug: string;
-  moduleSlug: string;
   due: Date;
   state: 0 | 1 | 2 | 3;
   reps: number;
@@ -93,16 +67,6 @@ const REVIEW_CONTEXT_SENTINEL = '{"context":"review"}';
 const RETAINED_RETRIEVABILITY = 0.9;
 
 type FsrsRow = typeof fsrsCard.$inferSelect;
-
-type DueCardRow = {
-  stepId: string;
-  lessonSlug: string;
-  moduleSlug: string;
-  due: Date;
-  state: number;
-  reps: number;
-  lapses: number;
-};
 
 function readFsrsRow(row: FsrsRow): FsrsCardState {
   return {
@@ -189,38 +153,6 @@ async function candidateStepIdsForCanonical(db: DB, canonical: string): Promise<
     .where(eq(stepIdAlias.newStepId, canonical))
     .orderBy(asc(stepIdAlias.oldStepId));
   return Array.from(new Set([canonical, ...aliases.map((a) => a.oldStepId)]));
-}
-
-async function resolveDueCardAliases(db: DB, rows: DueCardRow[]): Promise<DueCardSummary[]> {
-  if (rows.length === 0) return [];
-
-  const aliases = await db
-    .select({
-      oldStepId: stepIdAlias.oldStepId,
-      newStepId: stepIdAlias.newStepId,
-    })
-    .from(stepIdAlias)
-    .where(inArray(stepIdAlias.oldStepId, rows.map((r) => r.stepId)));
-  const byOldId = new Map(aliases.map((a) => [a.oldStepId, a.newStepId]));
-
-  const mapped: DueCardSummary[] = rows.map((r) => ({
-    stepId: byOldId.get(r.stepId) ?? r.stepId,
-    lessonSlug: r.lessonSlug,
-    moduleSlug: r.moduleSlug,
-    due: r.due,
-    state: r.state as 0 | 1 | 2 | 3,
-    reps: r.reps,
-    lapses: r.lapses,
-  }));
-
-  const byCanonical = new Map<string, DueCardSummary>();
-  for (const m of mapped) {
-    const existing = byCanonical.get(m.stepId);
-    if (!existing || compareFsrsRows(m, existing) < 0) {
-      byCanonical.set(m.stepId, m);
-    }
-  }
-  return [...byCanonical.values()].sort(compareFsrsRows);
 }
 
 async function findReviewCard(
@@ -414,48 +346,16 @@ export async function gradeReviewCard(
   };
 }
 
-/**
- * List due fsrs_card rows for the user, oldest-due first.
- *
- * "Due" = `due <= now`. {@link getDueQuestions} adds the question itself.
- */
-export async function getDueCards(
-  db: DB,
-  userId: string,
-  limit: number,
-  now: Date = new Date(),
-): Promise<DueCardSummary[]> {
-  if (limit <= 0) return [];
-  const pageSize = Math.max(limit * 3, 25);
-  const rows: DueCardRow[] = [];
-
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await db
-      .select({
-        stepId: fsrsCard.stepId,
-        lessonSlug: fsrsCard.lessonSlug,
-        moduleSlug: fsrsCard.moduleSlug,
-        due: fsrsCard.due,
-        state: fsrsCard.state,
-        reps: fsrsCard.reps,
-        lapses: fsrsCard.lapses,
-      })
-      .from(fsrsCard)
-      .where(and(eq(fsrsCard.userId, userId), lte(fsrsCard.due, now)))
-      .orderBy(asc(fsrsCard.due))
-      .limit(pageSize)
-      .offset(offset);
-
-    rows.push(...page);
-    const resolved = await resolveDueCardAliases(db, rows);
-    if (resolved.length >= limit || page.length < pageSize) return resolved.slice(0, limit);
-  }
-}
-
-/** What the learner can review now. Skips questions that have left the course. */
-export async function getDueQuestions(db: DB, userId: string, limit = 50): Promise<(Question & { stepId: string })[]> {
-  const cards = await getDueCards(db, userId, limit);
-  return cards.flatMap(({ stepId }) => {
+/** What the learner can review now, the most overdue first. Skips questions that have left the course. */
+export async function getDueQuestions(db: DB, userId: string, now: Date = new Date()): Promise<(Question & { stepId: string })[]> {
+  const cards = await db
+    .select({ stepId: sql<string>`coalesce(${stepIdAlias.newStepId}, ${fsrsCard.stepId})` })
+    .from(fsrsCard)
+    .leftJoin(stepIdAlias, eq(stepIdAlias.oldStepId, fsrsCard.stepId))
+    .where(and(eq(fsrsCard.userId, userId), lte(fsrsCard.due, now)))
+    .orderBy(asc(fsrsCard.due));
+  // A renamed question can have a card under each name. Grading it merges them.
+  return [...new Set(cards.map((c) => c.stepId))].flatMap((stepId) => {
     const question = findQuestion(stepId);
     return question ? [{ stepId, ...question }] : [];
   });

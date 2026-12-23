@@ -3,7 +3,7 @@
   import { BYTES, HEADER, jobOf, PLACES, WEIGHTS } from '../../lib/m18/anatomy';
   import type { CheckpointMeta } from '../../lib/m18/engine';
   import { openFile } from '../../lib/m18/model';
-  import { keepModel, savedModel } from '../../lib/m18/saved';
+  import { fileName, keepModel, savedModel, type Saved } from '../../lib/m18/saved';
   import { VOCAB } from '../../lib/m18/text';
 
   const HEAD_WORDS = HEADER / 4;
@@ -18,8 +18,10 @@
 
   let file = $state.raw<ArrayBuffer | null>(null);
   let meta = $state.raw<CheckpointMeta | null>(null);
-  let isMine = $state(false);
-  let problem = $state('');
+  let from = $state<'mine' | 'ours' | 'file'>('ours');
+  /** The model the next lessons use. */
+  let mine = $state.raw<Saved | null>(null);
+  let note = $state('');
   /** Which group of four bytes. The header is the first 128 of them. */
   let word = $state(E_ROW);
   let width = $state(700);
@@ -47,21 +49,38 @@
   const letter = (b: number) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.');
   const count = (n: number) => n.toLocaleString('en-US');
   const stretch = (from: number, to: number) => PLACES.slice(from, to).reduce((n, p) => n + p.weights, 0);
-  const download = $derived(file && meta ? { href: URL.createObjectURL(new Blob([file])), download: `tinker-${meta.seed.replace(/[^\w-]+/g, '-')}-${meta.iter}.bin` } : null);
 
-  function show(next: ArrayBuffer, mine: boolean): void {
-    ({ meta } = openFile(next));
+  let download = $state.raw<{ href: string; download: string } | null>(null);
+  $effect(() => {
+    if (!file || !meta) return;
+    const href = URL.createObjectURL(new Blob([file]));
+    download = { href, download: fileName(meta.seed, meta.iter) };
+    return () => URL.revokeObjectURL(href);
+  });
+
+  const WHOSE = { mine: 'Your model', ours: 'You have no model in this browser yet, so this is ours', file: 'The file you opened' };
+
+  async function show(next: ArrayBuffer, whose: typeof from): Promise<void> {
+    ({ meta } = await openFile(next));
     file = next;
-    isMine = mine;
-    problem = '';
+    from = whose;
+    note = '';
+  }
+
+  const showMine = async () => mine && show(mine.file, 'mine');
+  async function showOurs(): Promise<void> {
+    const answer = await fetch('/m18/reference.bin');
+    if (!answer.ok) throw new Error(String(answer.status));
+    await show(await answer.arrayBuffer(), 'ours');
   }
 
   onMount(async () => {
+    mine = await savedModel();
     try {
-      const saved = await savedModel();
-      show(saved?.file ?? (await (await fetch('/m18/reference.bin')).arrayBuffer()), !!saved);
+      // One that won't open was saved by an older version of the course.
+      await (mine ? showMine().catch(() => ((mine = null), showOurs())) : showOurs());
     } catch {
-      problem = "The model didn't load. Check your connection and reload the page.";
+      note = "The model didn't load. Check your connection and reload the page.";
     }
   });
 
@@ -70,10 +89,25 @@
     input.value = '';
     if (!picked) return;
     try {
-      show(await picked.arrayBuffer(), true);
-      await keepModel(picked, null);
+      await show(await picked.arrayBuffer(), 'file');
     } catch {
-      problem = `${picked.name} isn't a model from this course, so nothing changed.`;
+      note = `${picked.name} isn't a model from this course, so nothing changed.`;
+      return;
+    }
+    // With a model of their own at stake, they get to choose.
+    if (!mine) await use();
+  }
+
+  /** Makes the open file the model that the next lessons use. */
+  async function use(): Promise<void> {
+    if (!file) return;
+    const opened: Saved = { file, run: null };
+    if (await keepModel(new Blob([file]), null)) {
+      mine = opened;
+      from = 'mine';
+      note = 'The next lessons will use this one.';
+    } else {
+      note = "This browser won't store it, so the next lessons can't use it.";
     }
   }
 </script>
@@ -81,7 +115,7 @@
 <div class="widget" bind:clientWidth={width}>
   <p class="says">
     {#if meta}
-      {isMine ? 'Your model' : 'You have no model in this browser yet, so this is ours'}: seed "{meta.seed}", {count(meta.iter)} steps, {count(BYTES)} bytes.
+      {WHOSE[from]}: seed "{meta.seed}", {count(meta.iter)} steps, {count(BYTES)} bytes.
     {:else}
       Opening the file.
     {/if}
@@ -135,7 +169,11 @@
   <div class="row files">
     {#if download}<a class="button plain" {...download}>Download it</a>{/if}
     <label class="button quiet">Open a model file<input type="file" accept=".bin" onchange={(e) => open(e.currentTarget)} /></label>
-    <span class="note" role="status">{problem}</span>
+    {#if from === 'file' && mine}
+      <button type="button" class="button quiet" onclick={use}>Use it instead of the one you trained</button>
+      <button type="button" class="button quiet" onclick={showMine}>Back to yours</button>
+    {/if}
+    <span class="note" role="status">{note}</span>
   </div>
 </div>
 

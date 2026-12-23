@@ -14,6 +14,8 @@
   const degrees = (angle: number) => (angle * 180) / Math.PI;
 
   // stages
+  // None of them turns the plane over. For one that does, the second stretch
+  // comes out negative, and a singular value never is.
   const CHOICES: { name: string; m: Matrix }[] = [
     { name: 'stretch', m: [[1.5, 0.5], [1, 1]] },
     { name: 'shear', m: [[1, 0], [1, 1]] },

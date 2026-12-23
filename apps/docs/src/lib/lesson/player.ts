@@ -2,16 +2,23 @@
 import { isAuthed } from '../auth-state';
 import { announce, celebrateLesson, celebrateModule, prefersStillness } from '../celebrate';
 import { TINKER_EVENT, type StuckDetail } from '../events';
-import { hasStep, isLessonFinished, readStep, recordLocalFinish, recordLocalView, setLessonFinished, writeStep } from '../local-progress';
+import { isLessonFinished, readDone, recordLocalFinish, recordLocalView, setLessonFinished, writeDone } from '../local-progress';
 import { showProgress } from '../my-progress';
+import { post } from '../post';
 import { play } from '../sound';
 import { mountKeyIdea, mountSaveLesson, showDue } from './account';
-import { post, saveAnswer, sendUnsentAnswers } from './answers';
+import { saveAnswer } from './answers';
 import { startQuestion, type Question } from './questions';
 
 const STUCK_AFTER_MS = 60_000;
 /** Long enough to skip people who only clicked through. */
 const COUNTS_AS_A_VISIT_MS = 2_000;
+
+/** Changes when the lesson gains, loses or moves a step, but not when its words do. */
+function versionOf(steps: readonly HTMLElement[]): string {
+  const shape = steps.map((step) => step.dataset.stepId ?? '').join(' ');
+  return [...shape].reduce((hash, c) => (Math.imul(hash, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36);
+}
 
 /** Into the account if there is one, otherwise (or if that fails) into this browser. */
 async function record(path: string, slug: string, keepHere: (slug: string) => void): Promise<void> {
@@ -30,9 +37,12 @@ export function startLesson(root: HTMLElement): void {
 
   track.setAttribute('aria-valuemax', String(total));
 
-  const openedBefore = hasStep(slug);
-  /** Steps before this one are done. Equal to `total` when the lesson is. */
-  let open = Math.min(readStep(slug), total);
+  const version = versionOf(steps);
+  const stored = readDone(slug, version);
+  /** With every step showing, someone can do a later one first, so this can have gaps. */
+  let done = stored ?? steps.map(() => isLessonFinished(slug));
+  /** The first step that isn't done, or -1. */
+  const open = () => done.indexOf(false);
 
   const questions = new Map<number, Question>();
   steps.forEach((step, i) => {
@@ -49,15 +59,17 @@ export function startLesson(root: HTMLElement): void {
   });
 
   function render() {
-    const done = open >= total;
-    steps.forEach((step, i) => (step.dataset.state = i < open ? 'done' : i === open ? 'open' : 'later'));
-    root.classList.toggle('is-finished', done);
-    counter.textContent = done ? `All ${total} steps done` : `Step ${open + 1} of ${total}`;
-    track.style.setProperty('--done', String(open / total));
-    track.setAttribute('aria-valuenow', String(open));
-    resume.hidden = done || open === 0;
-    resume.textContent = `Pick up at step ${open + 1}`;
-    showAll.hidden = done;
+    const at = open();
+    const finished = at === -1;
+    const count = done.filter(Boolean).length;
+    steps.forEach((step, i) => (step.dataset.state = done[i] ? 'done' : i === at ? 'open' : 'later'));
+    root.classList.toggle('is-finished', finished);
+    counter.textContent = finished ? `All ${total} steps done` : `Step ${at + 1} of ${total}`;
+    track.style.setProperty('--done', String(count / total));
+    track.setAttribute('aria-valuenow', String(count));
+    resume.hidden = at < 1;
+    resume.textContent = `Pick up at step ${at + 1}`;
+    showAll.hidden = finished;
   }
 
   function show(el: HTMLElement, block: ScrollLogicalPosition) {
@@ -75,17 +87,15 @@ export function startLesson(root: HTMLElement): void {
   function moveOn(from: number) {
     play('tick');
     countVisit();
-    // With every step showing, someone can finish a later one first.
-    if (from < open) {
-      show(steps[from + 1] ?? finishCard, 'start');
-      return;
-    }
-    open = from + 1;
-    writeStep(slug, open);
+    done[from] = true;
+    // The same lesson can be further along in another tab, so only ever add to it.
+    const elsewhere = readDone(slug, version);
+    writeDone(slug, version, done.map((d, i) => d || !!elsewhere?.[i]));
     render();
     offerHelpLater();
-    if (open < total) show(steps[open], 'start');
-    else finish();
+    if (open() === -1) return finish();
+    const after = done.indexOf(false, from);
+    show(steps[after === -1 ? open() : after], 'start');
   }
 
   function finish() {
@@ -105,18 +115,17 @@ export function startLesson(root: HTMLElement): void {
   function offerHelpLater() {
     clearTimeout(stuck);
     offer(null);
-    if (!questions.get(open)?.hint()) return;
+    if (!questions.get(open())?.hint()) return;
     stuck = window.setTimeout(() => {
-      if (!document.hidden) offer(questions.get(open)?.hint() ?? null);
+      if (!document.hidden) offer(questions.get(open())?.hint() ?? null);
     }, STUCK_AFTER_MS);
   }
 
-  resume.addEventListener('click', () => show(steps[open], 'start'));
+  resume.addEventListener('click', () => show(steps[open()], 'start'));
 
   const showAll = find('show-all');
   showAll.addEventListener('click', () => {
     const on = root.classList.toggle('is-showing-all');
-    showAll.setAttribute('aria-pressed', String(on));
     showAll.textContent = on ? 'Show one step at a time' : 'Show every step';
   });
 
@@ -135,8 +144,8 @@ export function startLesson(root: HTMLElement): void {
       return;
     }
     disarm();
-    open = 0;
-    writeStep(slug, 0);
+    done = steps.map(() => false);
+    writeDone(slug, version, done);
     setLessonFinished(slug, false);
     questions.forEach((q) => q.reset());
     render();
@@ -145,17 +154,17 @@ export function startLesson(root: HTMLElement): void {
     announce('Starting over from step 1.');
   });
 
-  const settleDone = () => questions.forEach((q, i) => i < open && q.settle());
+  const settleDone = () => questions.forEach((q, i) => done[i] && q.settle());
   settleDone();
   render();
   offerHelpLater();
-  if (open >= total) void showDue(find('due'));
+  if (open() === -1) void showDue(find('due'));
 
   // Finished on another device: open everything, without the fanfare.
-  if (!openedBefore) {
+  if (!stored) {
     void showProgress((progress) => {
-      if (open > 0 || !progress.get(slug)?.finished) return;
-      open = total;
+      if (done.includes(true) || !progress.get(slug)?.finished) return;
+      done = steps.map(() => true);
       settleDone();
       render();
     });
@@ -164,5 +173,4 @@ export function startLesson(root: HTMLElement): void {
   void isAuthed().then((yes) => root.classList.toggle('is-signed-in', yes));
   void mountKeyIdea(root);
   void mountSaveLesson(root.querySelector<HTMLButtonElement>('[data-save-lesson]')!, slug);
-  void sendUnsentAnswers();
 }

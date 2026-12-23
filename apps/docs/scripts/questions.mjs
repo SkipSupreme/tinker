@@ -10,8 +10,9 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 
-import { DEFAULT_TOLERANCE, gradeNumber } from '../src/lib/answer.ts';
+import { DEFAULT_TOLERANCE, findMistake, gradeNumber } from '../src/lib/answer.ts';
 import { renderInline } from '../src/lib/inline-markup.ts';
+import { keepTogether } from '../src/lib/keep-together.ts';
 
 const ID = /^([a-z][a-z0-9-]*)#([A-Za-z0-9-]+)$/;
 const JSX = new Set(['mdxJsxFlowElement', 'mdxJsxTextElement']);
@@ -34,6 +35,7 @@ const renderer = unified()
     },
   })
   .use(rehypeKatex)
+  .use(keepTogether)
   .use(rehypeStringify);
 
 /** The value of an attribute that is written out rather than computed. */
@@ -111,9 +113,12 @@ function* problems(tag, props, choices) {
     return;
   }
   if (!Number.isFinite(tolerance) || tolerance < 0) yield 'tolerance has to be zero or more';
+  const known = Object.keys(mistakes).map(Number);
   for (const key of Object.keys(mistakes)) {
+    const found = findMistake(key, answer, tolerance, known);
     if (!Number.isFinite(Number(key))) yield `mistake "${key}" is not a number`;
     else if (gradeNumber(key, answer, tolerance) === 'right') yield `mistake "${key}" would be graded as right`;
+    else if (found !== Number(key)) yield `mistake "${key}" gets the reply for ${found ?? 'no mistake at all'}`;
   }
 }
 

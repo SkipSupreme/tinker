@@ -62,11 +62,11 @@
 }
 
 /* Steps */
-.step {
+[data-step] {
   padding: 2rem 0 2.25rem;
   outline: none;
 }
-.step + .step { border-top: 1px solid var(--site-border); }
+[data-step] + [data-step] { border-top: 1px solid var(--site-border); }
 .step-title {
   margin: 0 0 1rem;
   font-size: clamp(1.4rem, 3vw, 1.75rem);
@@ -104,24 +104,24 @@
   margin-top: 1.75rem;
 }
 
-/* A later step stays out of the way until the learner reaches it. Before the
-   script runs, everything after the first step counts as later. */
-.js .lesson .step:not([data-state]) ~ .step,
-.lesson .step[data-state='later'] {
+/* What comes after the open step stays out of the way until the learner gets
+   there. Before the script runs, that is everything after the first one. */
+.js .lesson [data-step]:not([data-state]) ~ [data-step],
+.lesson [data-step][data-state='open'] ~ [data-step] {
   display: none;
 }
-.lesson.is-showing-all .step[data-state='later'] { display: block; }
-.step[data-state='done'] :is(.step-next, .ask-help, .ask-note, .ask-line .button) { display: none; }
+.lesson.is-showing-all [data-step][data-state] { display: block; }
+[data-step][data-state='done'] :is(.step-next, .ask-help, .ask-note, .ask-line .button) { display: none; }
 
 /* Questions: a panel of their own, so it is plain whose turn it is. */
-.step:is([data-check], [data-choice]) {
+[data-step]:is([data-check], [data-choice]) {
   margin: 1.75rem 0;
   padding: clamp(1.25rem, 4vw, 2rem);
   border: 0;
   border-radius: var(--radius-card);
   background: var(--band-river);
 }
-.step:is([data-check], [data-choice]) + .step { border-top: 0; }
+[data-step]:is([data-check], [data-choice]) + [data-step] { border-top: 0; }
 .ask { margin-top: 1.25rem; }
 .ask-line {
   display: flex;
@@ -304,6 +304,6 @@
   .ask-line .button.go { flex: 1 1 8rem; }
 }
 @media print {
-  .lesson .step { display: block !important; break-inside: avoid; }
+  .lesson [data-step] { display: block !important; break-inside: avoid; }
   .step-next, .ask-help, .lesson-tools, .lesson-nav { display: none !important; }
 }

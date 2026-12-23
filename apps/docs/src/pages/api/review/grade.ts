@@ -21,10 +21,7 @@ export const POST: APIRoute = async ({ request }) => {
   const ctx = await requireSession(request, env);
   if ('error' in ctx) return ctx.error;
 
-  const rl = await checkRateLimit(ctx.db, `review-grade:${ctx.session.user.id}`, {
-    limit: 120,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(ctx.db, `review-grade:${ctx.session.user.id}`, 120);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many submissions');
 
   let body: unknown;

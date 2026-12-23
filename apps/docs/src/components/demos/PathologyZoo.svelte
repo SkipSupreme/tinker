@@ -30,7 +30,7 @@
     const which = at;
     const { recipe } = broken;
     await run.start(recipe, BROKEN_STOPS);
-    if (run.phase === 'finished') logs = { ...logs, [which]: run.log };
+    if (run.phase === 'finished' || run.phase === 'blownUp') logs = { ...logs, [which]: run.log };
     else if (run.phase === 'no-gpu') {
       const { default: runs } = await import('../../lib/m18/broken-runs.json');
       isRecorded = true;
@@ -90,7 +90,7 @@
     <div class="row">
       <button type="button" class="button plain" disabled={run.busy} onclick={train}>{run.busy ? 'Training' : 'Train it'}</button>
       <span class="note" role="status">
-        {#if run.phase === 'failed'}The GPU stopped answering. Try again.{:else if run.phase === 'starting'}Getting your GPU ready.{:else if run.busy}Watch the line, the dots and the text.{:else}Something is wrong with this recipe. It takes 300 steps to show.{/if}
+        {#if run.phase === 'failed'}{run.problem}{:else if run.phase === 'starting'}Getting your GPU ready.{:else if run.busy}Watch the line, the dots and the text.{:else}Something is wrong with this recipe. It takes 300 steps to show.{/if}
       </span>
     </div>
   {:else}

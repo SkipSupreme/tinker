@@ -110,7 +110,7 @@
       {#if mode === 'run'}
         <Tex math={rule(name).name.replace('²', '^2')} />
       {:else}
-        <select bind:value={choice[name]} aria-label={`Rule for ${name}`}>
+        <select bind:value={choice[name]} onchange={() => ((ball = 0), (done = { f: false, g: false }))} aria-label={`Rule for ${name}`}>
           {#each RULES as { name: text }, i}<option value={i}>{text}</option>{/each}
         </select>
       {/if}
@@ -156,7 +156,7 @@
         <input type="range" min="-5" max="5" step="1" bind:value={x} aria-label="The number that goes in" />
       </label>
       {#if mode === 'swap'}
-        <button type="button" onclick={() => (order = [second, first])}>Swap the order</button>
+        <button type="button" onclick={() => ((order = [second, first]), (ball = 0))}>Swap the order</button>
       {/if}
     </div>
 

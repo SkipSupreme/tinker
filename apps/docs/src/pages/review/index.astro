@@ -21,10 +21,14 @@ const { db, user } = page;
 
 const [course, due, retained] = await Promise.all([loadCourse(), getDueQuestions(db, user.id), countRetainedSkills(db, user.id)]);
 const lessonOf = new Map(course.lessons.map((l) => [l.slug, l]));
-const questions = due.flatMap((q) => {
+/** About ten minutes. Someone back from a long break has hundreds waiting. */
+const PER_SITTING = 50;
+const waiting = due.flatMap((q) => {
   const lesson = lessonOf.get(q.lessonSlug);
   return lesson ? [{ ...q, lesson }] : [];
 });
+const questions = waiting.slice(0, PER_SITTING);
+const later = waiting.length - questions.length;
 const known = retained === 1 ? 'one answer' : `${retained} answers`;
 ---
 
@@ -32,7 +36,7 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
   <div class="review">
     <header data-top hidden={questions.length === 0}>
       <h1>Review</h1>
-      <p data-left role="status">{questions.length === 1 ? 'One question' : `${questions.length} questions`}</p>
+      <p><span data-left role="status">{questions.length === 1 ? 'One question' : `${questions.length} questions`}</span>{later > 0 && ` now, and ${later} more for another time`}</p>
     </header>
 
     <div data-deck>
@@ -75,12 +79,15 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
     <section class="done" data-done hidden={questions.length > 0}>
       <Tinker client:visible height="240px" />
       <div>
-        <h1 tabindex="-1" data-done-title>{questions.length > 0 ? 'That was all of them.' : 'Nothing to review.'}</h1>
+        <h1 tabindex="-1" data-done-title>{later > 0 ? `That's ${questions.length} done.` : questions.length > 0 ? 'That was all of them.' : 'Nothing to review.'}</h1>
         <p>
           {retained > 0 ? `If we asked you today, you would probably remember ${known}. ` : ''}
           Questions you have answered come back here a while later, about when you would be starting to forget them.
         </p>
-        <a class="button go" href="/lessons">Go to the course</a>
+        <p class="onward">
+          <a class="button go" href="/lessons">Go to the course</a>
+          {later > 0 && <a class="button plain" href="/review">Do {Math.min(later, PER_SITTING)} more</a>}
+        </p>
       </div>
     </section>
   </div>
@@ -158,4 +165,5 @@ const known = retained === 1 ? 'one answer' : `${retained} answers`;
   .done { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 3rem; padding: clamp(0rem, 4vh, 3rem) 0; }
   .done > div { flex: 1 1 18rem; }
   .done p { max-width: 46ch; margin: 0 0 1.5rem; font-size: 1.125rem; }
+  .done .onward { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; }
 </style>

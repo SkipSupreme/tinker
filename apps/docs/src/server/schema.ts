@@ -94,7 +94,12 @@ export const bookmark = sqliteTable('bookmark', {
   lessonSlug: text('lesson_slug').notNull(),
   anchor: text('anchor'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-}, (t) => [unique().on(t.userId, t.lessonSlug, t.anchor)]);
+}, (t) => [
+  unique().on(t.userId, t.lessonSlug, t.anchor),
+  // SQLite takes every null for a different value, so the one above lets a whole
+  // lesson be saved any number of times.
+  uniqueIndex('bookmark_lesson_once').on(t.userId, t.lessonSlug).where(sql`anchor is null`),
+]);
 
 export const note = sqliteTable('note', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),

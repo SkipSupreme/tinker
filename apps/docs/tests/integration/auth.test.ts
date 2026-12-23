@@ -3,9 +3,9 @@ import { user as userTbl } from '../../src/server/schema';
 import { browser } from '../support/auth';
 import { makeTestDb, type TestDb } from '../support/d1';
 
-const sent = vi.hoisted(() => [] as { to: string; link: string }[]);
+const sent = vi.hoisted(() => [] as { key: string; to: string; link: string }[]);
 vi.mock('../../src/server/email', () => ({
-  sendPasswordReset: async (_key: string, to: string, link: string) => void sent.push({ to, link }),
+  sendPasswordReset: async (key: string, to: string, link: string) => void sent.push({ key, to, link }),
 }));
 
 const [EMAIL, OLD, NEW] = ['ada@example.com', 'correcthorse1', 'batterystaple2'];
@@ -72,8 +72,7 @@ describe('forgotten passwords', () => {
     await ada.signUp(EMAIL, OLD);
     await thief.signIn(EMAIL, OLD);
     await ada.post('/request-password-reset', { email: EMAIL });
-    expect(sent).toHaveLength(1);
-    expect(sent[0].to).toBe(EMAIL);
+    expect(sent).toMatchObject([{ key: 're_test', to: EMAIL }]);
     expect(sent[0].link).toMatch(/^http:\/\/localhost\/auth\?mode=reset&token=./);
 
     const token = tokenIn(sent[0].link);
@@ -82,6 +81,18 @@ describe('forgotten passwords', () => {
     expect((await browser(db).signIn(EMAIL, OLD)).status).toBe(401);
     expect((await browser(db).signIn(EMAIL, NEW)).status).toBe(200);
     expect((await ada.post('/reset-password', { token, newPassword: OLD })).ok).toBe(false);
+  });
+
+  it.each([
+    ['resetting it', (ada: ReturnType<typeof browser>) => ada.post('/reset-password', { token: tokenIn(sent[1].link), newPassword: NEW })],
+    ['changing it', (ada: ReturnType<typeof browser>) => ada.post('/change-password', { currentPassword: OLD, newPassword: NEW })],
+  ])('turns off every link sent before, when a password is new from %s', async (_how, renew) => {
+    const ada = browser(db);
+    await ada.signUp(EMAIL, OLD);
+    for (let i = 0; i < 2; i++) await ada.post('/request-password-reset', { email: EMAIL });
+    expect((await renew(ada)).status).toBe(200);
+    expect((await ada.post('/reset-password', { token: tokenIn(sent[0].link), newPassword: 'mallory-was-here' })).ok).toBe(false);
+    expect((await browser(db).signIn(EMAIL, NEW)).status).toBe(200);
   });
 
   it('gives the same answer for an address nobody has', async () => {

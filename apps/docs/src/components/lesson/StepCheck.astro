@@ -38,7 +38,7 @@ const { id, title, answer, tolerance = DEFAULT_TOLERANCE, prompt = 'Answer', hin
 const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<section class="step" data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance}>
+<section data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />

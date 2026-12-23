@@ -18,18 +18,30 @@ async function repeat(times: number, call: () => Promise<Response>): Promise<num
   return statuses;
 }
 
+/** As if each visitor so far had made this many requests. A real one costs a password hash, which is slow on purpose. */
+const pretend = (count: number) => db.client.update(rateLimit).set({ count }).run();
+
 describe('rate limits', () => {
-  it('stops password guessing after five tries', async () => {
+  it('stops password guessing after thirty tries in a minute', async () => {
     const eve = browser(db);
     await browser(db, { 'cf-connecting-ip': '198.51.100.1' }).signUp('ada@example.com', 'correcthorse1');
-    expect(await repeat(7, () => eve.signIn('ada@example.com', 'a wrong guess'))).toEqual([401, 401, 401, 401, 401, 429, 429]);
+    const guess = () => eve.signIn('ada@example.com', 'a wrong guess');
+    await guess();
+    pretend(29);
+    expect(await repeat(3, guess)).toEqual([401, 429, 429]);
   });
 
-  it('stops floods of reset emails, new accounts and guessed reset links', async () => {
-    const eve = browser(db);
+  it('lets a whole class behind one address sign up in the same minute, but not a flood', async () => {
     let n = 0;
+    const join = () => browser(db).signUp(`pupil${n++}@example.com`, 'correcthorse1');
+    expect(await repeat(2, join)).toEqual([200, 200]);
+    pretend(29);
+    expect(await repeat(2, join)).toEqual([200, 429]);
+  });
+
+  it('stops floods of reset emails and guessed reset links', async () => {
+    const eve = browser(db);
     expect((await repeat(4, () => eve.post('/request-password-reset', { email: 'ada@example.com' }))).at(-1)).toBe(429);
-    expect((await repeat(4, () => eve.signUp(`eve${n++}@example.com`, 'correcthorse1'))).at(-1)).toBe(429);
     expect((await repeat(6, () => eve.post('/reset-password', { token: 'guess', newPassword: 'correcthorse1' }))).at(-1)).toBe(429);
   });
 
@@ -39,7 +51,9 @@ describe('rate limits', () => {
 
   it('counts each visitor by the address Cloudflare gives, not by a header they can write', async () => {
     const [eve, ada] = [browser(db, { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '10.0.0.1' }), browser(db, { 'cf-connecting-ip': '198.51.100.1' })];
-    await repeat(6, () => eve.signIn('ada@example.com', 'a wrong guess'));
+    await eve.signIn('ada@example.com', 'a wrong guess');
+    pretend(30);
+    expect((await eve.signIn('ada@example.com', 'a wrong guess')).status).toBe(429);
     expect((await ada.signIn('ada@example.com', 'a wrong guess')).status).toBe(401);
     const keys = db.client.select().from(rateLimit).all().map((r) => r.key);
     expect(keys.some((k) => k.includes('203.0.113.9'))).toBe(true);

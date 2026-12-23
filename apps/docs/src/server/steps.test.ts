@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { makeTestDb, type TestDb } from '../../tests/support/d1';
+import questions from '../generated/step-prompts.json';
 import { user as userTbl, fsrsCard, stepCheck, stepIdAlias } from './schema';
 import {
   FsrsCardNotFoundError,
-  getDueCards,
+  getDueQuestions,
   gradeReviewCard,
   recordStepAttempt,
 } from './steps';
@@ -18,6 +19,7 @@ const OTHER = 'u-other-steps';
 const STEP = 'a-fraction-is-one-number#reduce-18-over-24';
 const LESSON = 'a-fraction-is-one-number';
 const MODULE = 'fractions';
+const IDS = Object.keys(questions);
 
 async function insertFsrsCard(stepId: string, due: Date, reps = 1): Promise<void> {
   await db.client.insert(fsrsCard).values({
@@ -359,7 +361,7 @@ describe('gradeReviewCard', () => {
     expect(reviewRow?.rating).toBe('good');
   });
 
-  it('grades the aliased row selected by the due queue and prunes duplicate forks', async () => {
+  it('grades the older of two cards for a renamed question, and drops the other', async () => {
     const oldStepId = 'old-lesson#duplicate-step';
     const newStepId = 'new-lesson#duplicate-step';
 
@@ -370,9 +372,6 @@ describe('gradeReviewCard', () => {
       newStepId,
       renamedAt: NOW,
     });
-
-    const queued = await getDueCards(db.client, USER, 10, NOW);
-    expect(queued.filter((c) => c.stepId === newStepId)).toHaveLength(1);
 
     const beforeOld = db.client
       .select()
@@ -399,156 +398,40 @@ describe('gradeReviewCard', () => {
   });
 });
 
-describe('getDueCards', () => {
-  it('returns only rows with due <= now', async () => {
-    // Seed step A (due ~+1 day from NOW after a 'good' rating).
-    await recordStepAttempt(
-      db.client,
-      USER,
-      {
-        stepId: 'step-a',
-        lessonSlug: LESSON,
-        moduleSlug: MODULE,
-        answer: 'x',
-        isCorrect: true,
-      },
-      NOW,
-    );
-    // Seed step B (also future-due).
-    await recordStepAttempt(
-      db.client,
-      USER,
-      {
-        stepId: 'step-b',
-        lessonSlug: LESSON,
-        moduleSlug: MODULE,
-        answer: 'x',
-        isCorrect: true,
-      },
-      NOW,
-    );
+describe('getDueQuestions', () => {
+  const ago = (days: number) => new Date(NOW.getTime() - days * DAY_MS);
+  const due = async (now = NOW) => (await getDueQuestions(db.client, USER, now)).map((q) => q.stepId);
 
-    // Query at NOW: cards rated 'good' at NOW have due ~24h+ later,
-    // so nothing should be due yet.
-    const stillFuture = await getDueCards(db.client, USER, 20, NOW);
-    expect(stillFuture).toHaveLength(0);
-
-    // Jump 30 days ahead. Both should now be due.
-    const later = await getDueCards(db.client, USER, 20, new Date(NOW.getTime() + 30 * DAY_MS));
-    expect(later).toHaveLength(2);
+  it('gives what is due, oldest first', async () => {
+    await insertFsrsCard(IDS[0], ago(1));
+    await insertFsrsCard(IDS[1], ago(2));
+    await insertFsrsCard(IDS[2], ago(-3));
+    expect(await due()).toEqual([IDS[1], IDS[0]]);
+    expect(await due(ago(-4))).toEqual([IDS[1], IDS[0], IDS[2]]);
   });
 
-  it('orders due rows by due ASC', async () => {
-    // A: 'easy' (long interval). B: 'hard' (short interval).
-    await recordStepAttempt(
-      db.client,
-      USER,
-      {
-        stepId: 'step-easy',
-        lessonSlug: LESSON,
-        moduleSlug: MODULE,
-        answer: 'x',
-        isCorrect: true,
-        rating: 'easy',
-      },
-      NOW,
-    );
-    await recordStepAttempt(
-      db.client,
-      USER,
-      {
-        stepId: 'step-hard',
-        lessonSlug: LESSON,
-        moduleSlug: MODULE,
-        answer: 'x',
-        isCorrect: true,
-        rating: 'hard',
-      },
-      NOW,
-    );
-
-    // 1 year later, both due. The 'hard' card has a sooner due date.
-    const list = await getDueCards(
-      db.client,
-      USER,
-      20,
-      new Date(NOW.getTime() + 365 * DAY_MS),
-    );
-    expect(list.length).toBe(2);
-    expect(list[0].stepId).toBe('step-hard');
-    expect(list[1].stepId).toBe('step-easy');
-    expect(list[0].due.getTime()).toBeLessThan(list[1].due.getTime());
+  it('brings the question along', async () => {
+    await insertFsrsCard(STEP, ago(1));
+    expect(await getDueQuestions(db.client, USER, NOW)).toMatchObject([{ stepId: STEP, lessonSlug: LESSON, promptHTML: expect.any(String) }]);
   });
 
-  it('respects the limit argument', async () => {
-    for (let i = 0; i < 5; i++) {
-      await recordStepAttempt(
-        db.client,
-        USER,
-        {
-          stepId: `step-${i}`,
-          lessonSlug: LESSON,
-          moduleSlug: MODULE,
-          answer: 'x',
-          isCorrect: true,
-        },
-        NOW,
-      );
-    }
-    const list = await getDueCards(
-      db.client,
-      USER,
-      2,
-      new Date(NOW.getTime() + 30 * DAY_MS),
-    );
-    expect(list).toHaveLength(2);
+  // Everything answered before making an account arrives in one go.
+  it('gives a whole course at once', async () => {
+    for (const [i, id] of IDS.slice(0, 250).entries()) await insertFsrsCard(id, ago(i + 1));
+    expect(await due()).toHaveLength(250);
   });
 
-  it('returns canonical step ids for due cards stored under old aliases', async () => {
-    const oldStepId = 'old-lesson#old-step';
-    const newStepId = 'new-lesson#new-step';
-    await db.client.insert(stepIdAlias).values({
-      oldStepId,
-      newStepId,
-      renamedAt: NOW,
-    });
-    await recordStepAttempt(
-      db.client,
-      USER,
-      {
-        stepId: oldStepId,
-        lessonSlug: LESSON,
-        moduleSlug: MODULE,
-        answer: 'x',
-        isCorrect: true,
-      },
-      NOW,
-    );
-
-    const list = await getDueCards(
-      db.client,
-      USER,
-      20,
-      new Date(NOW.getTime() + 30 * DAY_MS),
-    );
-    expect(list).toHaveLength(1);
-    expect(list[0].stepId).toBe(newStepId);
+  it('knows a question by its new name, and gives it once', async () => {
+    await db.client.insert(stepIdAlias).values({ oldStepId: 'old-lesson#old-step', newStepId: STEP, renamedAt: NOW });
+    await insertFsrsCard('old-lesson#old-step', ago(3), 2);
+    await insertFsrsCard(STEP, ago(2), 1);
+    await insertFsrsCard(IDS.find((id) => id !== STEP)!, ago(1));
+    expect(await due()).toEqual([STEP, IDS.find((id) => id !== STEP)]);
   });
 
-  it('fills the requested limit after alias dedupe', async () => {
-    const oldStepId = 'old-lesson#dedupe-step';
-    const newStepId = 'new-lesson#dedupe-step';
-    await db.client.insert(stepIdAlias).values({
-      oldStepId,
-      newStepId,
-      renamedAt: NOW,
-    });
-
-    await insertFsrsCard(oldStepId, new Date(NOW.getTime() - 3 * DAY_MS), 2);
-    await insertFsrsCard(newStepId, new Date(NOW.getTime() - 2 * DAY_MS), 1);
-    await insertFsrsCard('another-due-step', new Date(NOW.getTime() - DAY_MS), 1);
-
-    const list = await getDueCards(db.client, USER, 2, NOW);
-    expect(list.map((c) => c.stepId)).toEqual([newStepId, 'another-due-step']);
+  it('leaves out questions that are no longer in the course', async () => {
+    for (let i = 0; i < 60; i++) await insertFsrsCard(`gone#${i}`, ago(100 - i));
+    await insertFsrsCard(STEP, ago(1));
+    expect(await due()).toEqual([STEP]);
   });
 });

@@ -49,6 +49,14 @@
   });
   const count = $derived(found[choice].filter(Boolean).length);
 
+  /** Which tenths of the circle v has been in, for each matrix. Both ends of a line count, so half a turn is enough. */
+  let been = $state<boolean[][]>(CHOICES.map(() => []));
+  $effect(() => {
+    const tenth = Math.floor(((Math.atan2(v[1], v[0]) / Math.PI + 1) % 1) * 10);
+    if (!been[choice][tenth]) been[choice][tenth] = true;
+  });
+  const hasNone = $derived(answers.length === 0 && been[choice].filter(Boolean).length === 10);
+
   const lines = $derived<Segment[]>([
     [[0, 0], v],
     [[0, 0], image],
@@ -96,7 +104,7 @@
     {:else}
       Same line. <strong><Tex math={`\\mathbf{v}A=${Number(answers[on].stretch.toFixed(2))}\\,\\mathbf{v}`} /></strong>
     {/if}
-    <span class="count">{count === 0 ? 'No lines found yet' : count === 1 ? '1 line found' : `${count} lines found`}</span>
+    <span class="count">{hasNone ? 'You have tried them all, and there are none' : count === 0 ? 'No lines found yet' : count === 1 ? '1 line found' : `${count} lines found`}</span>
   </p>
 </div>
 

@@ -7,6 +7,7 @@ import SrAnnouncer from '../components/lesson/SrAnnouncer.svelte';
 import StuckHint from '../components/lesson/StuckHint.svelte';
 import type { CourseLesson, CourseModule } from '../lib/course';
 import { renderInline } from '../lib/inline-markup';
+import { authLink } from '../lib/return-path';
 import Base from './Base.astro';
 
 interface Props {
@@ -77,7 +78,7 @@ const moduleEnd = lesson.number === module.lessons.length;
           }
           <a class="finish-link" href="/review" data-due hidden></a>
           <p class="finish-account">
-            <a href={`/auth?mode=signup&callbackURL=${encodeURIComponent(next?.href ?? '/me')}`}>Make a free account</a> to keep your progress on every device.
+            <a href={authLink('signup', next?.href ?? '/me')}>Make a free account</a> to keep your progress on every device.
           </p>
         </div>
       </section>
@@ -110,9 +111,9 @@ const moduleEnd = lesson.number === module.lessons.length;
         {next && <a href={next.href} rel="next"><span>Next</span>{next.title}</a>}
       </nav>
       <p class="lesson-tools">
-        <button type="button" class="button quiet" aria-pressed="false" data-show-all>Show every step</button>
+        <button type="button" class="button quiet" data-show-all>Show every step</button>
         <button type="button" class="button quiet" data-restart>Start this lesson over</button>
-        <button type="button" class="button quiet" data-save-lesson aria-pressed="false" hidden>Save this lesson</button>
+        <button type="button" class="button quiet" data-save-lesson hidden>Save this lesson</button>
       </p>
     </article>
 

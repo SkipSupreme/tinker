@@ -7,7 +7,7 @@ const css = postcss.parse(readFileSync(new URL('./global.css', import.meta.url),
 function tokensOf(selector: string): Map<string, string> {
   const out = new Map<string, string>();
   css.walkRules((rule) => {
-    if (rule.selector === selector) rule.walkDecls(/^--/, (d) => void out.set(d.prop, d.value));
+    if (rule.selectors.includes(selector)) rule.walkDecls(/^--/, (d) => void out.set(d.prop, d.value));
   });
   return out;
 }
@@ -62,6 +62,13 @@ describe.each(Object.entries(themes))('%s theme', (_theme, tokens) => {
 
   it.each(INKS)('words on a solid %s button are readable', (ink) => {
     expect(contrast(rgb('--on-ink'), rgb(`${ink}-text`))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html
+  it('the edge of a box or an option can be seen', () => {
+    for (const surface of [...SURFACES, '--input-bg']) {
+      expect(contrast(rgb('--input-border'), rgb(surface)), `--input-border on ${surface}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('button text is readable', () => {

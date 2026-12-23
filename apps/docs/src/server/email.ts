@@ -72,7 +72,8 @@ let known: { ready: boolean; until: number } | null = null;
 /**
  * Whether Resend will send for our domain. It refuses until the domain has been
  * added and its DNS records are in place, so "Forgot your password?" stays off
- * the page until then and turns up by itself afterwards.
+ * the page until then and turns up by itself afterwards. Only a key with full
+ * access may ask. https://resend.com/docs/api-reference/domains/list-domains
  */
 export async function canSendEmail(apiKey: string | undefined, now = Date.now()): Promise<boolean> {
   if (!apiKey) return false;

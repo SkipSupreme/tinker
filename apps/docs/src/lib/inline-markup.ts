@@ -16,24 +16,35 @@ const SPANS: { mark: string; html: (inner: string) => string }[] = [
   { mark: '*', html: (s) => `<em>${renderInline(s)}</em>` },
 ];
 
+const inWord = (c: string | undefined) => c !== undefined && /\w/.test(c);
+
+/**
+ * Where the span that starts with `mark` at `at` closes, or -1 when nothing
+ * starts there. "2 * 3", "2*3 and 4*5" and "$5, and then $10" are plain text.
+ */
+function endOf(source: string, at: number, mark: string): number {
+  const from = at + mark.length;
+  if (!source.startsWith(mark, at) || source[from] === undefined || source[from] === ' ') return -1;
+  const to = source.indexOf(mark, from + 1);
+  if (to === -1) return -1;
+  const after = source[to + mark.length];
+  if (mark === '$' && (source[to - 1] === ' ' || /\d/.test(after ?? ''))) return -1;
+  if (mark === '*' && (inWord(source[at - 1]) || inWord(after))) return -1;
+  return to;
+}
+
 export function renderInline(source: string): string {
   let out = '';
   let plain = '';
   let at = 0;
   while (at < source.length) {
-    const span = SPANS.find(({ mark }) => {
-      if (!source.startsWith(mark, at)) return false;
-      const next = source[at + mark.length];
-      // A mark opens a span only when text follows it directly and it closes
-      // again. That leaves "2 * 3" and "$5" alone.
-      return next !== undefined && next !== ' ' && source.indexOf(mark, at + mark.length + 1) !== -1;
-    });
+    const span = SPANS.find(({ mark }) => endOf(source, at, mark) !== -1);
     if (!span) {
       plain += source[at++];
       continue;
     }
     const from = at + span.mark.length;
-    const to = source.indexOf(span.mark, from + 1);
+    const to = endOf(source, at, span.mark);
     let html = span.html(source.slice(from, to));
     at = to + span.mark.length;
     const isMath = span.mark === '$';

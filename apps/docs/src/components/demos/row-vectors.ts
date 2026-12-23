@@ -80,8 +80,10 @@ export function eigenlines(m: Matrix): Eigenline[] {
   const [[a, b], [c, d]] = m;
   const middle = (a + d) / 2;
   const gap = middle ** 2 - det(m);
-  if (gap < 0) return [];
-  const stretches = gap === 0 ? [middle] : [middle + Math.sqrt(gap), middle - Math.sqrt(gap)];
+  // Decimals leave two equal stretches a hair apart.
+  const areEqual = Math.abs(gap) < 1e-9;
+  if (gap < 0 && !areEqual) return [];
+  const stretches = areEqual ? [middle] : [middle + Math.sqrt(gap), middle - Math.sqrt(gap)];
   return stretches.map((stretch) => {
     // v @ (A - stretch I) = 0 has to hold in both columns. Solve the one that says more.
     const byFirst: Vec2 = [-c, a - stretch];

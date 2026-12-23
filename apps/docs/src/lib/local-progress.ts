@@ -2,7 +2,8 @@
  * Lesson progress kept in this browser. It is the only record a learner without
  * an account has, and it moves into the account when they make one.
  */
-import { lessonCompletedKey, lessonUnlockedKey, LS_KEY } from './storage-keys';
+import { parseStored, readStored, store, storedKeys } from './storage';
+import { LESSON_KEYS, lessonCompletedKey, lessonUnlockedKey, LS_KEY } from './storage-keys';
 
 /** The shape /api/progress/merge accepts. */
 export interface LocalLesson {
@@ -13,37 +14,21 @@ export interface LocalLesson {
   completed_at: string | null;
 }
 
-// Safari's private mode and blocked site data throw on access. Progress then
-// lasts for the page view, and the lesson still works.
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function write(key: string, value: string | null): void {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {
-    /* nothing to do: see read() */
-  }
-}
-
 const isDate = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+/** The longest slug the server takes. */
+const MAX_SLUG = 200;
 
+/**
+ * Every row the server would take. It refuses a whole batch over one bad row,
+ * and that would keep all the other lessons out of the account for good.
+ */
 export function readLocalLessons(): LocalLesson[] {
-  let rows: unknown;
-  try {
-    rows = JSON.parse(read(LS_KEY.progress) ?? '[]');
-  } catch {
-    return [];
-  }
+  const rows = parseStored(readStored(LS_KEY.progress));
   if (!Array.isArray(rows)) return [];
   return rows.flatMap((row): LocalLesson[] => {
     const r = row as Partial<LocalLesson> | null;
-    if (!r || typeof r.lesson_slug !== 'string' || !isDate(r.last_seen_at)) return [];
+    if (!r || typeof r.lesson_slug !== 'string' || r.lesson_slug === '' || r.lesson_slug.length > MAX_SLUG || !isDate(r.last_seen_at)) return [];
     // Until December 2026, finishing a lesson set only its own flag and never
     // reached this list, so signing up lost it.
     const finished = isDate(r.completed_at) ? r.completed_at : isLessonFinished(r.lesson_slug) ? r.last_seen_at : null;
@@ -51,31 +36,46 @@ export function readLocalLessons(): LocalLesson[] {
       lesson_slug: r.lesson_slug,
       first_seen_at: isDate(r.first_seen_at) ? r.first_seen_at : r.last_seen_at,
       last_seen_at: r.last_seen_at,
-      view_count: r.view_count ?? 1,
+      view_count: isCount(r.view_count) ? r.view_count : 1,
       completed_at: finished,
     }];
   });
 }
 
+const writeLocalLessons = (rows: LocalLesson[]) => store(LS_KEY.progress, rows.length > 0 ? JSON.stringify(rows) : null);
+
 function update(slug: string, change: (row: LocalLesson) => LocalLesson): void {
   const now = new Date().toISOString();
   const rows = readLocalLessons();
   const row = rows.find((r) => r.lesson_slug === slug) ?? { lesson_slug: slug, first_seen_at: now, last_seen_at: now, view_count: 0, completed_at: null };
-  write(LS_KEY.progress, JSON.stringify([...rows.filter((r) => r.lesson_slug !== slug), change({ ...row, last_seen_at: now })]));
+  writeLocalLessons([...rows.filter((r) => r.lesson_slug !== slug), change({ ...row, last_seen_at: now })]);
 }
 
 export const recordLocalView = (slug: string) => update(slug, (r) => ({ ...r, view_count: r.view_count + 1 }));
 export const recordLocalFinish = (slug: string) => update(slug, (r) => ({ ...r, completed_at: r.completed_at ?? r.last_seen_at }));
-export const clearLocalLessons = () => write(LS_KEY.progress, null);
 
-export const isLessonFinished = (slug: string) => read(lessonCompletedKey(slug)) === '1';
-export const setLessonFinished = (slug: string, done: boolean) => write(lessonCompletedKey(slug), done ? '1' : null);
-
-/** How many steps of a lesson are done. */
-export function readStep(slug: string): number {
-  const n = Number(read(lessonUnlockedKey(slug)) ?? 0);
-  return Number.isInteger(n) && n > 0 ? n : 0;
+/** Forgets rows that are in the account now. One that has changed since then stays. */
+export function dropLocalLessons(sent: readonly LocalLesson[]): void {
+  const gone = new Set(sent.map((r) => JSON.stringify(r)));
+  writeLocalLessons(readLocalLessons().filter((r) => !gone.has(JSON.stringify(r))));
 }
-/** Whether this browser has opened the lesson, even if it was then started over. */
-export const hasStep = (slug: string) => read(lessonUnlockedKey(slug)) !== null;
-export const writeStep = (slug: string, step: number) => write(lessonUnlockedKey(slug), String(step));
+
+export const isLessonFinished = (slug: string) => readStored(lessonCompletedKey(slug)) === '1';
+export const setLessonFinished = (slug: string, done: boolean) => store(lessonCompletedKey(slug), done ? '1' : null);
+
+/**
+ * Which steps of a lesson are done, or null if nobody has got anywhere in this
+ * version of it. Once a lesson gains or loses a step, the old answer would point
+ * at the wrong ones.
+ */
+export function readDone(slug: string, version: string): boolean[] | null {
+  const [of, steps] = (readStored(lessonUnlockedKey(slug)) ?? '').split(':');
+  return of === version && steps ? [...steps].map((c) => c === '1') : null;
+}
+export const writeDone = (slug: string, version: string, done: readonly boolean[]) =>
+  store(lessonUnlockedKey(slug), `${version}:${done.map((d) => (d ? '1' : '0')).join('')}`);
+
+/** Everything someone did here, for when they sign out. It is in their account. */
+export function clearProgress(): void {
+  for (const key of [LS_KEY.progress, LS_KEY.placement, ...storedKeys().filter((k) => k.startsWith(LESSON_KEYS))]) store(key, null);
+}

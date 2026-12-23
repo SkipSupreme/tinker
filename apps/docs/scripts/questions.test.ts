@@ -48,7 +48,7 @@ describe('reading questions', () => {
     expect(options.map((o) => o.correct)).toEqual([false, true]);
     expect(options[0].html).toContain('class="katex"');
     expect(options[0].why).toBe('That is run over rise.');
-    expect(options[1].html).toBe('<p><code>y / x</code></p>');
+    expect(options[1].html).toBe('<p><span class="one-piece"><code>y / x</code></span></p>');
   });
 
   it('keeps code blocks and drops widgets', () => {

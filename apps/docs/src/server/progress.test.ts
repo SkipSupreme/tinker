@@ -6,8 +6,6 @@ import {
   recordView,
   recordCompletion,
   mergeAnonProgress,
-  getMostRecent,
-  getCompletedLessons,
   type AnonProgressEntry,
 } from './progress';
 
@@ -100,7 +98,6 @@ describe('recordView', () => {
 });
 
 const derivative = { courseSlug: 'ml-math', moduleSlug: 'm5', lessonSlug: 'derivative' };
-const chainRule = { ...derivative, lessonSlug: 'chain-rule' };
 const rowFor = (lessonSlug: string) =>
   db.client
     .select()
@@ -155,38 +152,19 @@ describe('mergeAnonProgress', () => {
     expect(rowFor('derivative').completedAt).toEqual(first);
   });
 
-  it('keeps the earliest first visit, the latest visit, and adds the counts', async () => {
+  // The browser sends it again whenever it doesn't hear back.
+  it('keeps the earliest first visit and the latest visit, however often it is sent', async () => {
     await recordView(db.client, USER, derivative);
-    await mergeAnonProgress(db.client, USER, [
-      entry({ firstSeenAt: new Date('2020-01-01T00:00:00Z'), lastSeenAt: new Date('2099-01-01T00:00:00Z'), viewCount: 5 }),
-    ]);
+    const sent = [entry({ firstSeenAt: new Date('2020-01-01T00:00:00Z'), lastSeenAt: new Date('2099-01-01T00:00:00Z'), viewCount: 5 })];
+    for (let i = 0; i < 2; i++) await mergeAnonProgress(db.client, USER, sent);
     const row = rowFor('derivative');
     expect(row.firstSeenAt.getUTCFullYear()).toBe(2020);
     expect(row.lastSeenAt.getUTCFullYear()).toBe(2099);
-    expect(row.viewCount).toBe(6);
+    expect(row.viewCount).toBe(5);
   });
 
   it('merges a whole course', async () => {
     await mergeAnonProgress(db.client, USER, Array.from({ length: 92 }, (_, i) => entry({ lessonSlug: `lesson-${i}` })));
     expect(db.client.select().from(lessonView).all()).toHaveLength(92);
-  });
-});
-
-describe('getMostRecent + getCompletedLessons', () => {
-  it('returns null when user has no progress in a course', async () => {
-    expect(await getMostRecent(db.client, USER, 'ml-math')).toBeNull();
-  });
-
-  it('returns the most recently viewed lesson for a course', async () => {
-    await recordView(db.client, USER, derivative);
-    await pause();
-    await recordView(db.client, USER, chainRule);
-    expect((await getMostRecent(db.client, USER, 'ml-math'))?.lessonSlug).toBe('chain-rule');
-  });
-
-  it('lists completed slugs', async () => {
-    await recordView(db.client, USER, chainRule);
-    await recordCompletion(db.client, USER, derivative);
-    expect(await getCompletedLessons(db.client, USER)).toEqual(new Set(['derivative']));
   });
 });

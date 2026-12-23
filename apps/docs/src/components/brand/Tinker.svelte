@@ -1,8 +1,9 @@
 <script lang="ts">
-  /** The otter on a page where nothing else is going on. Poke him. */
+  /** The otter on a page where nothing else is going on. Poke it. */
   import OtterFigure from './OtterFigure.svelte';
   import { burst } from '../../lib/confetti';
   import { eggs } from '../../lib/easterEggs.svelte';
+  import { prefersStillness } from '../../lib/celebrate';
   import { play } from '../../lib/sound';
 
   interface Props {
@@ -20,6 +21,7 @@
     if (!button) return;
     woken = true;
     burst(button, eggs.countPoke() ? { count: 28, spread: 1.6 } : { count: 10, spread: 1.1 });
+    if (prefersStillness()) return;
     button.animate(
       [
         { transform: 'scale(1.05, 0.93)' },

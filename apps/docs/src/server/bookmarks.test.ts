@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { makeTestDb, type TestDb } from '../../tests/support/d1';
+import Database from 'better-sqlite3';
+import { makeTestDb, migrate, migrations, type TestDb } from '../../tests/support/d1';
 import { user as userTbl } from './schema';
 import { createBookmark, deleteBookmark, listBookmarks } from './bookmarks';
 
@@ -24,11 +25,27 @@ describe('createBookmark', () => {
     expect(r.id).toBeTruthy();
   });
 
-  it('is idempotent for same (lesson, anchor)', async () => {
-    const a = await createBookmark(db.client, USER, 'derivative', '#section-1');
-    const b = await createBookmark(db.client, USER, 'derivative', '#section-1');
-    expect(b.created).toBe(false);
-    expect(b.id).toBe(a.id);
+  // SQLite takes every null for a different value, so a plain unique index lets them all in.
+  it.each([null, '#section-1'])('saves a lesson once, however often it is asked to (%s)', async (anchor) => {
+    const a = await createBookmark(db.client, USER, 'derivative', anchor);
+    const b = await createBookmark(db.client, USER, 'derivative', anchor);
+    expect(b).toEqual({ id: a.id, created: false });
+    expect(await listBookmarks(db.client, USER)).toHaveLength(1);
+  });
+
+  it('clears out the doubles from before', () => {
+    const old = new Database(':memory:');
+    const files = migrations();
+    const fix = files.findIndex((f) => f.startsWith('0007'));
+    files.slice(0, fix).forEach((f) => migrate(old, f));
+    old.prepare("insert into user (id, email, role, created_at, updated_at) values ('u', 'a@b.co', 'user', 0, 0)").run();
+    const add = old.prepare("insert into bookmark (id, user_id, lesson_slug, anchor, created_at) values (?, 'u', ?, ?, ?)");
+    add.run('first', 'a', null, 1);
+    add.run('second', 'a', null, 2);
+    add.run('other', 'b', null, 3);
+    add.run('part', 'a', '#x', 4);
+    migrate(old, files[fix]);
+    expect(old.prepare('select id from bookmark order by created_at').pluck().all()).toEqual(['first', 'other', 'part']);
   });
 });
 

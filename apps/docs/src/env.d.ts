@@ -11,7 +11,8 @@ interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   BETTER_AUTH_SECRET: string;
-  RESEND_API_KEY?: string;
+  /** Without it there is no reset email, and no link that offers one. */
+  RESEND_API_KEY: string | undefined;
   UNSUBSCRIBE_HMAC_SECRET?: string;
   PUBLIC_SITE_URL: string;
 }

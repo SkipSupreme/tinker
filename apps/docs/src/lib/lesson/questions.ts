@@ -1,5 +1,5 @@
 /** The two kinds of question. Lessons and the review page both use these. */
-import { gradeNumber, type Grade } from '../answer';
+import { findMistake, gradeNumber, type Grade } from '../answer';
 import { isAuthed } from '../auth-state';
 import { celebrateCorrect, prefersStillness, shake } from '../celebrate';
 import { play } from '../sound';
@@ -45,7 +45,7 @@ interface Verdict {
   right: boolean;
   /** Our own text, or HTML from the build. Never anything a learner typed. */
   says: string;
-  /** False when there was nothing to grade, so it is not a try. */
+  /** False when it wasn't a wrong answer, so it is not a try. */
   counts?: boolean;
 }
 
@@ -126,7 +126,7 @@ function ask(step: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
       finish();
       return;
     }
-    say('bad', says);
+    say(counts ? 'bad' : '', says);
     if (!counts) return;
     tries += 1;
     shake(kind.shakes);
@@ -171,7 +171,9 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   const sign = form.querySelector<HTMLButtonElement>('[data-sign]')!;
   const answer = Number(step.dataset.answer);
   const tolerance = Number(step.dataset.tolerance);
-  const mistakes = [...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => ({ value: Number(t.dataset.mistake), says: t.innerHTML }));
+  const mistakes = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
+  /** 124000000 is hard to read. The box takes the commas back. */
+  const written = Math.abs(answer) >= 10_000 ? answer.toLocaleString('en-US') : String(answer);
 
   const { submit, changed, isSettled, question } = ask(
     step,
@@ -180,16 +182,15 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
         const grade = gradeNumber(input.value, answer, tolerance);
         if (grade === 'right') return { right: true, says: 'Right.' };
         if (grade === 'unreadable') return { right: false, says: DIAGNOSIS.unreadable, counts: false };
-        // Half the gap to the answer at most, so a near miss is not taken for the mistake.
-        const known = mistakes.find((m) => gradeNumber(input.value, m.value, Math.min(tolerance, Math.abs(m.value - answer) / 2)) === 'right');
-        return { right: false, says: known?.says ?? DIAGNOSIS[grade] };
+        const known = findMistake(input.value, answer, tolerance, [...mistakes.keys()]);
+        return { right: false, says: mistakes.get(known ?? NaN) ?? DIAGNOSIS[grade], counts: grade !== 'rounded' };
       },
       read: () => input.value,
       lock: (locked) => (input.disabled = sign.hidden = locked),
       clear: () => (input.value = ''),
       reveal() {
-        input.value = String(answer);
-        return `It's ${answer}.`;
+        input.value = written;
+        return `It's ${written}.`;
       },
       shakes: input,
     },
@@ -204,7 +205,7 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   // The number pad on an iPhone has no minus key.
   sign.addEventListener('click', () => {
     const typed = input.value.trim();
-    input.value = typed.startsWith('-') ? typed.slice(1) : `-${typed}`;
+    input.value = /^[-\u2212]/.test(typed) ? typed.slice(1) : `-${typed}`;
     changed();
     input.focus();
   });
@@ -217,7 +218,12 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
   const isPicked = (c: HTMLElement) => c.getAttribute('aria-pressed') === 'true';
   const isRight = (c: HTMLElement) => c.dataset.correct === 'true';
   const pick = (c: HTMLElement, on: boolean) => c.setAttribute('aria-pressed', String(on));
-  const mark = (state: (c: HTMLElement) => 'right' | 'wrong' | '') => choices.forEach((c) => (c.dataset.mark = state(c)));
+  const mark = (state: (c: HTMLElement) => 'right' | 'wrong' | '') =>
+    choices.forEach((c) => {
+      const now = (c.dataset.mark = state(c));
+      // Read out after the option, for people who can't see the mark.
+      c.querySelector('[data-verdict]')!.textContent = { right: ' Right.', wrong: ' Wrong.', '': '' }[now];
+    });
   const check = step.querySelector<HTMLButtonElement>('[data-check-button]')!;
 
   const { submit, changed, question } = ask(
@@ -232,7 +238,7 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
           const reason = wrong.map((c) => c.querySelector('template')?.innerHTML).find(Boolean);
           return { right: false, says: reason ?? (single ? 'Not that one.' : 'Have another look at the marked ones.') };
         }
-        if (picked.length < choices.filter(isRight).length) return { right: false, says: "Right so far, and there's more to find." };
+        if (picked.length < choices.filter(isRight).length) return { right: false, says: "Right so far, and there's more to find.", counts: false };
         mark((c) => (isRight(c) ? 'right' : ''));
         return { right: true, says: 'Right.' };
       },

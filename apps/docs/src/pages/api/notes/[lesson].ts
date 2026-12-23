@@ -28,10 +28,7 @@ export const PUT: APIRoute = async ({ request, params }) => {
     return jsonError(404, 'unknown_lesson', 'Unknown lesson slug');
   }
 
-  const rl = await checkRateLimit(ctx.db, `notes:${ctx.session.user.id}`, {
-    limit: 120,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(ctx.db, `notes:${ctx.session.user.id}`, 120);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many requests');
 
   let body: unknown;

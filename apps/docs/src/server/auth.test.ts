@@ -9,6 +9,7 @@ const baseEnv = {
   DB: {} as D1Database,
   BETTER_AUTH_SECRET: 'a'.repeat(64),
   PUBLIC_SITE_URL: 'http://localhost:4321',
+  RESEND_API_KEY: undefined,
 } as const;
 
 beforeEach(() => {

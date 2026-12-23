@@ -129,6 +129,7 @@
       <div class="meter" aria-hidden="true"><i style={bar(dot, 17)}></i></div>
       <strong role="status">{fmt(dot, 2)}</strong>
     </div>
+    {#if !hasAngle}<p>An arrow with no length gives 0 with everything, so that one doesn't count.</p>{/if}
     <ul class="goals">
       {#each GOALS as goal, i (goal.says)}
         <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
@@ -266,14 +267,5 @@
   .sliders label { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; }
   @media (min-width: 640px) {
     .recipes, .sliders { grid-template-columns: 1fr 1fr; }
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 </style>

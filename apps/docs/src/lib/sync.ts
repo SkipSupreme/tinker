@@ -3,29 +3,36 @@
  * every page while signed in, so it does not matter where someone lands after
  * signing in, and work done offline catches up on its own.
  */
-import { clearLocalLessons, readLocalLessons } from './local-progress';
+import { isAuthed } from './auth-state';
+import { sendUnsentAnswers } from './lesson/answers';
+import { dropLocalLessons, readLocalLessons } from './local-progress';
+import { post } from './post';
+import { parseStored, readStored, store } from './storage';
 import { LS_KEY } from './storage-keys';
 
+/** As many as the server takes at once. */
 const MAX_LESSONS = 200;
 
-const send = (path: string, body: string) =>
-  fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body }).then(
-    (res) => res.ok,
-    () => false,
-  );
+async function sendPlacement(placement: unknown): Promise<void> {
+  // What the server refuses now, it always will.
+  if ((await post('/api/placement', placement)) !== 'try-later') store(LS_KEY.placement, null);
+}
 
-async function sync(): Promise<void> {
+/** Keeps where the quiz placed someone, and puts it in their account if they have one. */
+export async function savePlacement(placement: object): Promise<void> {
+  store(LS_KEY.placement, JSON.stringify(placement));
+  if (await isAuthed()) await sendPlacement(placement);
+}
+
+export async function sync(): Promise<void> {
   const lessons = readLocalLessons()
     .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
     .slice(0, MAX_LESSONS);
-  if (lessons.length > 0 && (await send('/api/progress/merge', JSON.stringify({ entries: lessons })))) clearLocalLessons();
-
-  try {
-    const placement = localStorage.getItem(LS_KEY.placement);
-    if (placement && (await send('/api/placement', placement))) localStorage.removeItem(LS_KEY.placement);
-  } catch {
-    /* storage is blocked, so there is nothing to move */
-  }
+  if (lessons.length > 0 && (await post('/api/progress/merge', { entries: lessons })) === 'sent') dropLocalLessons(lessons);
+  const placement = readStored(LS_KEY.placement);
+  if (placement) await sendPlacement(parseStored(placement));
+  // There can be hundreds of these, and nothing on the page waits for them.
+  void sendUnsentAnswers();
 }
 
 let running: Promise<void> | null = null;

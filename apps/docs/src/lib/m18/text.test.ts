@@ -7,7 +7,7 @@ import { COUNTING, decode, encode, VOCAB } from './text';
 const shelf = new URL('../../../public/m18/', import.meta.url);
 const text = readFileSync(new URL('tinyshakespeare.txt', shelf), 'utf8');
 const file = readFileSync(new URL('reference.bin', shelf));
-const reference = openFile(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+const reference = await openFile(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
 
 describe('the alphabet', () => {
   it('is every character in the text, in order', () => {
@@ -20,8 +20,11 @@ describe('the alphabet', () => {
     expect(decode(encode('2B é or'))).toBe('B  or');
   });
 
-  it('is the one the reference model learned', async () => {
+  it('is the one the reference model learned, and no other will do', async () => {
     expect(reference.meta.vocabHash).toBe(await vocabHash(VOCAB));
+    const other = new Uint8Array(file);
+    other.set(new TextEncoder().encode((await vocabHash('abc')).slice(0, 8)), file.indexOf(reference.meta.vocabHash));
+    await expect(openFile(other.buffer)).rejects.toThrow('alphabet');
   });
 });
 

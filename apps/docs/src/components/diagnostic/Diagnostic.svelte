@@ -1,10 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { isAuthed } from '../../lib/auth-state';
   import { createSession, nextItem, recordAnswer, result, type DiagnosticSession, type PlacementResult } from '../../lib/diagnostic/engine';
   import { ITEMS } from '../../lib/diagnostic/items';
   import { play } from '../../lib/sound';
-  import { LS_KEY } from '../../lib/storage-keys';
+  import { savePlacement } from '../../lib/sync';
   import DiagnosticResult, { type Modules } from './DiagnosticResult.svelte';
 
   const { modules }: { modules: Modules } = $props();
@@ -44,12 +43,12 @@
     session = recordAnswer(session, question, correct);
     picked = null;
     play('tick');
-    if (session.done) void save(result(session));
+    if (session.done) save(result(session));
     void focusHeading();
   }
 
-  async function save(r: PlacementResult) {
-    const body = JSON.stringify({
+  function save(r: PlacementResult) {
+    void savePlacement({
       course_slug: 'ml-math',
       entry_module: r.entryModule,
       entry_level: r.entryLevel,
@@ -58,15 +57,6 @@
       frontier: r.frontier,
       taken_at: new Date().toISOString(),
     });
-    try {
-      // sync.ts moves this into an account, now or whenever they make one.
-      localStorage.setItem(LS_KEY.placement, body);
-      if (!(await isAuthed())) return;
-      const res = await fetch('/api/placement', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body });
-      if (res.ok) localStorage.removeItem(LS_KEY.placement);
-    } catch {
-      /* they can still see the result */
-    }
   }
 
   function onkeydown(e: KeyboardEvent) {

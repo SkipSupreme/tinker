@@ -1,5 +1,6 @@
-import { cpuForward, Engine, M18_CONFIG, readCheckpoint, type CheckpointMeta, type EngineCore, type ModelParamData } from './engine';
+import { cpuForward, Engine, M18_CONFIG, readCheckpoint, vocabHash, type CheckpointMeta, type EngineCore, type ModelParamData } from './engine';
 import type { Next } from './sampler';
+import { VOCAB } from './text';
 
 const { contextLen: T, vocabSize: V } = M18_CONFIG;
 
@@ -7,7 +8,8 @@ const { contextLen: T, vocabSize: V } = M18_CONFIG;
 export async function startEngine(): Promise<Engine | null> {
   try {
     return await Engine.create(M18_CONFIG);
-  } catch {
+  } catch (e) {
+    console.warn(e);
     return null;
   }
 }
@@ -45,8 +47,11 @@ export interface ModelFile {
   meta: CheckpointMeta;
 }
 
-export function openFile(file: ArrayBuffer): ModelFile {
+/** Throws for anything that isn't one of this course's models. */
+export async function openFile(file: ArrayBuffer): Promise<ModelFile> {
   const { params, meta } = readCheckpoint(file, M18_CONFIG);
+  // The same sizes with another alphabet would open fine and write nonsense.
+  if (meta.vocabHash !== (await vocabHash(VOCAB))) throw new Error('This model learned a different alphabet.');
   return { weights: params, meta };
 }
 

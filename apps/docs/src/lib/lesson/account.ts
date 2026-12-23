@@ -63,10 +63,7 @@ export async function mountKeyIdea(root: HTMLElement): Promise<void> {
 export async function mountSaveLesson(button: HTMLButtonElement, slug: string): Promise<void> {
   if (!(await isAuthed())) return;
   let id: string | null = null;
-  const show = (note?: string) => {
-    button.setAttribute('aria-pressed', String(id !== null));
-    button.textContent = note ?? (id === null ? 'Save this lesson' : 'Saved. Remove it?');
-  };
+  const show = (note?: string) => (button.textContent = note ?? (id === null ? 'Save this lesson' : 'Saved. Remove it?'));
   const send = (path: string, init?: RequestInit) =>
     fetch(`/api/bookmarks${path}`, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   try {

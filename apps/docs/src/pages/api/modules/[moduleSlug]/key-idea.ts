@@ -26,10 +26,7 @@ export const PUT: APIRoute = async ({ request, params }) => {
   const moduleSlug = params.moduleSlug;
   if (!moduleSlug) return jsonError(400, 'bad_request', 'Missing module slug');
 
-  const rl = await checkRateLimit(ctx.db, `key-idea:${ctx.session.user.id}`, {
-    limit: 60,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(ctx.db, `key-idea:${ctx.session.user.id}`, 60);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many requests');
 
   let body: unknown;

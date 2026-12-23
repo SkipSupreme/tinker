@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { authRequest, type AuthResult } from '../../lib/auth-request';
+  import { authLink } from '../../lib/return-path';
   import { syncToAccount } from '../../lib/sync';
   import PasswordField from './PasswordField.svelte';
 
@@ -18,7 +19,7 @@
     /** They have just picked a new password. */
     justReset?: boolean;
   }
-  const { mode, next, returning, token = '', canReset, justReset = false }: Props = $props();
+  const { mode, next, returning, token: fromLink = '', canReset, justReset = false }: Props = $props();
 
   const WORDS: Record<Mode, { title: string; lede: string; button: string; busy: string }> = {
     signin: { title: 'Welcome back', lede: 'Sign in to pick up where you left off.', button: 'Sign in', busy: 'Signing in' },
@@ -40,14 +41,19 @@
   let ready = $state(false);
   let busy = $state(false);
   let sent = $state(false);
+  // svelte-ignore state_referenced_locally (a new link is a new page)
+  let token = fromLink;
   let problem = $state<Exclude<AuthResult, { ok: true }> | null>(null);
 
-  const link = (to: Mode) => `/auth?mode=${to}${returning ? `&callbackURL=${encodeURIComponent(next)}` : ''}`;
+  const link = (to: Mode) => authLink(to, returning ? next : null);
 
   onMount(() => {
     ready = true;
-    // Keeps the reset token out of the history and off a shared screen.
-    if (token) history.replaceState(null, '', '/auth?mode=reset');
+    if (mode !== 'reset') return;
+    // Keeps the token off a shared screen and out of the browser's history, but
+    // not out of a reload.
+    if (token) history.replaceState({ token }, '', link('reset'));
+    else token = (history.state as { token?: string } | null)?.token ?? '';
   });
 
   const ask = (): Promise<AuthResult> => {
@@ -115,7 +121,7 @@
           <p class="problem">
             {problem.says}
             {#if problem.code.startsWith('USER_ALREADY_EXISTS')}<a href={link('signin')}>Sign in instead</a>{/if}
-            {#if problem.code === 'INVALID_TOKEN' && canReset}<a href="/auth?mode=forgot">Ask for a new one</a>{/if}
+            {#if problem.code === 'INVALID_TOKEN' && canReset}<a href={link('forgot')}>Ask for a new one</a>{/if}
           </p>
         {/if}
       </div>
@@ -125,11 +131,11 @@
     <p class="other">
       {#if mode === 'signin'}
         New here? <a href={link('signup')}>Make an account</a>
-        {#if canReset}<br /><a href="/auth?mode=forgot">Forgot your password?</a>{/if}
+        {#if canReset}<br /><a href={link('forgot')}>Forgot your password?</a>{/if}
       {:else if mode === 'signup'}
         Already have one? <a href={link('signin')}>Sign in</a>
       {:else}
-        <a href="/auth?mode=signin">Back to sign in</a>
+        <a href={link('signin')}>Back to sign in</a>
       {/if}
     </p>
   {/if}

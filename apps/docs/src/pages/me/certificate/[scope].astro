@@ -24,6 +24,8 @@ if (!date) return Astro.redirect('/me');
 const title = whole ? course.title : module!.title;
 const covers = (whole ? course.modules : lessons).map((x) => x.title);
 const profile = await db.select().from(userProfile).where(eq(userProfile.userId, user.id)).get();
+// The server doesn't know what day it was where they are, so the script below says it again.
+const dayOf = (d: Date) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 const learner = profile?.displayName?.trim() || user.name?.trim() || user.email.split('@')[0];
 ---
 
@@ -49,13 +51,15 @@ const learner = profile?.displayName?.trim() || user.name?.trim() || user.email.
       <p class="who">{learner}</p>
       <p>finished {whole ? 'every lesson of' : 'the module'}</p>
       <h1>{title}</h1>
-      <p>on {date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}, by doing it.</p>
+      <p>on <time datetime={date.toISOString()}>{dayOf(date)}</time>, by doing it.</p>
       <ul>
         {covers.map((c) => <li>{c}</li>)}
       </ul>
       <p class="mark">Tinker</p>
     </main>
     <script>
+      const time = document.querySelector('time')!;
+      time.textContent = new Date(time.dateTime).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
       document.querySelector('[data-print]')!.addEventListener('click', () => print());
     </script>
   </body>

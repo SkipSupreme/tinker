@@ -120,7 +120,7 @@
     </dl>
     <p class="note">
       {#if !address}
-        Both arrows are on one line. That makes no grid, so there is no address to read.
+        {basis.every(([x, y]) => x || y) ? 'Both arrows are on one line' : 'One of the arrows has no length'}. That makes no grid, so there is no address to read.
       {:else if oneOfEach}
         One of each. <Tex math="P" /> is the two arrows added together.
       {:else}

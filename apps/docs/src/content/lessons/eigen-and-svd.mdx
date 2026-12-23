@@ -201,7 +201,7 @@ $$
 A = U\,\Sigma\,V^\top
 $$
 
-This is the **singular value decomposition**, or SVD. $U$ is the first turn, $\Sigma$ (a capital sigma) is the stretch, and $V^\top$ is the second turn. With rows you read it in the order it happens, and `np.linalg.svd(A)` hands you the three parts in that order too. If the matrix turns the plane over, one of the turns has a flip in it.
+This is the **singular value decomposition**, or SVD. $U$ is the first turn, $\Sigma$ (a capital sigma) is the stretch, and $V^\top$ is the second turn. With rows you read it in the order it happens, and `np.linalg.svd(A)` hands you the three parts in that order too. If the matrix turns the plane over, one of the turns has a flip in it. (NumPy sometimes flips both. The flips cancel, so the product is still $A$.)
 
 The two stretches are the **singular values**, $\sigma_1$ and $\sigma_2$, biggest first.
 

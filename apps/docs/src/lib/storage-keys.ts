@@ -16,5 +16,7 @@ export const LS_KEY = {
   placement: 'tinker:placement',
 } as const;
 
-export const lessonUnlockedKey = (slug: string) => `tinker:lesson:${slug}:unlocked`;
-export const lessonCompletedKey = (slug: string) => `tinker:lesson:${slug}:completed`;
+/** What every key about one lesson starts with. */
+export const LESSON_KEYS = 'tinker:lesson:';
+export const lessonUnlockedKey = (slug: string) => `${LESSON_KEYS}${slug}:unlocked`;
+export const lessonCompletedKey = (slug: string) => `${LESSON_KEYS}${slug}:completed`;

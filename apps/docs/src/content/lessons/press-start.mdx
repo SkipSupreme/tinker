@@ -102,7 +102,7 @@ That's the block you put together in module 16. In front of the first one, one p
   prompt="programs ="
   answer={43}
   hint="How many run inside the four blocks, and how many outside them?"
-  why="Four blocks of 10, and 3 outside. A whole training step, with the backward pass and Adam, runs 276."
+  why="Four blocks of 10, and 3 outside. A whole training step, with the backward pass and Adam, runs 240, or 276 when the gradient is too long and has to be scaled down."
   mistakes={{
     40: "That's the four blocks. There are a few more, in front of them and after them.",
     13: "That's one block and the three outside it. The model has four blocks.",

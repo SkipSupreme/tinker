@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import recorded from '../../lib/m18/reference-run.json';
   import { Run } from '../../lib/m18/run.svelte';
-  import { keepModel, savedModel, toFile } from '../../lib/m18/saved';
+  import { fileName, keepModel, savedModel, toFile } from '../../lib/m18/saved';
   import { COUNTING } from '../../lib/m18/text';
   import { RECIPE, type Recipe, type RunLog } from '../../lib/m18/train';
   import LossChart from '../m18/LossChart.svelte';
@@ -18,7 +18,7 @@
 
   const run = new Run();
   let recipe = $state<Recipe>({ ...RECIPE });
-  /** A run from an earlier visit. */
+  /** The run behind the model in this browser. */
   let earlier = $state.raw<RunLog | null>(null);
   let kept = $state<Blob | null>(null);
   let stored = $state(true);
@@ -59,9 +59,20 @@
     const log = run.log;
     kept = await toFile(run.weights, log);
     stored = await keepModel(kept, log);
+    if (stored) earlier = log;
   }
 
-  const link = $derived(kept && !stored ? { href: URL.createObjectURL(kept), download: `tinker-${recipe.seed.replace(/[^\w-]+/g, '-')}.bin` } : null);
+  /** Only when the browser won't keep it. The next lessons can download it otherwise. */
+  let link = $state.raw<{ href: string; download: string } | null>(null);
+  $effect(() => {
+    if (!kept || stored) return;
+    const href = URL.createObjectURL(kept);
+    link = { href, download: fileName(run.recipe.seed, run.steps) };
+    return () => {
+      URL.revokeObjectURL(href);
+      link = null;
+    };
+  });
   const count = (n: number) => n.toLocaleString('en-US');
   function timeLeft(seconds: number | null): string {
     if (seconds === null) return '';
@@ -78,7 +89,7 @@
 <div class="widget">
   <div class="top">
     <LossChart
-      label={shown ? `Loss over ${count(shown.loss.length)} steps of training, now ${shown.loss.at(-1)?.toFixed(2) ?? 'unknown'}` : 'Where the loss of a recorded run went: from 4.2 down to 1.8 in 2,000 steps'}
+      label={shown ? `Loss over ${count(shown.loss.length)} steps of training, now ${run.phase === 'blownUp' ? 'not a number' : (shown.loss.at(-1)?.toFixed(2) ?? 'unknown')}` : 'Where the loss of a recorded run went: from 4.2 down to 1.8 in 2,000 steps'}
       lines={[
         ...(isOurs ? [] : [{ values: recorded.loss, color: 'var(--site-fg-muted)', faint: true }]),
         ...(shown ? [{ values: shown.loss, color: 'var(--ink-sea)' }] : []),
@@ -116,10 +127,12 @@
         Paused at step {count(run.steps)}.
       {:else if run.phase === 'finished'}
         {#if stored}Trained. It's saved in this browser, and the next lessons will use it.{:else}Trained. This browser won't store it, so download it if you want to keep it.{/if}
+      {:else if run.phase === 'blownUp'}
+        It blew up. At step {count(run.steps)} the loss stopped being a number, which is what happens when the steps are too big. This model wasn't saved. Try a smaller learning rate.
       {:else if run.phase === 'no-gpu'}
         This browser won't let a page use the GPU, so this is the run we recorded. Drag the slider to watch it learn. To train your own, open this page in an up-to-date Chrome, Edge, Safari or Firefox.
       {:else if run.phase === 'failed'}
-        The GPU stopped answering. That happens when a laptop sleeps or a phone locks. You can start again.
+        {run.problem}
       {:else if run.phase === 'idle' && earlier}
         This is the model you trained earlier, {recipeLine(earlier.recipe, earlier.loss.length)}.
       {/if}

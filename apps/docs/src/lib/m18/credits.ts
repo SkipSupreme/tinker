@@ -4,7 +4,10 @@ import type { KernelSources } from './engine';
 
 export type Shader = keyof KernelSources;
 
-/** How often one training step runs each of them. */
+/**
+ * How often one training step runs each of them. The exception is scaleInPlace,
+ * which has nothing to do unless the gradient is too long.
+ */
 export const RUNS: Record<Shader, number> = {
   embeddingGather: 1,
   layerNorm: 9,
@@ -28,6 +31,9 @@ export const RUNS: Record<Shader, number> = {
   copyBuffer: 14,
   zeroBuffer: 40,
 };
+
+const RESCALING = RUNS.scaleInPlace;
+export const TOTAL = { usual: Object.values(RUNS).reduce((a, b) => a + b, 0) - RESCALING, rescaling: RESCALING };
 
 export interface Credit {
   /** What it does. */

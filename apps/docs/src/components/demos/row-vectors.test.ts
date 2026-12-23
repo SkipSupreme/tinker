@@ -84,6 +84,12 @@ describe('eigenlines', () => {
     expect(eigenlines(TURN)).toEqual([]);
   });
 
+  // In decimals, two stretches that are equal come out a hair apart, or a hair past each other.
+  it.each([[[1, 0], [1, 1]], [[1.1, 0], [0.3, 1.1]], [[0.7, 0.1], [-0.1, 0.9]], [[0.3, 0.1], [-0.1, 0.1]], [[1.7, 0.4], [-0.4, 0.9]]] as Matrix[])(
+    'finds the one line of a matrix that has one: %j, %j',
+    (...m) => expect(eigenlines(m as unknown as Matrix)).toHaveLength(1),
+  );
+
   it('finds the left eigenvectors, not the textbook right ones', () => {
     const [doubles, halves] = eigenlines([[1.5, 0.5], [1, 1]]);
     expect([doubles.stretch, halves.stretch]).toEqual([2, 0.5]);

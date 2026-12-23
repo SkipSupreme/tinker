@@ -1,5 +1,7 @@
+import { waitUntil } from 'cloudflare:workers';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { and, eq, like } from 'drizzle-orm';
 import { getDb } from './db';
 import { sendPasswordReset } from './email';
 import * as schema from './schema';
@@ -8,7 +10,8 @@ export interface AuthEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   PUBLIC_SITE_URL: string;
-  RESEND_API_KEY?: string;
+  /** Can be missing, but has to be passed on. Left out by mistake, reset emails fail without a word. */
+  RESEND_API_KEY: string | undefined;
 }
 
 /** How long a reset link works. */
@@ -30,6 +33,11 @@ export function createAuth(env: AuthEnv) {
 
   const db = getDb(env.DB);
   const isHttps = env.PUBLIC_SITE_URL.startsWith('https://');
+  /** Links sent before a password changed would let whoever holds them change it again. */
+  const forgetResetLinks = async (userId: string) => {
+    const { identifier, value } = schema.verification;
+    await db.delete(schema.verification).where(and(eq(value, userId), like(identifier, 'reset-password:%')));
+  };
 
   return betterAuth({
     // Pass `schema` so Better Auth can resolve custom model names (in particular
@@ -53,12 +61,20 @@ export function createAuth(env: AuthEnv) {
         try {
           await sendPasswordReset(env.RESEND_API_KEY ?? '', user.email, link.href);
         } catch (e) {
-          // Failing here would tell the person asking that the account exists.
+          // The page can't mention it, because that would say the account exists.
           console.error('[auth] reset email failed:', e instanceof Error ? e.message : e);
         }
       },
+      onPasswordReset: ({ user }) => forgetResetLinks(user.id),
+    },
+    databaseHooks: {
+      // Runs when someone changes their password while signed in.
+      account: { update: { after: async ({ userId }) => void (userId && (await forgetResetLinks(userId))) } },
     },
     advanced: {
+      // Mail goes out after the answer does. Waiting for it would take longer for
+      // an address that has an account, and that can be timed.
+      backgroundTasks: { handler: waitUntil },
       // Just 'tinker': Better Auth auto-prepends '__Secure-' when
       // useSecureCookies is on (HTTPS), so a '__Secure-' here would double it
       // into '__Secure-__Secure-tinker.session_token'.
@@ -93,13 +109,13 @@ export function createAuth(env: AuthEnv) {
       window: 60,
       max: 60,
       customRules: {
-        '/sign-in/email': { window: 60, max: 5 },
-        '/sign-up/email': { window: 60, max: 3 },
+        // A whole class shares one address, and signs up in the same minute.
+        '/sign-in/email': { window: 60, max: 30 },
+        '/sign-up/email': { window: 60, max: 30 },
         '/request-password-reset': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
         '/change-password': { window: 60, max: 5 },
-        // Every page asks this. Counting it signed whole classrooms out at once,
-        // because everyone there shares one address.
+        // Every page asks this. Counting it signed whole classrooms out at once.
         '/get-session': false,
       },
     },

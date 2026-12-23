@@ -62,7 +62,7 @@
   --demo-card-border: #e6eeef;
   --demo-stage: var(--band-white);
   --input-bg: #ffffff;
-  --input-border: #b9c8cc;
+  --input-border: #768b91;
 
   --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.04);
   --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.06);
@@ -154,7 +154,7 @@
   --demo-card-border: #26363d;
   --demo-stage: #0f1b20;
   --input-bg: #0f1b20;
-  --input-border: #3d525a;
+  --input-border: #5f7881;
 
   --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.32);
   --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.45);
@@ -458,6 +458,19 @@ pre {
 }
 
 pre code { background: transparent; border: 0; padding: 0; }
+
+/* For screen readers. It never shows. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* A formula or a few words of code stay on one line, together with the
    punctuation touching them. inline-block, because a formula wider than the

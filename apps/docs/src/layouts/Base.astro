@@ -24,7 +24,7 @@ const title = Astro.props.title ?? fm.title ?? 'Tinker';
 const description =
   Astro.props.description ??
   fm.description ??
-  'Learn the math behind machine learning by playing with it. 92 interactive lessons, from the number line to a small GPT you train in your own browser.';
+  'Learn the math behind machine learning by playing with it, from the number line to a small GPT you train in your own browser.';
 const prose = Astro.props.prose ?? fm.prose ?? false;
 const fullWidth = Astro.props.fullWidth ?? fm.fullWidth ?? false;
 // Keep the internal /dev/ audit surface (widget lab, engine smokes, harnesses)
@@ -86,6 +86,8 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
         which re-runs initial render with the persisted theme. THEME_COLORS
         mirror --site-bg in global.css, and tokens.test.ts checks that. */}
     <script is:inline>
+      // Nobody can sign in on www. src/middleware.ts does this for pages the server renders.
+      if (location.hostname.startsWith('www.')) location.replace(location.href.replace('//www.', '//'));
       document.documentElement.classList.add('js');
       // Set by lib/auth-state.ts, so "Sign in" does not flash on every page.
       try { if (localStorage.getItem('tinker:signed-in')) document.documentElement.classList.add('signed-in'); } catch (_) {}

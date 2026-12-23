@@ -37,14 +37,11 @@ export async function showProgress(show: (progress: Progress) => void): Promise<
   }
 }
 
-/** What to open next: the newest unfinished lesson, or else the one after the newest finished. */
+/** What to open next: the lesson they were last in, or the one after it if that is finished. */
 export function nextLesson(courseOrder: readonly string[], progress: Progress): string | null {
   const seen = courseOrder.filter((slug) => progress.has(slug));
   if (seen.length === 0) return null;
-  const newest = (slugs: string[]) => slugs.reduce<string | null>((a, b) => (a && progress.get(a)!.lastSeen >= progress.get(b)!.lastSeen ? a : b), null);
-  const open = newest(seen.filter((slug) => !progress.get(slug)!.finished));
-  if (open) return open;
-  const last = courseOrder.indexOf(newest(seen)!);
+  const last = seen.reduce((a, b) => (progress.get(a)!.lastSeen >= progress.get(b)!.lastSeen ? a : b));
   const todo = (slug: string) => !progress.get(slug)?.finished;
-  return courseOrder.slice(last + 1).find(todo) ?? courseOrder.find(todo) ?? null;
+  return courseOrder.slice(courseOrder.indexOf(last)).find(todo) ?? courseOrder.find(todo) ?? null;
 }

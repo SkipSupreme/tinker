@@ -30,21 +30,14 @@ export const POST: APIRoute = async ({ request }) => {
   const csrf = requireCsrf(request);
   if (csrf) return csrf;
 
-  const guard = await requireAdmin(request, {
-    DB: env.DB,
-    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-    PUBLIC_SITE_URL: env.PUBLIC_SITE_URL,
-  });
+  const guard = await requireAdmin(request, env);
   if (!guard.ok) return guard.response;
 
   const { db, userId: adminId, email: adminEmail } = guard;
 
   // Rate-limit per admin: even a compromised admin token can't fire drops
   // in a loop without tripping this.
-  const rl = await checkRateLimit(db, `admin:drops:${adminId}`, {
-    limit: 5,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(db, `admin:drops:${adminId}`, 5);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Slow down on drops');
 
   if (!env.RESEND_API_KEY) {

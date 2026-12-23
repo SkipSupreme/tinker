@@ -2,11 +2,14 @@
 import ThemeToggle from './ThemeToggle.astro';
 import SoundToggle from './SoundToggle.astro';
 import UserMenu from './auth/UserMenu.svelte';
+import { authLink } from '../lib/return-path';
 
 const path = Astro.url.pathname;
 /** Pages worth coming back to after signing in. */
 const comeBack = ['/lessons', '/diagnostic', '/review'].some((p) => path.startsWith(p));
-const signIn = '/auth?mode=signin' + (comeBack ? '&callbackURL=' + encodeURIComponent(path) : '');
+const signIn = authLink('signin', comeBack ? path : null);
+/** `page` is only for the page itself. A lesson is somewhere inside the course. */
+const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') ? 'true' : undefined;
 ---
 
 <header class="site-header">
@@ -18,7 +21,7 @@ const signIn = '/auth?mode=signin' + (comeBack ? '&callbackURL=' + encodeURIComp
 
     <div class="spacer"></div>
 
-    <a href="/lessons" class="nav-link" aria-current={path.startsWith('/lessons') ? 'page' : undefined}>Course</a>
+    <a href="/lessons" class="nav-link" aria-current={here}>Course</a>
 
     <a href={signIn} class="sign-in">Sign in</a>
 

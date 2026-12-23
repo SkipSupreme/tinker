@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { prefersStillness } from '../../lib/celebrate';
-  import { CREDITS, RUNS, type Shader } from '../../lib/m18/credits';
+  import { CREDITS, RUNS, TOTAL, type Shader } from '../../lib/m18/credits';
   import { seededRng, SOURCES, type CheckpointMeta } from '../../lib/m18/engine';
   import { openFile, openModel, referenceModel, type OpenModel } from '../../lib/m18/model';
   import { write } from '../../lib/m18/sampler';
@@ -11,13 +11,13 @@
   const SPEED = 46; // pixels a second, about two lines
   const PACE = 55; // milliseconds between letters
   const PROMPT = 'ROMEO:\n';
-  const runs = Object.values(RUNS).reduce((a, b) => a + b, 0);
 
   let widget: HTMLElement;
   let screen: HTMLElement;
   /** What the learner's own file says about itself. */
   let mine = $state.raw<CheckpointMeta | null>(null);
   let text = $state(PROMPT);
+  let isMissing = $state(false);
   let isRolling = $state(false);
   let isOver = $state(false);
   let reading = $state<Shader | null>(null);
@@ -32,9 +32,10 @@
 
     void (async () => {
       const saved = await savedModel();
-      const file = saved ? openFile(saved.file) : await referenceModel();
-      if (saved) mine = file.meta;
-      model = await openModel(file.weights);
+      // One that won't open was saved by an older version of the course.
+      const own = saved && (await openFile(saved.file).catch(() => null));
+      if (own) mine = own.meta;
+      model = await openModel((own ?? (await referenceModel())).weights);
       const still = prefersStillness();
       for await (const { id } of write(model.next, encode(PROMPT), still ? 200 : Infinity, { temperature: 0.8, topK: 65, topP: 1 }, seededRng('credits'))) {
         if (isGone) break;
@@ -44,7 +45,12 @@
         if (!still) await wait(PACE);
         while (!isGone && !isSeen) await wait(400);
       }
-    })().catch(console.error).finally(() => model?.close());
+    })()
+      .catch((e) => {
+        console.error(e);
+        isMissing = true;
+      })
+      .finally(() => model?.close());
 
     return () => {
       isGone = true;
@@ -84,14 +90,14 @@
 
 <div class="widget at-night" bind:this={widget}>
   <figure>
-    <figcaption>{mine ? 'Your model' : 'Our model'} is still writing</figcaption>
+    <figcaption>{isMissing ? "The model didn't load, so the credits roll without it" : mine ? 'Your model is still writing' : 'Our model is still writing'}</figcaption>
     <p>{text}</p>
   </figure>
 
   <!-- Any sign of the reader's own hand on it stops the roll. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="screen" role="region" aria-label="The credits" tabindex="0" bind:this={screen} onwheel={stop} ontouchmove={stop} onpointerdown={stop} onkeydown={stop}>
-    <p class="intro">One training step runs these {Object.keys(RUNS).length} small programs {runs} times. Pick one to read its code.</p>
+    <p class="intro">One training step runs these {Object.keys(RUNS).length} small programs {TOTAL.usual} times, and {TOTAL.rescaling} more when it has to shorten the step. Pick one to read its code.</p>
     {#each CREDITS as { title, parts } (title)}
       <p class="act">{title}</p>
       {#each parts as { job, shaders, idea, lesson } (job)}

@@ -126,7 +126,7 @@
 {/snippet}
 
 <div class="widget">
-  <p class="try">{ask ?? ASKS[show]}</p>
+  <p class="try">{ask ?? (show === 'drag' && facts.length > 0 ? 'Drag the two arrows.' : ASKS[show])}</p>
 
   <div class="stage" bind:this={stage}>
     <Mafs {...CHART} label="The plane after the matrix has moved it">

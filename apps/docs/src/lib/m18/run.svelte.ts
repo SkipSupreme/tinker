@@ -31,12 +31,22 @@ function stayAwake(): () => void {
 }
 
 const middle = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+/** The first few are slow, because the GPU is still warming up. */
+const STEPS_BEFORE_ESTIMATE = 5;
 
-export type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'finished' | 'no-gpu' | 'failed';
+const PROBLEMS = {
+  text: "The text it trains on didn't download. Check your connection and start again.",
+  gpu: 'The GPU stopped answering. That happens when a laptop sleeps or a phone locks. You can start again.',
+};
+
+/** `failed` comes with a `problem`. A run whose loss stopped being a number has `blownUp` instead of finishing. */
+export type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'finished' | 'blownUp' | 'no-gpu' | 'failed';
 
 /** One training run, the way a widget sees it. */
 export class Run {
   phase = $state<Phase>('idle');
+  /** What to tell the learner about a run that failed. */
+  problem = $state('');
   recipe = $state.raw<Recipe>(RECIPE);
   /** Every step's loss. It grows in place, so watch `steps` for that. */
   loss = $state.raw<number[]>([]);
@@ -63,6 +73,11 @@ export class Run {
     return { recipe: this.recipe, loss: this.loss, stops: this.stops };
   }
 
+  #fail(why: keyof typeof PROBLEMS): void {
+    this.phase = 'failed';
+    this.problem = PROBLEMS[why];
+  }
+
   /** Resolves when the run is over, however it ended. */
   async start(recipe: Recipe, stops: number[] = stopsFor(recipe.steps)): Promise<void> {
     this.abandon();
@@ -74,13 +89,17 @@ export class Run {
     const sleepAgain = stayAwake();
     let engine: Awaited<ReturnType<typeof startEngine>> = null;
     try {
-      const text = corpus();
+      const download = corpus().catch(() => null);
       engine = await startEngine();
+      const text = await download;
+      if (!mine()) return;
       if (!engine) {
-        if (mine()) this.phase = 'no-gpu';
+        this.phase = 'no-gpu';
         return;
       }
-      for await (const event of train(engine, await text, recipe, { stops, enough: () => this.#enough })) {
+      if (!text) return this.#fail('text');
+      this.#since = performance.now();
+      for await (const event of train(engine, text, recipe, { stops, enough: () => this.#enough })) {
         if (!mine()) return;
         this.#take(event, stops);
         await this.#whilePaused();
@@ -89,10 +108,10 @@ export class Run {
       const weights = await engine.readWeights();
       if (!mine()) return;
       this.weights = weights;
-      this.phase = 'finished';
+      this.phase = Number.isFinite(this.loss.at(-1) ?? 0) && Number.isFinite(this.stops.at(-1)?.loss ?? 0) ? 'finished' : 'blownUp';
     } catch (e) {
       console.error(e);
-      if (mine()) this.phase = 'failed';
+      if (mine()) this.#fail('gpu');
     } finally {
       engine?.destroy();
       sleepAgain();
@@ -155,6 +174,7 @@ export class Run {
     this.steps = this.loss.length;
     this.#stepTimes = [...this.#stepTimes.slice(-24), took];
     const looksLeft = stops.filter((s) => s >= this.steps).length;
+    if (this.#stepTimes.length < STEPS_BEFORE_ESTIMATE) return;
     this.secondsLeft = ((this.recipe.steps - this.steps) * middle(this.#stepTimes) + looksLeft * this.#stopTime) / 1000;
   }
 }

@@ -25,13 +25,15 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 export function rank(scores: ArrayLike<number>, { temperature, topK, topP }: Knobs): Ranked {
   const all = Array.from(scores);
   const top = Math.max(...all);
-  const weights = all.map((s) => Math.exp((s - top) / temperature));
+  // The top one is 1 at any temperature. Zero would make it 0 divided by 0.
+  const weights = all.map((s) => (s === top ? 1 : Math.exp((s - top) / temperature)));
   const total = sum(weights);
   const ids = all.map((_, id) => id).sort((a, b) => weights[b] - weights[a] || a - b);
   const p = ids.map((id) => weights[id] / total);
 
   const inK = Math.min(topK, ids.length);
-  const enough = topP * sum(p.slice(0, inK)) - 1e-9;
+  // The last few can be so unlikely that the sum gets to 1 without them.
+  const enough = topP >= 1 ? Infinity : topP * sum(p.slice(0, inK)) - 1e-9;
   let kept = 0;
   let mass = 0;
   do mass += p[kept++]; while (kept < inK && mass < enough);
@@ -53,9 +55,16 @@ export interface Letter {
   scores: Float32Array;
 }
 
-/** Writes one character at a time, so whoever is reading can stop at any point. */
+/** The id of a line break. */
+const NEW_LINE = 0;
+
+/**
+ * Writes one character at a time, so whoever is reading can stop at any point.
+ * The model can only follow on from something, so without a prompt it gets a
+ * line break.
+ */
 export async function* write(next: Next, prompt: number[], length: number, knobs: Knobs, dice: () => number): AsyncGenerator<Letter> {
-  const ids = [...prompt];
+  const ids = prompt.length > 0 ? [...prompt] : [NEW_LINE];
   for (let n = 0; n < length; n++) {
     const scores = await next(ids);
     const ranked = rank(scores, knobs);

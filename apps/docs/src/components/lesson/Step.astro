@@ -5,7 +5,7 @@ interface Props {
 const { title } = Astro.props;
 ---
 
-<section class="step" data-step>
+<section data-step>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />

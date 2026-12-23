@@ -1,6 +1,4 @@
-// Engine core. Pure WebGPU plumbing, no Vite-specific imports, so the same
-// class can run inside the Astro app (browser) and inside Bun's headless
-// WebGPU (the GPU smoke runner). Source strings are injected by the consumer.
+// The WebGPU side of the engine. engine.ts hands it the shaders.
 
 import type { ModelConfig } from './config';
 
@@ -92,6 +90,13 @@ export class EngineCore {
   readonly device: GPUDevice;
   readonly cfg: ModelConfig;
   readonly pipelines: Pipelines;
+  /** Rejects when the browser refuses one of the shaders. */
+  readonly ready: Promise<void>;
+  /**
+   * What went wrong on the GPU, if anything did. WebGPU doesn't throw. It
+   * carries on, and every number it gives back from then on is worthless.
+   */
+  private broken: string | null = null;
   params!: ModelParams;
   // Temporary buffers (uniforms, readbacks, scratch tokBufs) created during a
   // single forward / trainStep / valLoss call. They cannot be destroyed until
@@ -102,6 +107,12 @@ export class EngineCore {
 
   constructor(device: GPUDevice, cfg: ModelConfig, sources: KernelSources) {
     this.device = device; this.cfg = cfg;
+    device.addEventListener('uncapturederror', ({ error }) => (this.broken ??= error.message));
+    void device.lost.then(({ reason, message }) => {
+      if (reason !== 'destroyed') this.broken ??= `the GPU went away: ${message}`;
+    });
+
+    const verdicts: Promise<void>[] = [];
     const compile = (code: string, name: string): GPUComputePipeline => {
       device.pushErrorScope('validation');
       const m = device.createShaderModule({ code, label: name });
@@ -110,20 +121,9 @@ export class EngineCore {
         label: name,
         compute: { module: m, entryPoint: 'main' },
       });
-      device.popErrorScope().then((err) => {
-        if (err) {
-          // eslint-disable-next-line no-console
-          console.error(`[m18 kernel ${name}] validation error: ${err.message}`);
-        }
-      });
-      m.getCompilationInfo?.().then((info) => {
-        for (const msg of info.messages) {
-          if (msg.type === 'error') {
-            // eslint-disable-next-line no-console
-            console.error(`[m18 kernel ${name}] ${msg.message} @ line ${msg.lineNum}:${msg.linePos}`);
-          }
-        }
-      });
+      verdicts.push(device.popErrorScope().then((err) => {
+        if (err) throw new Error(`${name}.wgsl: ${err.message}`);
+      }));
       return pipe;
     };
     this.pipelines = {
@@ -149,6 +149,12 @@ export class EngineCore {
       addInto:         compile(sources.addInto, 'addInto'),
       adamwStep:       compile(sources.adamwStep, 'adamwStep'),
     };
+    this.ready = Promise.all(verdicts).then(() => {});
+  }
+
+  /** Call it before believing a number that came back. */
+  private check(): void {
+    if (this.broken) throw new Error(this.broken);
   }
 
   alloc(shape: readonly number[]): Tensor {
@@ -200,6 +206,7 @@ export class EngineCore {
     }
     this.device.queue.submit([enc.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
+    this.check();
     const out = new Float32Array(readback.getMappedRange()).slice();
     readback.destroy();
     return out;
@@ -291,6 +298,7 @@ export class EngineCore {
     enc.copyBufferToBuffer(logits.buffer, 0, readback, 0, N * cfg.vocabSize * 4);
     this.device.queue.submit([enc.finish()]);
     await readback.mapAsync(GPUMapMode.READ);
+    this.check();
     const out = new Float32Array(readback.getMappedRange()).slice();
     readback.unmap();
 
@@ -655,6 +663,7 @@ export class EngineCore {
     this.device.queue.submit([enc.finish()]);
 
     await Promise.all([ctx.normReadback.mapAsync(GPUMapMode.READ), ctx.lossReadback.mapAsync(GPUMapMode.READ)]);
+    this.check();
     const norms = new Float32Array(ctx.normReadback.getMappedRange()).slice();
     const losses = new Float32Array(ctx.lossReadback.getMappedRange()).slice();
     ctx.normReadback.unmap(); ctx.lossReadback.unmap();
@@ -707,6 +716,7 @@ export class EngineCore {
     this.device.queue.submit([enc.finish()]);
 
     await ctx.lossReadback.mapAsync(GPUMapMode.READ);
+    this.check();
     const losses = new Float32Array(ctx.lossReadback.getMappedRange()).slice();
     ctx.lossReadback.unmap();
     let s = 0; for (let i = 0; i < N; i++) s += losses[i];

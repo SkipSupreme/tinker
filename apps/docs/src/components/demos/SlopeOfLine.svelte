@@ -25,7 +25,7 @@
         opacity={0.85}
       />
       <Line.Segment point1={[ax, ay]} point2={[bx, ay]} color="var(--ink-sea)"   weight={1.5} opacity={0.55} />
-      <Line.Segment point1={[bx, ay]} point2={[bx, by]} color="var(--ink-coral)" weight={1.5} opacity={0.55} />
+      <Line.Segment point1={[bx, ay]} point2={[bx, by]} color="var(--ink-orange)" weight={1.5} opacity={0.55} />
       <MovablePoint bind:x={ax} bind:y={ay} color="var(--ink-red)" />
       <MovablePoint bind:x={bx} bind:y={by} color="var(--ink-red)" />
     </Mafs>
@@ -33,7 +33,7 @@
   <div class="readout" aria-live="polite">
     <div class="item">
       <span class="label">
-        <span class="dot" style="background: var(--ink-coral)"></span>
+        <span class="dot" style="background: var(--ink-orange)"></span>
         rise
       </span>
       <span class="value">{fmt(rise)}</span>
@@ -63,8 +63,7 @@
     border-radius: 20px;
     padding: clamp(0.9rem, 2vw, 1.25rem);
     box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+      var(--shadow-card);
   }
   .stage {
     width: 100%;
@@ -73,7 +72,6 @@
     overflow: hidden;
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
   }
   .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
 
@@ -90,9 +88,7 @@
   .item { display: flex; flex-direction: column; gap: 0.15rem; }
   .item.big { grid-row: span 2; text-align: right; }
   .label {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+    font-size: 0.75rem;
     color: var(--site-fg-muted);
     display: inline-flex;
     align-items: center;
@@ -110,7 +106,7 @@
     color: var(--site-fg);
   }
   .item.big .value { font-size: 1.5rem; }
-  .value.accent { color: var(--ink-red); }
+  .value.accent { color: var(--ink-red-text); }
   .hint {
     grid-column: 1 / -1;
     margin: 0.2rem 0 0;

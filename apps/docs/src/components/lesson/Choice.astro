@@ -14,6 +14,6 @@ const { correct = false, why, html = false } = Astro.props;
 
 <button type="button" class="option" data-choice-option data-correct={String(correct)} aria-pressed="false">
   <span class="option-mark" aria-hidden="true"></span>
-  <span class="option-text"><slot /></span>
+  <span class="option-text"><slot /><span class="sr-only" data-verdict /></span>
   {why && <template set:html={html ? why : renderInline(why)} />}
 </button>

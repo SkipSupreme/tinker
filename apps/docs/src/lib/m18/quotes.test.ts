@@ -26,7 +26,7 @@ describe('what the lessons quote is what the model wrote', () => {
   ])('at temperature %f: %s', async (temperature, quote) => {
     expect(lesson('now-make-it-talk')).toContain(quote);
     const file = readFileSync(new URL('../../../public/m18/reference.bin', import.meta.url));
-    const { weights } = openFile(new Uint8Array(file).buffer);
+    const { weights } = await openFile(new Uint8Array(file).buffer);
     const start = encode('ROMEO:\n');
     let text = '';
     for await (const { id } of write(onCpu(weights), start, 180, { temperature, topK: 65, topP: 1 }, seededRng('dice 1'))) {

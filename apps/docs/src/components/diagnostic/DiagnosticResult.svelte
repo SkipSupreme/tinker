@@ -17,7 +17,7 @@
     1: 'Some of the arithmetic has gone, which is normal when it has been a while. This module builds it back up from the number line, and everything after it gets easier.',
     2: 'Your arithmetic is fine. Algebra is the next thing everything else leans on.',
     3: 'You have the algebra. Angles and waves come next, then limits, and then calculus.',
-    4: 'You know your functions, so you can go straight to calculus. That is where the course gets going.',
+    4: 'You know your functions. This short module is about limits and the number e, and calculus comes right after it.',
     5: 'You know what a slope is. Next is the same idea with many variables at once, and then vectors and matrices.',
     6: 'Calculus and vectors are fine. Probability is the piece to add.',
     cleared:

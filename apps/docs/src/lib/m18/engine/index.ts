@@ -1,7 +1,7 @@
 export { M18_CONFIG, dHead } from './config';
 export type { ModelConfig } from './config';
 
-export { Engine, SOURCES, debugInitWeights, seededInitWeights, cosineLR } from './engine';
+export { Engine, SOURCES, seededInitWeights, cosineLR } from './engine';
 export type {
   Tensor, BlockParams, ModelParams, ModelParamData, BlockParamData, F32, KernelSources,
 } from './engine';

@@ -2,24 +2,35 @@
   /** The learner's own notes on this lesson. They save as you type. */
   import { onMount, tick } from 'svelte';
   import { isAuthed } from '../../lib/auth-state';
+  import { Autosave, type SaveStatus } from '../../lib/autosave';
 
   const { lessonSlug }: { lessonSlug: string } = $props();
   const url = $derived(`/api/notes/${encodeURIComponent(lessonSlug)}`);
-  const SAVE_AFTER_MS = 800;
 
   let signedIn = $state(false);
   let open = $state(false);
   let text = $state('');
-  let status = $state<'closed' | 'loading' | 'ready' | 'unsaved' | 'saved' | 'load-failed' | 'save-failed'>('closed');
+  let status = $state<'closed' | 'loading' | 'ready' | 'load-failed' | SaveStatus>('closed');
   let button: HTMLButtonElement | undefined = $state();
   let box: HTMLTextAreaElement | undefined = $state();
-  let timer = 0;
-  let sending: AbortController | null = null;
+
+  const notes = new Autosave(
+    (body, { signal, leaving }) =>
+      fetch(url, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body }),
+        signal: leaving ? undefined : signal,
+        keepalive: leaving,
+      }).then((res) => res.ok, () => false),
+    (now) => (status = now),
+  );
 
   onMount(() => {
     void isAuthed().then((yes) => (signedIn = yes));
-    // Leaving with the last few words still waiting: send them on the way out.
-    const leave = () => document.visibilityState === 'hidden' && status === 'unsaved' && void save(true);
+    // Send the last few words on the way out.
+    const leave = () => document.visibilityState === 'hidden' && void notes.save({ leaving: true });
     document.addEventListener('visibilitychange', leave);
     return () => document.removeEventListener('visibilitychange', leave);
   });
@@ -30,39 +41,13 @@
       const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(String(res.status));
       text = ((await res.json()) as { body: string }).body;
+      notes.reset(text);
       status = 'ready';
       await tick();
       box?.focus();
     } catch {
       status = 'load-failed';
     }
-  }
-
-  async function save(leaving = false) {
-    clearTimeout(timer);
-    // An older save that arrives late must not overwrite this one.
-    sending?.abort();
-    const mine = (sending = new AbortController());
-    try {
-      const res = await fetch(url, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body: text }),
-        signal: leaving ? undefined : mine.signal,
-        keepalive: leaving,
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      if (sending === mine) status = 'saved';
-    } catch {
-      if (sending === mine) status = 'save-failed';
-    }
-  }
-
-  function typed() {
-    status = 'unsaved';
-    clearTimeout(timer);
-    timer = window.setTimeout(save, SAVE_AFTER_MS);
   }
 
   function show() {
@@ -72,7 +57,7 @@
   }
   function hide() {
     open = false;
-    if (status === 'unsaved') void save();
+    void notes.save();
     void tick().then(() => button?.focus());
   }
 </script>
@@ -82,15 +67,15 @@
 {/if}
 
 {#if open}
-  <aside aria-label="Your notes on this lesson" onkeydown={(e) => e.key === 'Escape' && hide()} role="presentation">
+  <div class="panel" role="dialog" tabindex="-1" aria-labelledby="notes-title" onkeydown={(e) => e.key === 'Escape' && hide()}>
     <header>
-      <h2>Your notes</h2>
+      <h2 id="notes-title">Your notes</h2>
       <button type="button" class="button quiet" onclick={hide}>Close</button>
     </header>
     <textarea
       bind:this={box}
       bind:value={text}
-      oninput={typed}
+      oninput={() => notes.type(text)}
       disabled={status === 'loading' || status === 'load-failed'}
       maxlength="20000"
       aria-label="Notes"
@@ -100,15 +85,15 @@
       {#if status === 'loading'}Getting your notes
       {:else if status === 'saved'}Saved
       {:else if status === 'load-failed'}Couldn't get your notes. <button type="button" class="button quiet" onclick={load}>Try again</button>
-      {:else if status === 'save-failed'}That didn't save. <button type="button" class="button quiet" onclick={() => save()}>Try again</button>
+      {:else if status === 'failed'}That didn't save. <button type="button" class="button quiet" onclick={() => notes.save()}>Try again</button>
       {:else}They save as you type.{/if}
     </p>
-  </aside>
+  </div>
 {/if}
 
 <style>
   .pill,
-  aside {
+  .panel {
     position: fixed;
     right: max(1rem, env(safe-area-inset-right));
     bottom: max(1rem, env(safe-area-inset-bottom));
@@ -130,7 +115,7 @@
   @media (max-width: 460px) {
     :global(body:has([data-hint-offer])) .pill { bottom: 5.5rem; }
   }
-  aside {
+  .panel {
     display: flex;
     flex-direction: column;
     width: min(24rem, calc(100vw - 2rem));
@@ -145,12 +130,12 @@
     width: 100%;
     padding: 0.5rem 1.25rem;
     border: 0;
-    outline: none;
+    outline-offset: -2px;
     background: none;
     color: inherit;
     line-height: 1.55;
     resize: none;
   }
   p { margin: 0; padding: 0.5rem 1.25rem 0.75rem; font-size: 0.9rem; color: var(--site-fg-muted); }
-  @media print { .pill, aside { display: none; } }
+  @media print { .pill, .panel { display: none; } }
 </style>

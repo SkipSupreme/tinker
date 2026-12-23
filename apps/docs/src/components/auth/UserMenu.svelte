@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import { authRequest } from '../../lib/auth-request';
   import { forgetSignedIn, getSessionUser, type SessionUser } from '../../lib/auth-state';
+  import { clearProgress } from '../../lib/local-progress';
+  import { sync } from '../../lib/sync';
 
   let user = $state<SessionUser | null>(null);
   let open = $state(false);
@@ -13,10 +15,13 @@
   onMount(() => void getSessionUser().then((u) => (user = u)));
 
   async function signOut() {
+    await sync();
     const result = await authRequest('/sign-out');
     failed = !result.ok;
     if (!result.ok) return;
     forgetSignedIn();
+    // It is all in the account. Left here, the next person would start with it.
+    clearProgress();
     location.assign('/');
   }
   function onkeydown(e: KeyboardEvent) {

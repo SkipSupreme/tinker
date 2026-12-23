@@ -16,6 +16,7 @@
  * This is a hint for suppressing pointless requests, not a security boundary:
  * every endpoint still enforces its own session check server-side.
  */
+import { store } from './storage';
 import { LS_KEY } from './storage-keys';
 
 export interface SessionUser {
@@ -33,12 +34,7 @@ let cached: Promise<SessionUser | null> | null = null;
  * before the first paint, so "Sign in" does not flash up on every page.
  */
 function remember(signedIn: boolean): void {
-  try {
-    if (signedIn) localStorage.setItem(LS_KEY.signedIn, '1');
-    else localStorage.removeItem(LS_KEY.signedIn);
-  } catch {
-    /* storage is blocked: it flashes */
-  }
+  store(LS_KEY.signedIn, signedIn ? '1' : null);
   document.documentElement.classList.toggle('signed-in', signedIn);
 }
 export const forgetSignedIn = (): void => remember(false);

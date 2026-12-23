@@ -34,9 +34,12 @@
     clamp(Math.round(y * 2) / 2, -4 - Math.min(a, 0), 4 - Math.max(a, 0)),
   ];
   const steepen: Constraint = ([, y]) => {
-    const next = Math.round((clamp(y, -4.5, 4.5) - k) * 4) / 4;
-    // Never 0, which would be a flat line.
-    return [h + 1, k + (next === 0 ? a : clamp(next, -3, 3))];
+    const wanted = clamp(y, -4.5, 4.5) - k;
+    const next = Math.round(wanted * 4) / 4;
+    // Never 0, which would be a flat line. An arrow key lands on 0 exactly, and
+    // then the next stop is on the other side.
+    const side = Math.sign(wanted) || -Math.sign(a);
+    return [h + 1, k + (next === 0 ? side / 4 : clamp(next, -3, 3))];
   };
 
   const factor = (r: number) => (r === 0 ? 'x' : `(${sum('x', tidy(-r))})`);
@@ -77,8 +80,8 @@
         {#if mode === 'roots'}
           <Plot.OfX y={(x) => (x - left) * (x - right)} color="var(--ink-sea)" weight={2.5} />
           <Coordinates.Cartesian grid={false} />
-          <MovablePoint bind:x={left} y={0} color="var(--ink-sea)" step={1} constrain={onAxis} label="First crossing" />
-          <MovablePoint bind:x={right} y={0} color="var(--ink-sea)" step={1} constrain={onAxis} label="Second crossing" />
+          <MovablePoint bind:x={left} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="First crossing" />
+          <MovablePoint bind:x={right} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="Second crossing" />
         {:else}
           <Plot.OfX y={(x) => a * (x - h) ** 2 + k} color="var(--ink-sea)" weight={2.5} />
           <Coordinates.Cartesian grid={false} />
@@ -96,12 +99,12 @@
             <Point x={r} y={0} color="var(--ink-teal)" />
           {/each}
           <!-- With a step of 0.6, every arrow key gets to the next spot on both grids. -->
-          <MovablePoint bind:x={turn[0]} bind:y={turn[1]} color="var(--ink-sea)" step={0.6} constrain={onGrid} label="Turning point" />
+          <MovablePoint bind:x={turn[0]} bind:y={turn[1]} color="var(--ink-orange)" step={0.6} constrain={onGrid} label="Turning point" />
           {#if mode === 'forms'}
             <MovablePoint
               x={h + 1}
               bind:y={() => k + a, (y) => (steepness = y - k)}
-              color="var(--ink-sea)"
+              color="var(--ink-orange)"
               step={0.25}
               constrain={steepen}
               label="Steepness"

@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { eq } from 'drizzle-orm';
-import { user } from '../../../server/schema';
+import { emailDrop, user, verification } from '../../../server/schema';
 import { requireSession, requireCsrf, jsonError } from '../../../server/middleware';
 import { checkRateLimit } from '../../../server/ratelimit';
 import { getEnv } from '../../../server/env';
@@ -16,17 +16,18 @@ export const DELETE: APIRoute = async ({ request }) => {
   if ('error' in ctx) return ctx.error;
   const { session, db, auth } = ctx;
 
-  const rl = await checkRateLimit(db, `me:delete:${session.user.id}`, {
-    limit: 3,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(db, `me:delete:${session.user.id}`, 3);
   if (!rl.allowed) {
     return jsonError(429, 'rate_limited', 'Too many delete attempts; wait a minute.');
   }
 
-  // Hard delete. ON DELETE CASCADE wipes session, account, user_profile,
-  // lesson_view, exercise_answer, bookmark, note. GDPR right-to-be-forgotten.
-  await db.delete(user).where(eq(user.id, session.user.id));
+  const { id } = session.user;
+  // A newsletter stays, without the name of whoever sent it.
+  await db.update(emailDrop).set({ sentByUserId: null }).where(eq(emailDrop.sentByUserId, id));
+  // Reset links have no foreign key.
+  await db.delete(verification).where(eq(verification.value, id));
+  // Every other table that names a user lets go of its rows along with the user.
+  await db.delete(user).where(eq(user.id, id));
 
   // Sign out via Better Auth (clears session cookie + DB row).
   try {

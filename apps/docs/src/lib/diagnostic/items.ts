@@ -34,7 +34,7 @@ export const LEVELS: Record<Level, { strand: string; entryModule: string }> = {
   1: { strand: 'Arithmetic', entryModule: 'm1-pre-algebra' },
   2: { strand: 'Algebra', entryModule: 'm2-algebra' },
   3: { strand: 'Functions and angles', entryModule: 'm3-trigonometry' },
-  4: { strand: 'Calculus', entryModule: 'm5-calculus' },
+  4: { strand: 'Limits and slopes', entryModule: 'm4-precalc' },
   5: { strand: 'Vectors and gradients', entryModule: 'm6-multivariable' },
   6: { strand: 'Probability', entryModule: 'm8-probability' },
 };

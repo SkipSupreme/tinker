@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import { placement } from './schema';
 import type { DB } from './db';
 
@@ -22,7 +22,7 @@ export interface PlacementRow {
   takenAt: Date;
 }
 
-/** Upsert a learner's placement for a course. Retake overwrites (latest wins). */
+/** Saves a learner's placement for a course. The newest quiz wins, in whatever order they arrive. */
 export async function upsertPlacement(
   db: DB,
   userId: string,
@@ -42,6 +42,7 @@ export async function upsertPlacement(
     .onConflictDoUpdate({
       target: [placement.userId, placement.courseSlug],
       set,
+      setWhere: lte(placement.takenAt, takenAt),
     });
   return { takenAt };
 }

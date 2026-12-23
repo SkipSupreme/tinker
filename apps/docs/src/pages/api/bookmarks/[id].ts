@@ -15,10 +15,7 @@ export const DELETE: APIRoute = async ({ request, params }) => {
   const ctx = await requireSession(request, env);
   if ('error' in ctx) return ctx.error;
 
-  const rl = await checkRateLimit(ctx.db, `bookmark:delete:${ctx.session.user.id}`, {
-    limit: 60,
-    windowMs: 60_000,
-  });
+  const rl = await checkRateLimit(ctx.db, `bookmark:delete:${ctx.session.user.id}`, 60);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many requests');
 
   const id = params.id;

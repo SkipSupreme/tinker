@@ -9,35 +9,19 @@ export async function createBookmark(
   anchor: string | null,
 ): Promise<{ id: string; created: boolean }> {
   const id = crypto.randomUUID();
-  // SQLite's "INSERT OR IGNORE" via Drizzle's onConflictDoNothing.
   const inserted = await db
     .insert(bookmark)
-    .values({
-      id,
-      userId,
-      lessonSlug,
-      anchor,
-      createdAt: new Date(),
-    })
-    .onConflictDoNothing({ target: [bookmark.userId, bookmark.lessonSlug, bookmark.anchor] })
+    .values({ id, userId, lessonSlug, anchor, createdAt: new Date() })
+    .onConflictDoNothing()
     .returning({ id: bookmark.id });
-  if (inserted.length > 0) return { id: inserted[0].id, created: true };
-  // Already existed: fetch the original. If a parallel transaction deleted
-  // it between our insert and select we'd see null here; treat that the same
-  // as "fresh insert raced and lost".
+  if (inserted.length > 0) return { id, created: true };
   const existing = await db
-    .select()
+    .select({ id: bookmark.id })
     .from(bookmark)
-    .where(
-      and(
-        eq(bookmark.userId, userId),
-        eq(bookmark.lessonSlug, lessonSlug),
-        anchor === null ? isNull(bookmark.anchor) : eq(bookmark.anchor, anchor),
-      ),
-    )
+    .where(and(eq(bookmark.userId, userId), eq(bookmark.lessonSlug, lessonSlug), anchor === null ? isNull(bookmark.anchor) : eq(bookmark.anchor, anchor)))
     .get();
-  if (!existing) return { id, created: false };
-  return { id: existing.id, created: false };
+  // Another tab can delete it between the two statements. Then there is nothing left to point at.
+  return { id: existing?.id ?? id, created: false };
 }
 
 export async function deleteBookmark(
