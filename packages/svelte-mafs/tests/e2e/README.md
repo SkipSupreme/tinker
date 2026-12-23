@@ -1,6 +1,6 @@
 # E2E + visual regression tests
 
-These specs run against the **Astro 6 docs site** (`apps/docs`) on `http://localhost:4321`. Playwright boots that server automatically via `webServer` in `playwright.config.ts`.
+These specs run against the site (`apps/docs`) on `http://localhost:4321`. Playwright boots that server automatically via `webServer` in `playwright.config.ts`.
 
 ## Layout
 

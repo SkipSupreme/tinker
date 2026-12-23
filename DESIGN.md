@@ -61,6 +61,7 @@ The otter is warm, so everything around it is cool. The page is river water and 
 | `--band-sand`, `--band-mint`, `--band-butter` | Course map, success, and "where this shows up" notes. |
 | `--site-bg`, `--site-surface`, `--demo-card`, `--demo-stage` | Page, quiet panel, widget card, chart area. |
 | `--site-fg`, `--site-fg-muted`, `--site-border` | Text, secondary text, lines. |
+| `--input-bg`, `--input-border` | Boxes to type in and options to pick. The border has 3:1 contrast with everything it can sit on, because it is the only thing that says where to press. |
 
 Dark mode is the same river at night. It has its own values and is never an automatic inversion. The class `at-night` gives one element those values on any page. The credits at the end of the course use it, because credits roll on black.
 
@@ -82,6 +83,7 @@ Every pair passes a color-blindness check at full severity, in both themes. Cora
 
 - Words use the `-text` version, for example `--ink-sea-text`. The plain inks are too light to read.
 - Words on a solid ink fill use the `-text` ink as the background and `--on-ink` for the words.
+- Everything that can be dragged has an orange halo. The dot inside is orange as well, unless it is the end of something with a color of its own, like the tip of a blue arrow.
 - Two things being compared are sea and red, or sea and orange. Color is never the only difference: label them too.
 - No purple.
 - Code uses the same inks: keywords red, names sea, strings teal, numbers sun, comments muted. `global.css` maps them once, for both themes.
@@ -97,7 +99,7 @@ Every pair passes a color-blindness check at full severity, in both themes. Cora
 | Math | KaTeX, through `$...$` in lessons and `<Tex>` in widgets |
 
 - Sentence case everywhere. CSS never changes the case of text. In math, `x` and `X` are different things, and an uppercase label once turned `a_n` into `A_N`.
-- Body text is 16px or larger. Nothing in HTML is under 12px. Axis numbers are 12px, and may shrink to 10px on a phone.
+- Body text is 16px or larger. Nothing in HTML is under 12px. Axis numbers use the formula typeface at 14px, so they match the math beside them, and may shrink to 11.5px on a phone.
 - Numbers that change use `font-variant-numeric: tabular-nums`, so the line does not jitter.
 - Headings are plain. No single word in italics or a second color.
 - No small label above every heading. A label has to tell the reader something the heading does not.

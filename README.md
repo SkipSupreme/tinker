@@ -1,61 +1,41 @@
 # Tinker
 
-[![CI](https://github.com/SkipSupreme/svelte-mafs/actions/workflows/ci.yml/badge.svg)](https://github.com/SkipSupreme/svelte-mafs/actions/workflows/ci.yml)
+[![CI](https://github.com/SkipSupreme/tinker/actions/workflows/ci.yml/badge.svg)](https://github.com/SkipSupreme/tinker/actions/workflows/ci.yml)
 
-> **Learn math, physics, and computer science the way 3Blue1Brown wishes Brilliant worked.** Rigorous, visual, spaced-repetition-backed learning for adults who actually want to understand — not just answer questions correctly.
+[learntinker.com](https://learntinker.com) teaches the math behind machine learning by handing you something to move. You start with a dot on a line. In the last of 18 modules you train a small GPT in your own browser, on your own graphics chip, and by then you know what every part of it is for.
 
-**Site:** [learntinker.com](https://learntinker.com/) · **Status:** in development, waitlist open · **Target:** 2026
+It's free, and it works without an account. An account keeps your place on more than one device.
 
----
+## What's in here
 
-## Status
+| Where | What |
+|---|---|
+| `apps/docs` | The site: Astro and Svelte 5 on a Cloudflare Worker, with a D1 database. Lessons are MDX files in `src/content/lessons`, and the things you drag are in `src/components/demos`. |
+| `packages/svelte-mafs` | The chart engine those widgets are drawn with. |
+| `apps/docs/src/lib/m18` | The GPT: the model, its hand-written gradients and 21 WebGPU shaders. |
+| `scripts/qa` | Programs that use the site the way a learner does, and report what broke. |
+| `docs/research` | The research behind each module. |
+| [`DESIGN.md`](./DESIGN.md) | How Tinker looks, moves and talks. Read it before changing anything people see. |
 
-Tinker is a product in active build. The public site is a waitlist placeholder. This repository is not yet accepting external contributions — the interaction surface, content model, and business decisions are still fluid. Watch / star if you want to follow along.
+## Run it
 
-## What's in this repo
-
-Monorepo, pnpm workspaces:
-
-```
-packages/svelte-mafs/   — Svelte 5 math-visualization widget engine that
-                          powers every interactive diagram, plot, and
-                          draggable control in Tinker. Embeds inside Tinker
-                          lessons; not distributed standalone.
-apps/docs/              — The Astro app deployed to learntinker.com. Today
-                          that's the waitlist landing; as lessons land it
-                          grows into the product.
-```
-
-The widget engine (`svelte-mafs`) is architected as a port of [Mafs](https://mafs.dev) by [Steven Petryk](https://github.com/stevenpetryk) — the same API ergonomics, rebuilt on native Svelte 5 runes. Component surface:
-
-| Category | Components |
-|----------|------------|
-| Root | `Mafs` |
-| Axes | `Coordinates.Cartesian` |
-| Plots | `Plot.OfX`, `Plot.OfY`, `Plot.Parametric`, `Plot.Inequality`, `Plot.VectorField` |
-| Primitives | `Point`, `Line.Segment`, `Line.ThroughPoints`, `Vector`, `Circle`, `Ellipse`, `Polygon` |
-| Text | `Text` (KaTeX) |
-| Transforms | `Transform` + `Matrix.{identity, translate, rotate, scale, compose}` |
-| Interactive | `MovablePoint` + `snapToGrid`, `snapToLine`, `snapToCurve`, `clampToBox` |
-| Gestures | `use:drag`, `use:panZoom` (wheel + pinch) |
-
-## Running it locally
+You need Node 22.22 or newer and pnpm 9.
 
 ```bash
 pnpm install
-pnpm -F svelte-mafs build        # widget engine → dist/
-pnpm -F docs dev                 # site on http://localhost:4321
-pnpm -F svelte-mafs test         # 362 unit tests
-pnpm -F svelte-mafs test:e2e     # visual regression + interaction specs
+pnpm -F svelte-mafs build        # the type check and the tests use the built engine, so run this again after changing it
+cp apps/docs/.dev.vars.example apps/docs/.dev.vars    # then fill it in
+pnpm -F docs db:migrate:local
+pnpm -F docs dev                 # http://localhost:4321
 ```
 
-The plan that's driving the build is in [`docs/plans/2026-04-23-svelte-mafs.md`](./docs/plans/2026-04-23-svelte-mafs.md). The 8-stream parallel captain/stream workflow is documented in [`docs/plans/2026-04-23-svelte-mafs-streams.md`](./docs/plans/2026-04-23-svelte-mafs-streams.md).
+[`apps/docs/README.md`](./apps/docs/README.md) says how to write a lesson, check it and deploy.
 
 ## Credits
 
-The widget engine's API shape, component naming, and architectural conventions follow [**Mafs**](https://mafs.dev) by Steven Petryk, used under the MIT License (see [`NOTICE`](./NOTICE) for full attribution). Where we diverge from Mafs, it's to make the API idiomatic Svelte 5 rather than React-via-compat — the math model and viewport semantics are unchanged.
+The chart engine follows the API of [Mafs](https://mafs.dev) by Steven Petryk, under the MIT License. [`NOTICE`](./NOTICE) has the details. Formulas are set by [KaTeX](https://katex.org). The Python that runs in the browser is an unmodified copy of [Pyodide](https://github.com/pyodide/pyodide), under the MPL 2.0.
 
-LaTeX rendering inside `<Text>` is powered by [KaTeX](https://katex.org) (MIT, Khan Academy and contributors).
+The GPT uses the small Shakespeare recipe from Andrej Karpathy's [nanoGPT](https://github.com/karpathy/nanoGPT), scaled down, and learns from the same text.
 
 ## License
 

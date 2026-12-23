@@ -14,7 +14,7 @@ Specifics:
 
 ## Project Layout
 
-- `apps/docs/` — Astro 6 + Svelte 5 site deployed to learntinker.com via Cloudflare Workers
+- `apps/docs/` — Astro 7 + Svelte 5 site deployed to learntinker.com via Cloudflare Workers
 - `packages/svelte-mafs/` — interactive math-viz widget engine inside Tinker (not a separate library)
 - `docs/plans/` — strategy docs and research prompt packs
 - `docs/research/` — Deep Research output for each module before conversion to MDX lessons

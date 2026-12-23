@@ -1,81 +1,85 @@
-# svelte-mafs docs site
+# The site
 
-Astro 6 + `@astrojs/svelte` + MDX. Deploys to Cloudflare Pages.
+Astro 7, Svelte 5 and MDX, deployed to a Cloudflare Worker. Lessons are static files. Accounts, progress, notes and reviews are server routes backed by D1 and Better Auth.
 
-## Run locally
+## Where things are
 
-From the monorepo root:
+| Path | What |
+|---|---|
+| `src/content/lessons` | One MDX file for each lesson |
+| `src/content/modules` | One file for each module, with its place in the course |
+| `src/components/demos` | The widgets, one file each |
+| `src/components/lesson` | Steps, questions, the notes drawer |
+| `src/lib` | What runs in the browser: checking answers, the lesson player, progress, reviews |
+| `src/lib/m18` | The GPT of the last module |
+| `src/server` and `src/pages/api` | What runs on the Worker |
+| `migrations` | The database, in order |
+
+## Writing a lesson
+
+A lesson is a stack of steps. `DESIGN.md` has the rules for its shape and voice.
+
+```mdx
+<Step title="Rise over run">
+Drag either dot and watch the number.
+
+<SlopeOfLine client:visible />
+</Step>
+
+<StepCheck id="slopes#rise-over-run" title="Your turn" answer={0.75} prompt="slope ="
+  hint="How far up, for each step across?"
+  why="It goes up 3 for every 4 across, so $\frac{3}{4}$."
+  mistakes={{ 1.33: "That's run over rise. Slope is rise over run." }}
+>
+A line goes through (0, 0) and (4, 3). What is its slope?
+</StepCheck>
+```
+
+- `StepChoice` asks a question with options. The comments at the top of both files say what they take.
+- An `id` is for life, because review schedules point at it. A different question gets a new one.
+- `transformer` in the frontmatter says where the idea turns up in the GPT. It shows when someone finishes.
+- `pnpm -F docs questions` checks every question and rewrites `src/generated/step-prompts.json`, which the review page reads. The build does it too, and stops if a question is broken.
+
+## Checking it
 
 ```bash
-pnpm install
-pnpm -F docs dev          # http://localhost:4321
-pnpm -F docs build        # astro build
-pnpm -F docs preview      # wrangler preview against the built bundle
+pnpm -F docs test                  # unit tests, and the API against SQLite in memory
+pnpm -F docs exec astro check      # types. The build doesn't check them
+pnpm lint                          # CSS: tokens only, no hex
+pnpm test:e2e                      # the main pages, and the charts against saved pictures
 ```
 
-Node `>=22.12` required (matches Astro 6 and the Cloudflare adapter).
+Widgets, one at a time, straight from source:
 
-## Project layout
-
-```
-apps/docs/
-├── src/
-│   ├── layouts/Base.astro         # <html> shell + Nav + footer
-│   ├── components/                # nav, brand, lesson, demos, course, …
-│   ├── pages/                     # index, courses/, signin, signup, me, …
-│   └── styles/global.css          # design tokens + resets
-└── astro.config.mjs               # svelte + mdx + cloudflare
+```bash
+pnpm bench                         # http://localhost:4400/?w=SlopeOfLine&theme=dark
+node scripts/qa/widgets.mjs        # works every control on every widget
+node scripts/qa/shots.mjs out.png SlopeOfLine TangentDemo --phone --dark
 ```
 
-## Deploying to Cloudflare Pages
+The whole site, built, with an empty database and made-up secrets:
 
-The site builds to **`apps/docs/dist/client/`** — that's the publish
-directory to point Pages at. The `@astrojs/cloudflare` adapter also
-emits a server bundle at `dist/server/` for any page that opts into
-SSR with `export const prerender = false`, but the current chassis
-is 100 % prerendered.
+```bash
+pnpm -F docs build && node scripts/qa/serve.mjs                 # http://localhost:4330
+node scripts/qa/lessons.mjs --base http://localhost:4330        # takes all the lessons, wrong answers included
+node scripts/qa/account.mjs --base http://localhost:4330        # one account, from sign-up to deletion
+```
 
-### Pages (Git integration)
+Add `--browser webkit` for Safari's engine. `node scripts/m18/check-engine.mjs` checks the GPT on this machine's GPU.
 
-1. Create a Cloudflare Pages project tied to this repo.
-2. **Build command**: `pnpm -F docs build`
-3. **Build output directory**: `apps/docs/dist/client`
-4. **Root directory**: *(leave blank — the monorepo root)*
-5. Environment variables:
-   - `NODE_VERSION=22`
-
-### Workers / Pages with functions (if SSR is ever enabled)
-
-The `apps/docs/wrangler.jsonc` file configures the Cloudflare Worker.
-From `apps/docs/`:
+## Deploying
 
 ```bash
 pnpm -F docs build
-pnpm -F docs wrangler deploy
+pnpm -F docs db:migrate:remote     # only if there is a new migration
+cd apps/docs && pnpm dlx wrangler@latest deploy
 ```
 
-If you enable SSR routes, set the `nodejs_compat` compatibility flag
-on the Worker — Svelte's server renderer imports `node:async_hooks`,
-which needs it. Pure static deploys (the current state) don't need
-the flag.
+The Worker needs three secrets, set with `wrangler secret put`: `BETTER_AUTH_SECRET`, `UNSUBSCRIBE_HMAC_SECRET` and `RESEND_API_KEY`. The Resend key needs full access, because the site asks Resend whether it may send from the domain yet. "Forgot your password?" stays hidden until it may.
 
-## Commands
+An account becomes an admin by hand, and then it can open `/admin`:
 
-| Command                     | What it does                                     |
-| :-------------------------- | :----------------------------------------------- |
-| `pnpm -F docs dev`          | Dev server on `localhost:4321`                   |
-| `pnpm -F docs build`        | `astro build`                                    |
-| `pnpm -F docs preview`      | Preview the built site via Wrangler              |
-| `pnpm -F docs astro check`  | Type-check `.astro` / `.svelte` / `.ts`          |
-
-## Contributing pages
-
-- **Astro pages** (`src/pages/*.astro`) use the `Base` layout via
-  `<Base title="..." prose>…</Base>`.
-- **MDX pages** (`src/pages/*.mdx`) set the layout in front-matter:
-  `layout: ../layouts/Base.astro`, with `title`, `description`, and
-  optional `prose: true` for the reading-width column.
-- **Svelte islands** should default to `client:visible` unless a
-  component needs to be interactive above the fold (then `client:load`).
-- **A11Y**: every interactive page must satisfy `A11Y.md` before
-  merging.
+```bash
+cd apps/docs && pnpm dlx wrangler@latest d1 execute tinker --remote \
+  --command "UPDATE user SET role = 'admin' WHERE email = 'you@example.com'"
+```
