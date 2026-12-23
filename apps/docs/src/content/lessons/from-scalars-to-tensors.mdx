@@ -1,8 +1,8 @@
 ---
 title: From scalars to tensors
 module: m12-backpropagation
-summary: Stack 64 scalars into a vector, stack 768 vectors into a matrix, and the same chain rule still works. The forward is faster. The backward gradients are now matrices. The bookkeeping (broadcasting, axis-sums, the famous softmax+CE collapse) is what this lesson teaches.
-estimatedMinutes: 18
+summary: The same walk back, with a whole table of numbers in every box. Three short lines of code take care of a layer, and in each of them the += is still there if you know where to look.
+estimatedMinutes: 13
 order: 4
 prereqs:
   - build-the-value-class
@@ -12,153 +12,188 @@ conceptsCovered:
   - elementwise-nonlinearity-backward
   - broadcasting-gradient
   - softmax-ce-fused-backward
+transformer: "In your model a GPU program called `matmulLhsT` works out `X.T @ dY`, 2,048 rows at a time. It runs 17 times in every step. 16 of those are for the weight matrices in the blocks. The last one, with its two sides swapped, is for the table of embeddings in its second job as the output layer."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import BroadcastReducer from '../../components/demos/BroadcastReducer.svelte';
 
-<Step title="Why scalars do not scale">
-A linear layer that maps 768 inputs to 64 outputs holds $768 \times 64 = 49{,}152$ weights, plus 64 biases. With micrograd, that is roughly fifty thousand separate `Value` objects, each with their own `_backward` closure, evaluated one at a time.
+<Step title="Three rows, one set of weights">
+Your class handles one number per box. The transformer at the end of this course would need nearly a billion boxes for one step of training. That's hundreds of gigabytes, for a model whose weights would fit on a floppy disk. So everybody works on whole tables. The rules stay as they are, and the boxes get bigger.
 
-That is fine for teaching. It is catastrophic for actually running anything. The fix is to repackage *all* of those scalars into one matrix and do the entire layer's worth of arithmetic in a single matmul. The same chain rule applies — but now the gradients on the edges are matrices, not scalars, and the closures have to handle that.
+Here are three examples going through a layer together, one in each row. The layer is `Y = X @ W`, and `dY` is what has come back to it from the loss.
 
-The good news: the rules don't change. Local derivative times upstream, summed across paths. Only the *types* of the things being multiplied changed.
-</Step>
+<BroadcastReducer client:visible />
 
-<Step title="Matmul backward, by shape-check">
-For a single linear layer, the forward is
+You know what each product is. A weight's slope is what arrives, times the input it was used on. This time every weight was used three times, once for each row, so three of those products come back, and they add up.
 
-$$
-Y = X W, \qquad X \in \mathbb{R}^{N \times D}, \; W \in \mathbb{R}^{D \times M}, \; Y \in \mathbb{R}^{N \times M}.
-$$
+That's the `+=` you wrote last lesson. It has moved inside a matrix product:
 
-The chain rule says we need $\partial L / \partial X$ and $\partial L / \partial W$ in terms of $\partial L / \partial Y$ (which we know, because it was deposited by everything downstream). You can derive these from the scalar rule plus index sums, but here is the cheap trick: **shape-check**.
+```python
+dW = X.T @ dY
+```
 
-We want $\partial L / \partial X$ to have the same shape as $X$, which is $(N, D)$. We have $\partial L / \partial Y$ with shape $(N, M)$ and $W$ with shape $(D, M)$. The *only* matmul that produces $(N, D)$ from those two is $\partial L / \partial Y \cdot W^\top$, since $W^\top$ has shape $(M, D)$.
-
-$$
-\boxed{\;\frac{\partial L}{\partial X} = \frac{\partial L}{\partial Y} \, W^\top\;}
-$$
-
-The same argument forces $\partial L / \partial W = X^\top \cdot \partial L / \partial Y$, which has the right shape $(D, M)$.
-
-$$
-\boxed{\;\frac{\partial L}{\partial W} = X^\top \, \frac{\partial L}{\partial Y}\;}
-$$
-
-You can derive these from first principles by writing $Y_{ij} = \sum_k X_{ik} W_{kj}$ and computing $\partial L / \partial X_{ik}$ via the chain rule. The shape-check argument arrives at the same answer in five seconds.
+`dW` is short for the slope of the loss for every number in `W`. So it always has the same shape as `W`.
 </Step>
 
 <StepCheck
   id="from-scalars-to-tensors#dW-shape-second-dim"
-  title="Shape of dW"
-  prompt="dW has shape (?, ?). Type the second number."
+  title="What shape is dW?"
+  prompt="missing number ="
   answer={10}
-  tolerance={0}
-  hint="dW = X.T @ dY. X.T is (100, 32), dY is (32, 10). The matmul gives (100, 10). dW must have the same shape as W = (100, 10). The second number is 10."
+  hint="There's one slope for every weight. Which table does that make `dW` a copy of, in shape?"
+  why="`dW` has one slope for each number in `W`, so it's `(100, 10)` like `W`. The 32 rows of the batch were added up on the way."
+  mistakes={{
+    32: "That's the number of examples. They all use the same weights, so their shares were added up, and the 32 is gone.",
+    100: "That's the first number, one row for each input. The second one counts the outputs.",
+    1000: "That's how many slopes there are in all.",
+  }}
 >
-With $X.\text{shape} = (32, 100)$, $W.\text{shape} = (100, 10)$, and $dY.\text{shape} = (32, 10)$:
+A layer works out `Y = X @ W` for a batch of 32 examples. `X` has the shape `(32, 100)`, and `W` has the shape `(100, 10)`. `dW` holds the slope of the loss for every number in `W`, and its shape is `(100, ?)`.
 
-**What is the second dimension of $dW = X^\top dY$?**
-
-(The shape will be `(100, ?)`. Type the second number.)
+**What is the missing number?**
 </StepCheck>
 
-<Step title="Elementwise nonlinearities, unchanged">
-For an elementwise operation like $Y = \phi(X)$ — `relu`, `tanh`, `sigmoid` applied to every entry — the backward is also elementwise. The chain rule per entry, written in tensor form:
+<Step title="Let the shapes tell you">
+Module 6 gave you two lines for the way back through a layer, for one row. For a whole batch they're the same two lines:
 
-$$
-\frac{\partial L}{\partial X} = \frac{\partial L}{\partial Y} \odot \phi'(X),
-$$
+```python
+dX = dY @ W.T    # to the layer before
+dW = X.T @ dY    # for the weights
+```
 
-where $\odot$ is the elementwise (Hadamard) product. No matmul, no shape acrobatics — just pointwise multiplication by the local derivative. `tanh'(x) = 1 - tanh²(x)`, `sigmoid'(x) = σ(x)(1 - σ(x))`, `relu'(x) = [x > 0]`. The scalar formulas you already wrote in lesson 12.3, applied per entry.
+Nobody remembers which one goes on the left. You don't have to, because the shapes will tell you. Take that batch of 32 again, with 100 inputs and 10 outputs. `X.T` is `(100, 32)` and `dY` is `(32, 10)`. The two 32s have to touch, and what's left on the outside is `(100, 10)`, the shape of `W`. Try it the other way round and Python stops you.
+
+It's a good trick with a hole in it. Shapes can tell you that you've got it wrong. They can't promise you that you've got it right.
 </Step>
 
-<Step title="Broadcasting: forward replicates, backward sums">
-Bias vectors expose the trickiest tensor case. The forward is straightforward:
+<Step title="A bias is shared as well">
+A layer adds the same row of biases to every example, `Y = X @ W + b`. You never tell NumPy to do it once for each row. It sees that `b` is one row and copies it down the table by itself. That's called **broadcasting**.
 
-$$
-Y = X W + b, \qquad b \in \mathbb{R}^M.
-$$
+<BroadcastReducer client:visible show="bias" />
 
-The bias has shape $(M,)$ but $XW$ has shape $(N, M)$. PyTorch "broadcasts" $b$ across the batch — it is conceptually replicated $N$ times so each row of $XW$ gets the same bias.
+**Whatever was copied on the way forward gets added up on the way back.** Each bias was used once in every row, so its slopes are in one column, and `db` is `dY.sum(axis=0)`. That's the `+=` again.
 
-What is $\partial L / \partial b$? You have $\partial L / \partial Y$ with shape $(N, M)$. You need something of shape $(M,)$ to match $b$.
+(`axis=0` adds down the columns and `axis=1` along the rows. If you mix them up, you're in good company.)
 
-The rule, which generalizes across every tensor library and every broadcast pattern:
-
-> **Every axis that was broadcast in the forward must be reduce-summed in the backward.**
-
-For bias broadcast across the batch axis, the gradient is `dY.sum(axis=0)`. Try it.
-
-<BroadcastReducer client:visible />
-
-Pick the wrong axis and the result has the wrong shape; the widget tells you. Pick axis 0 and you get the right $(M,)$ shape.
+And there's the hole in the trick. With four examples and four outputs, the wrong sum has the right shape. So when you test code like this, use a batch size that isn't equal to anything else in your network.
 </Step>
 
 <StepCheck
   id="from-scalars-to-tensors#bias-broadcast-sum-axis-0"
-  title="The bias backward"
-  prompt="db shape's only entry = "
+  title="How many slopes for the bias?"
+  prompt="numbers in `db` ="
   answer={64}
-  tolerance={0}
-  hint="db = dY.sum(axis=0). dY has shape (32, 64); summing over axis 0 collapses the batch dimension and leaves shape (64,). The only entry of the shape tuple is 64."
+  hint="How many biases are there? Each of them can move by itself."
+  why="There's one slope for each bias. Each one was used by all 32 rows, so 32 slopes were added up to make it."
+  mistakes={{
+    32: "That's one for each example. You'd get that by adding along the rows, and it doesn't match `b`.",
+    2048: "That's all of `dY`. Every bias was used in 32 rows, and those 32 slopes have to be added up.",
+    1: "Then all the biases would have to move together. Each of them has its own slope.",
+  }}
 >
-Forward: $Y = X + b$ with $X$ shape $(32, 64)$ and $b$ shape $(64,)$.
+A layer adds the same 64 biases to every row of a batch, `Y = X + b`. `X` has the shape `(32, 64)`. On the way back, `dY` arrives with the same shape.
 
-You have $dY$ with shape $(32, 64)$. **What is the only number in the shape of $db$?**
+**How many numbers does `db` have?**
 </StepCheck>
 
-<Step title="The softmax + cross-entropy collapse">
-The output layer of every classifier in deep learning looks the same: a linear layer produces logits $z \in \mathbb{R}^K$, softmax turns those into probabilities $p$, cross-entropy with a one-hot target $y$ produces a scalar loss $L$:
+<Step title="Two easy ones">
+A ReLU or a tanh looks at one number at a time. There's nothing to add up. Every number that arrives gets multiplied by its own slope:
 
-$$
-p_i = \frac{e^{z_i}}{\sum_k e^{z_k}}, \qquad L = -\sum_i y_i \log p_i.
-$$
+```python
+# through H = relu(Z)
+dZ = dH * (Z > 0)
 
-A naive autograd implementation runs the backward through both functions: first the gradient of $L$ w.r.t. $p$ (which is $-y/p$ component-wise), then the Jacobian of softmax (a full $K \times K$ matrix), multiply them.
+# through H = tanh(Z)
+dZ = dH * (1 - H ** 2)
+```
 
-The algebra collapses miraculously. Working through the chain rule:
+(In NumPy `*` goes number by number, and `@` is rows times columns. `Z > 0` is 1 where the ReLU is on and 0 where it's off.)
 
-$$
-\frac{\partial L}{\partial z_j} = -\sum_i \frac{y_i}{p_i} \cdot p_i (\delta_{ij} - p_j) = -y_j + p_j \sum_i y_i = p_j - y_j,
-$$
+The other one is the end of a classifier. The scores go through a softmax, and the loss is the cross-entropy. You could give each of them its own way back. But you worked out in Module 9 that nearly everything cancels when you take the two together, and what's left is the probabilities minus the right answers:
 
-using $\sum_i y_i = 1$ for a one-hot target. The whole ugly Jacobian-times-gradient stack reduces to:
+```python
+dZ = P - Y
+```
 
-$$
-\boxed{\;\frac{\partial L}{\partial z} = p - y\;}
-$$
-
-The "gradient of softmax-cross-entropy with respect to the logits is the prediction error." Every classifier in deep learning trains using this one identity. PyTorch's `nn.CrossEntropyLoss` is a single fused op specifically so that this collapse is exploited and so numerical stability (log-sum-exp) is handled in one place.
+`Y` has a 1 for the class that was right, and a 0 for every other one. So the most complicated formula in the network has a way back that's as short as the one for a +. (If your loss is the average over a batch, divide it by the number of rows.)
 </Step>
 
 <StepCheck
   id="from-scalars-to-tensors#softmax-ce-middle-entry"
-  title="One backward pass through the classifier head"
-  prompt="middle entry of p − y ≈ "
+  title="A slope for a score"
+  prompt="slope ="
   answer={0.242}
-  tolerance={0.01}
-  hint="Softmax of [2.0, 1.0, 0.1]: exponentials are [7.389, 2.718, 1.105], sum 11.212. p = [0.659, 0.242, 0.099]. y = [1, 0, 0]. p − y = [-0.341, 0.242, 0.099]. The middle entry is 0.242."
+  tolerance={0.003}
+  hint="Through a softmax and a cross-entropy together, each score gets its probability minus its right answer. What was the right answer for the second class?"
+  why="The second class was wrong, so its right answer is 0, and $0.242 - 0 = 0.242$. The slope is positive, so a step downhill pushes that score down."
+  mistakes={{
+    "-0.758": "That's $0.242 - 1$. It would be right if the second class were the right one.",
+    "-0.341": "That's the slope for the first score, $0.659 - 1$.",
+    0: "It would be 0 if the network had given that class no chance at all. It gave it 0.242.",
+  }}
 >
-Logits $z = [2.0, 1.0, 0.1]$, target $y = [1, 0, 0]$ (one-hot, class 0).
+A network gives three classes the scores 2, 1 and 0.1. A softmax turns those into the probabilities 0.659, 0.242 and 0.099. The first class was the right one, and the loss is the cross-entropy.
 
-Compute $p = \text{softmax}(z)$ and then $p - y$.
-
-**What is the middle entry of $p - y$, to three decimals?**
+**What is the slope of the loss when the second score moves?**
 </StepCheck>
 
-<Step title="Three identities, one engine">
-You now have the three tensor identities that show up in every neural network's backward pass:
+<Step title="A whole network, there and back">
+Here's the network you ran by hand at the end of Module 11, with the same 13 numbers in it. This time there's a right answer, 4, and the loss is the miss squared.
 
-$$
-\frac{\partial L}{\partial X} = \frac{\partial L}{\partial Y} W^\top, \qquad \frac{\partial L}{\partial W} = X^\top \frac{\partial L}{\partial Y}, \qquad \frac{\partial L}{\partial b} = \text{unbroadcast}\!\left(\frac{\partial L}{\partial Y}\right).
-$$
+```python
+import numpy as np
 
-Plus the elementwise rule for nonlinearities, plus the softmax+CE collapse. That is the *entire* tensor backward toolkit for a modern feed-forward network. A transformer layer adds a few more shapes (multi-head reshape, layer norm) but every individual op uses one of these patterns.
+X = np.array([[2, 1]])
+W1 = np.array([[1, -2, 1],
+               [2, 1, -1]])
+b1 = np.array([-1, 1, 0])
+W2 = np.array([[1], [3], [-2]])
+b2 = np.array([1])
 
-PyTorch and JAX hide all of this behind a tape that records ops as you run them. But the tape's *contents* — the rules for each op — are exactly what you just learned. There is no other secret.
+Z = X @ W1 + b1       # [[3, -2, 1]]
+H = np.maximum(Z, 0)  # [[3, 0, 1]]
+Y = H @ W2 + b2       # [[2]]
 
-One lesson left: the four classic backprop bugs and the test that catches all of them. After that, you have shipped m12.
+dY = 2 * (Y - 4)      # [[-4]]
+dW2 = H.T @ dY        # [[-12],
+                      #  [0],
+                      #  [-4]]
+db2 = dY.sum(axis=0)  # [-4]
+dH = dY @ W2.T        # [[-4, -12, 8]]
+dZ = dH * (Z > 0)     # [[-4, 0, 8]]
+dW1 = X.T @ dZ        # [[-8, 0, 16],
+                      #  [-4, 0, 8]]
+db1 = dZ.sum(axis=0)  # [-4, 0, 8]
+```
+
+Read the second half from the bottom up, and it's the first half. Every line has its own way back, and they come in the opposite order.
+
+Look at the middle neuron. Its ReLU was off, so nothing got through, and all the weights that feed it get a slope of 0. This example has nothing to teach that neuron.
+</Step>
+
+<StepCheck
+  id="from-scalars-to-tensors#dW1-entry"
+  title="One box of dW"
+  prompt="slope ="
+  answer={16}
+  hint="Which number was that weight multiplied by on the way forward? And what arrived at the output it feeds?"
+  why="The weight was used on 2, and 8 arrived at the third output. $2 \times 8 = 16$. In code it's the last number in the first row of `X.T @ dZ`."
+  mistakes={{
+    8: "That's for the second input, which is 1. This weight was used on the first one.",
+    "-8": "That's the weight to the first output, where $-4$ arrived.",
+    0: "That's the weight to the second output, where nothing arrived.",
+    10: "You added them. A weight's slope is what arrives, *times* the input it was used on.",
+  }}
+>
+A layer has 2 inputs and 3 outputs, and it works out `Z = X @ W`. One example goes in, `X = [[2, 1]]`. What comes back from the loss is `dZ = [[-4, 0, 8]]`, one slope for each output.
+
+**What is the slope for the weight from the first input to the third output?**
+</StepCheck>
+
+<Step title="And that's most of a transformer">
+A matrix product, a bias, something done to each number, and a softmax with its loss. A transformer needs a few more, like LayerNorm, and you'll meet them when it's time. They all work the same way. Something arrives, you multiply by a slope, and wherever a number was used more than once, you add.
+
+Each of those lines is short, and each has a wrong version that looks just as good and runs without an error. Next lesson is about catching those.
 </Step>

@@ -1,740 +1,512 @@
+<script lang="ts" module>
+  import * as work from '../../lib/work';
+  import { OPS, type Op } from './value-class';
+
+  /** The five functions as they stand. Every copy of this widget shares them, here and two lessons on. */
+  const mine = $state<Record<Op, string>>({ add: '', mul: '', pow: '', tanh: '', exp: '' });
+  /** Whether Python has been downloaded on this page. */
+  const python = $state({ here: false });
+
+  const place = (op: Op) => `build-the-value-class/${op}`;
+  function restore() {
+    for (const op of OPS) mine[op] = work.read('code', place(op))?.data ?? '';
+  }
+</script>
+
 <script lang="ts">
   /**
-   * ValueClassBuilder — M12.3. A scaffolded micrograd Value class runs in
-   * the browser via Pyodide. Learner writes the body of each _backward
-   * closure (add, mul, pow, tanh, exp) one at a time; the widget runs a
-   * targeted test for that op and compares the resulting grads to a
-   * precomputed JS reference. ~10 MB Pyodide download triggered lazily
-   * on the first "Run test" click.
+   * The learner's own Value class, running in their browser.
+   *   add to exp  write one _backward, and hear what its numbers say about it
+   *   walk        all of them at once, on the graphs from the lesson before
+   *   train       a training loop with one line missing
+   *   try         any program they like
    */
+  import { onMount } from 'svelte';
+  import { Mafs, Tex, Text } from 'svelte-mafs';
+  import { celebrateCorrect, prefersStillness } from '../../lib/celebrate';
+  import { runPython, type Ran } from '../../lib/python';
+  import { plain } from './algebra';
+  import { graph, words } from './GraphForgeBackprop.svelte';
+  import { forward, sendBack, wiresOf, type Numbers } from './graphs';
+  import { BELOW, build, classText, explain, METHODS, readsOf, readTraining, TRAINING, TRAINING_ASKS, WALKS, whatWentWrong, type Trouble } from './value-class';
 
-  type ExerciseId = 'add' | 'mul' | 'pow' | 'tanh' | 'exp' | 'diamond';
-
-  interface Exercise {
-    id: ExerciseId;
-    label: string;
-    /** One-line prompt shown above the editor. */
-    prompt: string;
-    /** Marker inside SCAFFOLD that gets replaced with the learner's body. */
-    slot: string;
-    /** Default content of the editor — starts empty/wrong, learner fills in. */
-    starter: string;
-    /** Canonical solution (for the "show solution" button). */
-    solution: string;
-    /** Python expression(s) appended after the class def to exercise this op. */
-    test: string;
-    /** Expected gradients keyed by Python variable name. */
-    expected: Record<string, number>;
-    /** Optional commentary printed after a pass. */
-    aha?: string;
+  interface Props {
+    task?: Op | 'walk' | 'train' | 'try';
+    /** What `try` starts with. */
+    program?: string;
   }
+  const { task = 'add', program = 'a = Value(2.0)\nb = Value(-3.0)\nc = Value(10.0)\ne = a + b\nf = e * c\nprint(f)\nprint(f._prev)' }: Props = $props();
 
-  const SCAFFOLD = `import math
+  const ASKS = {
+    add: 'Write the two lines that send `out.grad` back through a +.',
+    mul: 'Now the ×. What does each side get?',
+    pow: 'One line this time. What is the slope of $x^n$?',
+    tanh: 'One line. The slope comes from what came out of the tanh.',
+    exp: 'One line, and the shortest of the five.',
+    walk: 'Press Run, and watch your own functions do the walk you did by hand.',
+    train: '`w` should come to rest at 0.5, and it never does. Run it, then add the line that is missing.',
+    try: 'Run it. Then change anything you like and run it again.',
+  };
+  const TWO = ['self.data', 'self.grad', 'other.data', 'other.grad', 'out.data', 'out.grad'];
+  const ONE = ['self.data', 'self.grad', 'out.data', 'out.grad'];
+  const SIGNS = ['+=', '=', '*', '**', '-', '1', '2', '(', ')'];
+  /** For a phone, where these take four taps each. */
+  const PIECES = {
+    add: [...TWO, '+=', '=', '*'],
+    mul: [...TWO, '+=', '=', '*'],
+    pow: [...ONE, 'n', ...SIGNS],
+    tanh: [...ONE, ...SIGNS],
+    exp: [...ONE, ...SIGNS],
+    train: ['w.data', 'w.grad', '=', '0'],
+    try: [],
+    walk: [],
+  };
 
-class Value:
-    """A scalar wrapped with autograd. Same shape as Karpathy's micrograd."""
+  const id = $props.id();
+  let widget: HTMLDivElement;
+  let editor = $state<HTMLTextAreaElement>();
+  const op = $derived(OPS.find((o) => o === task) ?? null);
+  const starter = $derived(op ? '' : task === 'train' ? TRAINING : program);
+  let draft = $derived(starter);
+  const text = $derived(op ? mine[op] : draft);
 
-    def __init__(self, data, _children=(), _op=''):
-        self.data = float(data)
-        self.grad = 0.0
-        self._prev = list(_children)
-        self._op = _op
-        self._backward = lambda: None
-
-    def __repr__(self):
-        return f"Value(data={self.data:.4f}, grad={self.grad:.4f})"
-
-    def __add__(self, other):
-        other = other if isinstance(other, Value) else Value(other)
-        out = Value(self.data + other.data, (self, other), '+')
-        def _backward():
-{{ADD_BACKWARD}}
-        out._backward = _backward
-        return out
-
-    def __mul__(self, other):
-        other = other if isinstance(other, Value) else Value(other)
-        out = Value(self.data * other.data, (self, other), '*')
-        def _backward():
-{{MUL_BACKWARD}}
-        out._backward = _backward
-        return out
-
-    def __pow__(self, n):
-        assert isinstance(n, (int, float))
-        out = Value(self.data ** n, (self,), f'**{n}')
-        def _backward():
-{{POW_BACKWARD}}
-        out._backward = _backward
-        return out
-
-    def tanh(self):
-        t = math.tanh(self.data)
-        out = Value(t, (self,), 'tanh')
-        def _backward():
-{{TANH_BACKWARD}}
-        out._backward = _backward
-        return out
-
-    def exp(self):
-        e = math.exp(self.data)
-        out = Value(e, (self,), 'exp')
-        def _backward():
-{{EXP_BACKWARD}}
-        out._backward = _backward
-        return out
-
-    def __radd__(self, other): return self + other
-    def __neg__(self):         return self * -1
-    def __sub__(self, other):  return self + (-other)
-    def __rsub__(self, other): return other + (-self)
-    def __rmul__(self, other): return self * other
-    def __truediv__(self, other): return self * other ** -1
-
-    def backward(self):
-        topo, visited = [], set()
-        def build(v):
-            if id(v) in visited: return
-            visited.add(id(v))
-            for c in v._prev: build(c)
-            topo.append(v)
-        build(self)
-        self.grad = 1.0
-        for v in reversed(topo):
-            v._backward()
-`;
-
-  const EXERCISES: Exercise[] = [
-    {
-      id: 'add',
-      label: '__add__',
-      prompt:
-        'Fill in _backward for addition. Hint: an addition node copies the upstream gradient to both inputs.',
-      slot: '{{ADD_BACKWARD}}',
-      starter:
-        '            # self.grad  += ?\n            # other.grad += ?\n            pass',
-      solution:
-        '            self.grad  += out.grad\n            other.grad += out.grad',
-      test: `a = Value(2.0); b = Value(3.0)
-c = a + b
-c.backward()
-print('a.grad', a.grad)
-print('b.grad', b.grad)
-print('c.data', c.data)`,
-      expected: { 'a.grad': 1.0, 'b.grad': 1.0, 'c.data': 5.0 },
-      aha: 'Addition is the simplest case: the upstream gradient passes straight through to both inputs.',
-    },
-    {
-      id: 'mul',
-      label: '__mul__',
-      prompt:
-        'Fill in _backward for multiplication. Each parent\'s gradient gets the upstream gradient times *the other parent\'s data*.',
-      slot: '{{MUL_BACKWARD}}',
-      starter:
-        '            # self.grad  += ? * out.grad\n            # other.grad += ? * out.grad\n            pass',
-      solution:
-        '            self.grad  += other.data * out.grad\n            other.grad += self.data  * out.grad',
-      test: `# 1. ordinary product
-a = Value(3.0); b = Value(4.0)
-c = a * b
-c.backward()
-print('a.grad', a.grad)
-print('b.grad', b.grad)
-
-# 2. a node used twice — this is the += test
-x = Value(3.0)
-y = x * x
-y.backward()
-print('x.grad', x.grad)`,
-      expected: { 'a.grad': 4.0, 'b.grad': 3.0, 'x.grad': 6.0 },
-      aha: 'The second test (x * x) is the one that fails if you wrote `=` instead of `+=`. With `+=`, both contributions accumulate and you get 6 instead of 3. Karpathy fixes this bug on camera in the spelled-out video.',
-    },
-    {
-      id: 'pow',
-      label: '__pow__',
-      prompt:
-        'Fill in _backward for a constant exponent. Local derivative is n · a^(n-1).',
-      slot: '{{POW_BACKWARD}}',
-      starter: '            # self.grad += ? * out.grad\n            pass',
-      solution:
-        '            self.grad += (n * self.data ** (n - 1)) * out.grad',
-      test: `a = Value(3.0)
-b = a ** 2
-b.backward()
-print('a.grad', a.grad)`,
-      expected: { 'a.grad': 6.0 },
-    },
-    {
-      id: 'tanh',
-      label: 'tanh',
-      prompt:
-        'Fill in _backward for tanh. The output value `out.data` is already tanh(self.data), so the local derivative simplifies.',
-      slot: '{{TANH_BACKWARD}}',
-      starter: '            # self.grad += ? * out.grad\n            pass',
-      solution: '            self.grad += (1 - out.data ** 2) * out.grad',
-      test: `a = Value(0.5)
-b = a.tanh()
-b.backward()
-print('a.grad', a.grad)`,
-      expected: { 'a.grad': 1 - Math.tanh(0.5) ** 2 },
-    },
-    {
-      id: 'exp',
-      label: 'exp',
-      prompt:
-        'Fill in _backward for exp. Local derivative of e^x is e^x — which is exactly out.data.',
-      slot: '{{EXP_BACKWARD}}',
-      starter: '            # self.grad += ? * out.grad\n            pass',
-      solution: '            self.grad += out.data * out.grad',
-      test: `a = Value(1.0)
-b = a.exp()
-b.backward()
-print('a.grad', a.grad)`,
-      expected: { 'a.grad': Math.E },
-    },
-    {
-      id: 'diamond',
-      label: 'diamond',
-      prompt:
-        'Final test: the whole class with all five backwards filled in. The diamond from lesson 12.2: a=2, b=a+1, c=a·3, d=b·c. Expect ∂d/∂a = 15.',
-      slot: '__not_a_slot__',
-      starter:
-        '# (no input — this runs only after every _backward is correct.)',
-      solution: '# (no input — this is just a verification test.)',
-      test: `a = Value(2.0)
-b = a + 1
-c = a * 3
-d = b * c
-d.backward()
-print('a.grad', a.grad)
-print('b.data', b.data)
-print('c.data', c.data)
-print('d.data', d.data)`,
-      expected: { 'a.grad': 15.0, 'd.data': 18.0 },
-      aha:
-        'You just trained micrograd on a graph with reused subexpressions. The += inside __mul__ is what makes both paths through `a` contribute. The topological sort inside .backward() is what makes them arrive in the right order. This is the entire engine, in ~80 lines of Python.',
-    },
-  ];
-
-  // ---------- component state ----------
-  let active = $state<ExerciseId>('add');
-  const exercise = $derived(EXERCISES.find((e) => e.id === active)!);
-
-  // Per-exercise saved code (so flipping tabs preserves work)
-  let codes = $state<Record<ExerciseId, string>>(
-    EXERCISES.reduce(
-      (acc, e) => ({ ...acc, [e.id]: e.starter }),
-      {} as Record<ExerciseId, string>,
-    ),
-  );
-
-  // ---------- Pyodide loading ----------
-  let pyState = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  let pyError = $state<string>('');
-  let pyodide: any = null;
-
-  function loadPyodideScript(): Promise<any> {
-    if (typeof window === 'undefined') return Promise.reject('no window');
-    return new Promise((resolve, reject) => {
-      const w = window as any;
-      if (w.loadPyodide) return resolve(w.loadPyodide);
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js';
-      s.async = true;
-      s.onload = () => resolve(w.loadPyodide);
-      s.onerror = () => reject(new Error('failed to load pyodide.js'));
-      document.head.appendChild(s);
-    });
+  function write(next: string) {
+    if (op) {
+      mine[op] = next;
+      work.write('code', place(op), next);
+    } else draft = next;
   }
+  onMount(() => {
+    restore();
+    return work.watch('code', restore);
+  });
 
-  async function ensurePyodide() {
-    if (pyodide) return pyodide;
-    pyState = 'loading';
-    try {
-      const loadPyodide = await loadPyodideScript();
-      pyodide = await loadPyodide({
-        indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.27.2/full/',
-        stdout: () => undefined,
-        stderr: () => undefined,
-      });
-      pyState = 'ready';
-      return pyodide;
-    } catch (err: any) {
-      pyState = 'error';
-      pyError = err?.message ?? String(err);
-      throw err;
+  // The box is as tall as what's in it.
+  let width = $state(0);
+  $effect(() => {
+    if (!editor || !width) return;
+    void text;
+    editor.style.height = 'auto';
+    editor.style.height = `${editor.scrollHeight + editor.offsetHeight - editor.clientHeight}px`;
+  });
+
+  // --- typing
+  function put(piece: string, from = editor!.selectionStart) {
+    const box = editor!;
+    // This way undo keeps working, but it needs the cursor to be in there. Putting it there would call up a phone's keyboard.
+    if (document.activeElement === box) {
+      box.setSelectionRange(from, box.selectionEnd);
+      document.execCommand(piece ? 'insertText' : 'delete', false, piece);
+    } else {
+      box.setRangeText(piece, from, box.selectionEnd, 'end');
+      write(box.value);
     }
   }
+  const upToCursor = () => editor!.value.slice(0, editor!.selectionStart);
+  const lineStart = () => upToCursor().lastIndexOf('\n') + 1;
 
-  // ---------- run a test ----------
-  type RunOutcome =
-    | { kind: 'pass'; output: string; checks: { name: string; got: number; want: number }[] }
-    | { kind: 'fail'; output: string; checks: { name: string; got: number; want: number }[]; reason: string }
-    | { kind: 'error'; output: string; reason: string };
+  function type(piece: string) {
+    put(/(^|[\s(])$/.test(upToCursor()) || piece === ')' ? piece : ` ${piece}`);
+  }
+  /** Takes away one name, one sign or one line break. */
+  function erase() {
+    const [last] = /\s*([\w.]+|[^\w\s]+)?$/.exec(upToCursor())!;
+    put('', editor!.selectionStart < editor!.selectionEnd ? undefined : editor!.selectionStart - last.length);
+  }
+  function newLine() {
+    const line = upToCursor().slice(lineStart());
+    put(`\n${' '.repeat(line.length - line.trimStart().length)}${line.trimEnd().endsWith(':') ? '    ' : ''}`);
+  }
+  function indent(back: boolean) {
+    const box = editor!;
+    if (!back && box.selectionStart === box.selectionEnd) return put('    ');
+    const from = lineStart();
+    const moved = box.value.slice(from, box.selectionEnd).split('\n').map((line) => (back ? line.replace(/^ {1,4}/, '') : `    ${line}`)).join('\n');
+    put(moved, from);
+    box.setSelectionRange(from, from + moved.length);
+  }
+  /** After Escape, Tab goes on to the next thing on the page. */
+  let letGo = false;
+  function press(e: KeyboardEvent) {
+    if (e.isComposing || e.key === 'Shift') return;
+    const command = e.metaKey || e.ctrlKey;
+    if (e.key === 'Enter' && command) run();
+    else if (e.key === 'Enter' && !e.shiftKey) newLine();
+    else if (e.key === 'Tab' && !letGo && !command && !e.altKey) indent(e.shiftKey);
+    else {
+      letGo = e.key === 'Escape';
+      return;
+    }
+    e.preventDefault();
+  }
 
-  let outcome = $state<RunOutcome | null>(null);
+  // --- running
+  interface Outcome {
+    of: string;
+    ran: Ran;
+    trouble: Trouble | null;
+    right: boolean;
+    says: string;
+    /** Whose functions these were, when it took several. */
+    whose: string;
+  }
+  let outcome = $state<Outcome | null>(null);
   let running = $state(false);
+  let offline = $state(false);
+  let misses = $state(0);
 
-  function buildProgram(ex: Exercise): string {
-    let prog = SCAFFOLD;
-    // Replace every slot with that op's body. For ops we have a saved
-    // user body, use it; for others, fall back to the canonical solution
-    // so the class compiles even when only one closure is being tested.
-    for (const e of EXERCISES) {
-      if (e.id === 'diamond') continue;
-      const body = e.id === ex.id ? codes[ex.id] : EXERCISES.find((x) => x.id === e.id)?.solution ?? '';
-      // If learner's body is empty, fall back to canonical to keep the class valid
-      const finalBody = body.trim() ? body : (EXERCISES.find((x) => x.id === e.id)?.solution ?? '            pass');
-      prog = prog.replace(e.slot, finalBody);
-    }
-    // For the diamond test, force all canonical solutions in (learner has
-    // had a chance to fill each; here we just verify the integration).
-    if (ex.id === 'diamond') {
-      prog = SCAFFOLD;
-      for (const e of EXERCISES) {
-        if (e.id === 'diamond') continue;
-        const useUser = codes[e.id]?.trim() && !codes[e.id].includes('pass');
-        const body = useUser ? codes[e.id] : e.solution;
-        prog = prog.replace(e.slot, body);
-      }
-    }
-    return prog + '\n\n' + ex.test;
-  }
+  const isWritten = (o: Op) => mine[o].trim() !== '';
+  const answers = Object.fromEntries(OPS.map((o) => [o, METHODS[o].answer])) as Record<Op, string>;
+  /** Theirs where there is one. */
+  const lines = $derived(Object.fromEntries(OPS.map((o) => [o, isWritten(o) ? mine[o] : answers[o]])) as Record<Op, string>);
 
-  async function runTest() {
+  async function run() {
     if (running) return;
     running = true;
-    outcome = null;
-    let stdoutLines: string[] = [];
+    offline = false;
     try {
-      const py = await ensurePyodide();
-      py.setStdout({ batched: (s: string) => stdoutLines.push(s) });
-      py.setStderr({ batched: (s: string) => stdoutLines.push('!! ' + s) });
-      const prog = buildProgram(exercise);
-      py.runPython(prog);
-      const output = stdoutLines.join('\n');
-
-      // Parse "name value" pairs from stdout
-      const got: Record<string, number> = {};
-      for (const line of stdoutLines) {
-        const m = line.match(/^(\S+)\s+(-?\d+\.?\d*(?:e-?\d+)?)/);
-        if (m) got[m[1]] = Number(m[2]);
-      }
-      const checks: { name: string; got: number; want: number }[] = [];
-      let fail: string | null = null;
-      for (const [name, want] of Object.entries(exercise.expected)) {
-        const g = got[name];
-        if (g === undefined) {
-          fail = `missing output: expected a print statement for ${name}`;
-          checks.push({ name, got: NaN, want });
-          continue;
-        }
-        checks.push({ name, got: g, want });
-        if (Math.abs(g - want) > 1e-5) {
-          fail = `${name} = ${g.toFixed(4)} (expected ${want.toFixed(4)})`;
-        }
-      }
-      outcome = fail
-        ? { kind: 'fail', output, checks, reason: fail }
-        : { kind: 'pass', output, checks };
-    } catch (err: any) {
-      outcome = {
-        kind: 'error',
-        output: stdoutLines.join('\n'),
-        reason: err?.message ?? String(err),
-      };
+      const next = await attempt();
+      before = path;
+      shown = 0;
+      outcome = next;
+      misses = next.right ? 0 : misses + 1;
+      if (next.right && task !== 'walk') celebrateCorrect(widget);
+    } catch {
+      offline = true;
     } finally {
       running = false;
     }
   }
 
-  function showSolution() {
-    codes = { ...codes, [active]: exercise.solution };
+  async function attempt(): Promise<Outcome> {
+    const of = text;
+    const program = op ? check(op, text) : build(lines, task === 'walk' ? walk.python : text, task !== 'walk');
+    const asks = op ? readsOf(op).map((read) => read.ask) : task === 'walk' ? names.map((name) => `${name}.grad`) : task === 'train' ? TRAINING_ASKS : [];
+    const ran = await runPython(program.source, asks);
+    python.here = true;
+    if (ran.error) return { of, ran, trouble: explain(ran.error, program), right: false, says: '', whose: '' };
+    return { of, ran, trouble: null, ...judge(ran), whose: await credit() };
+  }
+  /** One function of theirs and four of ours, so that a slip in another one doesn't get in the way. */
+  const check = (o: Op, theirs: string) => build({ ...answers, [o]: theirs }, METHODS[o].python);
+
+  function judge(ran: Ran): { says: string; right: boolean } {
+    if (op) {
+      const wrong = whatWentWrong(op, ran.values);
+      return { says: wrong ?? METHODS[op].praise, right: wrong === null };
+    }
+    if (task === 'train') {
+      const { settled, says } = readTraining(ran.values);
+      return { says, right: settled };
+    }
+    if (task === 'walk') {
+      const right = names.every((name, i) => ran.values[i] !== null && Math.abs(ran.values[i] - byHand[name]) < 1e-6);
+      return { says: `${walk.hand} Python ${right ? 'agrees' : 'found something else'}.`, right };
+    }
+    return { says: ran.printed ? '' : 'It ran, and it printed nothing.', right: false };
   }
 
-  function reset() {
-    codes = { ...codes, [active]: exercise.starter };
+  const list = (items: string[]) => items.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const named = (ops: Op[]) => list(ops.map((o) => `\`${METHODS[o].name}\``));
+
+  /** A wrong function can still get the right number out of one graph, so each of theirs is checked by itself as well. */
+  async function credit(): Promise<string> {
+    const used = task === 'walk' ? OPS.filter((o) => walk.uses[o]) : task === 'train' ? (['add', 'mul', 'pow'] as const) : [];
+    const theirs = used.filter(isWritten);
+    const off: Op[] = [];
+    for (const o of theirs) {
+      const { error, values } = await runPython(check(o, mine[o]).source, readsOf(o).map((read) => read.ask));
+      if (error || whatWentWrong(o, values)) off.push(o);
+    }
+    if (off.length > 0) return `Your ${named(off)} ${off.length === 1 ? "isn't right yet. It doesn't pass its" : "aren't right yet. They don't pass their"} own check, a few steps back.`;
+    const ours = used.filter((o) => !isWritten(o));
+    if (ours.length > 0) return `You haven't written ${named(ours)} yet, so for now ${ours.length === 1 ? 'that one is' : 'those are'} ours.`;
+    if (task !== 'walk') return '';
+    return `All of that was your own code: ${list(used.map((o) => `\`${METHODS[o].name}\` ${walk.uses[o] === 1 ? 'once' : `${walk.uses[o]} times`}`))}.`;
+  }
+
+  function startOver() {
+    write(starter);
     outcome = null;
+    before = [];
+    misses = 0;
   }
 
-  function fmtNum(n: number) {
-    if (Number.isNaN(n)) return '—';
-    if (Math.abs(n) < 1e-4 && n !== 0) return n.toExponential(2);
-    return n.toFixed(4);
+  // --- walk
+  let walk = $state.raw(WALKS[0]);
+  const boxes = $derived(walk.graph.boxes);
+  const data = $derived(forward(boxes, walk.graph.inputs));
+  /** In the order the walk back reaches them. */
+  const names = $derived(boxes.toReversed().map((box) => box.name));
+  const byHand = $derived.by(() => {
+    const wires = wiresOf(boxes, data);
+    return names.reduce<Numbers>((grad, name) => sendBack(name, wires, grad), { [names[0]]: 1 });
+  });
+  /** How many boxes have shown the number Python found for them. */
+  let shown = $state(0);
+  const arrived = $derived(Object.fromEntries(names.slice(0, outcome?.trouble ? 0 : shown).map((name, i) => [name, outcome?.ran.values[i] ?? NaN])));
+  const home = $derived(outcome !== null && shown === names.length);
+  $effect(() => {
+    if (task !== 'walk' || !outcome || outcome.trouble || home) return;
+    const next = () => {
+      shown++;
+      if (home && outcome?.right) celebrateCorrect(widget);
+    };
+    const timer = setInterval(next, prefersStillness() ? 0 : 600);
+    return () => clearInterval(timer);
+  });
+  function choose(next: (typeof WALKS)[number]) {
+    walk = next;
+    outcome = null;
+    shown = 0;
+  }
+
+  // --- train
+  const path = $derived(task === 'train' && outcome ? readTraining(outcome.ran.values).path : []);
+  /** The run before this one, to compare with. */
+  let before = $state.raw<number[]>([]);
+  const steps = $derived(Math.max(20, path.length - 1));
+  const tall = $derived(width < 480 ? 1.6 : 1);
+  const gutter = $derived((-34 * steps) / Math.max(200, width - 34));
+  /** Room for half of the last label. */
+  const end = $derived(steps + (14 * steps) / Math.max(200, width - 48));
+  const draw = (run: number[]) => `M${run.map((w, i) => `${i} ${Math.min(9, Math.max(-9, w))}`).join('L')}`;
+
+  // --- the whole class
+  const whole = $derived(classText(lines));
+  let listing = $state<HTMLPreElement>();
+  let copied = $state('');
+  let refused = $state(false);
+  async function copy() {
+    copied = whole;
+    try {
+      await navigator.clipboard.writeText(whole);
+      refused = false;
+    } catch {
+      // A browser can say no. With the text selected, one key press or one tap does the rest.
+      refused = true;
+      getSelection()?.selectAllChildren(listing!);
+    }
   }
 </script>
 
-<div class="widget">
-  <header>
-    <div class="title">
-      <span class="badge">M12.3</span>
-      <span>micrograd in your browser, line by line</span>
+<!-- A line that doesn't fit a phone breaks at a space or after a bracket, and goes on a little further in. -->
+{#snippet fixed(code: string)}
+  <pre class="fixed">{#each code.split('\n') as line, i (i)}<span style:--in={line.length - line.trimStart().length}>{#each line.split('(') as part, j (j)}{#if j}(<wbr />{/if}{part}{/each}</span>{/each}</pre>
+{/snippet}
+
+<div class="widget" bind:this={widget} bind:clientWidth={width}>
+  <p class="try">{@render words(ASKS[task])}</p>
+
+  {#if task === 'walk'}
+    <div class="chips" role="group" aria-label="Which graph">
+      {#each WALKS as w (w.name)}
+        <button type="button" class="chip" aria-pressed={w === walk} disabled={running} onclick={() => choose(w)}>{w.name}</button>
+      {/each}
     </div>
-    <div class={`pystate ${pyState}`}>
-      {#if pyState === 'idle'}
-        Python runtime: not loaded (will load on first Run, ~10 MB)
-      {:else if pyState === 'loading'}
-        ⟳ loading Python runtime via Pyodide…
-      {:else if pyState === 'ready'}
-        ✓ Pyodide ready
-      {:else}
-        ⚠ Pyodide failed to load: {pyError}
+    <div class="pair">
+      {@render graph({ boxes, data, grad: arrived, sent: home ? undefined : names[shown - 1] })}
+      <pre class="program">{walk.python}</pre>
+    </div>
+  {:else}
+    {#if task === 'train'}
+      <div>
+        <p class="caption"><span>up and down: <code>w</code></span><span>across: steps</span></p>
+        <div class="stage">
+          <Mafs width={740} height={210 * tall} viewBox={{ x: [gutter, end], y: [-0.28, 1.18] }} preserveAspectRatio={false} label="w after every step, and 0.5, where it should end up">
+            <path d="M0 0H{steps}M0 -0.1V1.12" class="axis" />
+            <path d="M0 0.5H{steps}" class="target" />
+            {#each [0.25, 0.5, 0.75, 1] as part (part)}<Text x={part * steps} y={-0.14} latex={plain(part * steps)} size={14} />{/each}
+            {#each [0, 0.5, 1] as y (y)}<Text x={gutter / 2} {y} latex={String(y)} size={14} />{/each}
+            {#if before.length > 1}<path d={draw(before)} class="before" />{/if}
+            {#if path.length > 1}<path d={draw(path)} class="path" />{/if}
+          </Mafs>
+        </div>
+      </div>
+    {/if}
+    <div class={['code', { alone: !op }]}>
+      {#if op}{@render fixed(METHODS[op].above)}{/if}
+      <textarea
+        bind:this={editor}
+        bind:value={() => text, write}
+        onkeydown={press}
+        rows={op === 'add' || op === 'mul' ? 2 : starter.split('\n').length}
+        aria-label={op ? `Your lines for ${METHODS[op].name}` : 'Your program'}
+        aria-describedby="{id}-keys"
+        placeholder={op === 'add' || op === 'mul' ? 'Your two lines' : 'Your line'}
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        autocorrect="off"
+      ></textarea>
+      {#if op}{@render fixed(BELOW)}{/if}
+    </div>
+    <!-- Without the prevented default, a tap would take the cursor out of the box. -->
+    <div class="chips" role="group" aria-label="Type for me">
+      {#each PIECES[task] as piece (piece)}
+        <button type="button" class="chip mono" onmousedown={(e) => e.preventDefault()} onclick={() => type(piece)}>{piece}</button>
+      {/each}
+      {#if PIECES[task].length > 0}
+        <button type="button" class="chip" onmousedown={(e) => e.preventDefault()} onclick={newLine}>New line</button>
+        <button type="button" class="chip" disabled={!text} onmousedown={(e) => e.preventDefault()} onclick={erase}>Delete</button>
       {/if}
     </div>
-  </header>
-
-  <div class="tabs" role="tablist" aria-label="Value class exercises">
-    {#each EXERCISES as e (e.id)}
-      <button
-        type="button"
-        role="tab"
-        class="tab"
-        class:active={active === e.id}
-        aria-selected={active === e.id}
-        onclick={() => {
-          active = e.id;
-          outcome = null;
-        }}
-      >
-        <code>{e.label}</code>
-      </button>
-    {/each}
-  </div>
-
-  <p class="prompt">{exercise.prompt}</p>
-
-  {#if exercise.id !== 'diamond'}
-    <details class="scaffold-details">
-      <summary>show full <code>Value</code> class (the part you're editing is highlighted)</summary>
-      <pre class="scaffold"><code>{SCAFFOLD.replace(
-            exercise.slot,
-            `            # ← your _backward body goes here (currently testing this one)`,
-          )}</code></pre>
-    </details>
-
-    <label class="editor-field">
-      <span class="lbl">your <code>_backward</code> body</span>
-      <textarea
-        spellcheck="false"
-        autocorrect="off"
-        autocomplete="off"
-        bind:value={codes[active]}
-        rows={6}
-      ></textarea>
-    </label>
-  {:else}
-    <p class="diamond-note">
-      This test runs the full Value class using your bodies for any op you
-      have filled in, falling back to the canonical solution for the rest.
-      Expect <code>a.grad = 15</code>.
-    </p>
+    <p class="note keys" id="{id}-keys">Tab indents. To leave the box, press Esc and then Tab. Ctrl and Enter runs it.</p>
   {/if}
 
-  <div class="controls">
-    <button type="button" class="run" onclick={runTest} disabled={running}>
-      {#if running}running…{:else}▶ run test{/if}
-    </button>
-    {#if exercise.id !== 'diamond'}
-      <button type="button" class="ghost" onclick={showSolution}>show solution</button>
-      <button type="button" class="ghost" onclick={reset}>reset</button>
+  <div class="row">
+    <button type="button" class="button plain" onclick={run}>{running ? (python.here ? 'Running' : 'Getting Python') : 'Run'}</button>
+    {#if task !== 'walk'}<button type="button" class="button quiet" disabled={text === starter} onclick={startOver}>Start over</button>{/if}
+    {#if op && misses >= 2}<button type="button" class="button quiet" onclick={() => write(METHODS[op].answer)}>Show me one that works</button>{/if}
+    {#if !python.here}<p class="note">{running ? 'This takes a moment, and only the first time.' : 'The first run downloads Python, about 13\u00a0MB.'}</p>{/if}
+  </div>
+
+  {#if op && outcome && !outcome.trouble}
+    <div class="checks">
+      {#each METHODS[op].checks as { at, reads } (at)}
+        <p>10 arrives at {@render words(at)}.</p>
+        {#each reads as { name, right, sum } (name)}
+          {@const got = outcome.ran.values[readsOf(op).findIndex((read) => read.name === name)]}
+          {@const isRight = got !== null && Math.abs(got - right) < 1e-6 * right}
+          <p class="read">
+            <code>{name}</code>
+            <span class={['mark', { ok: isRight }]}>{got === null ? 'not a number' : plain(got)} {isRight ? '✓' : '✗'}</span>
+            {#if !isRight}<span>should be <Tex math={`${sum} = ${Number(right.toFixed(2))}`} /></span>{/if}
+          </p>
+        {/each}
+      {/each}
+    </div>
+  {/if}
+
+  <div class="says" role="status">
+    {#if offline}
+      <p>Python didn't download. Check your connection, then press Run again.</p>
+    {:else if outcome?.trouble}
+      {@const { at, python: quote, help } = outcome.trouble}
+      <p>
+        {at ? `Python stopped at line ${at.number}${at.method && !op ? ' of your ' : at.method ? '' : ' of your program'}` : 'Python stopped'}{#if at?.method && !op}<code>{at.method}</code>{/if}.
+      </p>
+      {#if at}<pre class="culprit">{at.text}</pre>{/if}
+      {#if quote}<p>It says: <span class="mark quote">{quote}</span></p>{/if}
+      {#if help}<p>{@render words(help)}</p>{/if}
+    {:else if outcome && outcome.of !== text}
+      <p>You changed it after that run. Run it again to see what it does now.</p>
+    {:else if outcome && (task !== 'walk' || home)}
+      {#if outcome.says}<p>{#if outcome.right && task !== 'walk'}<b class="ok">Right.</b>{/if} {@render words(outcome.says)}</p>{/if}
+      {#if outcome.whose}<p>{@render words(outcome.whose)}</p>{/if}
+      {#if task === 'try' && outcome.ran.printed}<pre class="program">{outcome.ran.printed.trimEnd()}</pre>{/if}
     {/if}
   </div>
 
-  {#if outcome}
-    <div class={`result ${outcome.kind}`} aria-live="polite">
-      {#if outcome.kind === 'pass'}
-        <strong>✓ passed</strong>
-        {#if exercise.aha}
-          <p class="aha">{exercise.aha}</p>
-        {/if}
-      {:else if outcome.kind === 'fail'}
-        <strong>✗ failed</strong>
-        <p class="reason">{outcome.reason}</p>
-      {:else}
-        <strong>⚠ runtime error</strong>
-        <p class="reason">{outcome.reason}</p>
-      {/if}
-
-      {#if outcome.kind !== 'error'}
-        <table class="checks">
-          <thead>
-            <tr><th>output</th><th>got</th><th>expected</th><th>delta</th></tr>
-          </thead>
-          <tbody>
-            {#each outcome.checks as c (c.name)}
-              <tr class:bad={Math.abs(c.got - c.want) > 1e-5}>
-                <td><code>{c.name}</code></td>
-                <td>{fmtNum(c.got)}</td>
-                <td>{fmtNum(c.want)}</td>
-                <td>{fmtNum(c.got - c.want)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
-
-      {#if outcome.output}
-        <details class="stdout">
-          <summary>stdout</summary>
-          <pre>{outcome.output}</pre>
-        </details>
-      {/if}
-    </div>
+  {#if task === 'walk'}
+    <details>
+      <summary>Show the whole class</summary>
+      <pre class="program" bind:this={listing}>{whole}</pre>
+      <button type="button" class="button quiet" onclick={copy}>{copied !== whole ? 'Copy it' : refused ? 'Selected, now copy it yourself' : 'Copied'}</button>
+    </details>
   {/if}
+  <p class="note">Python runs in your browser thanks to <a href="https://github.com/pyodide/pyodide">Pyodide</a>.</p>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    /* Long code scrolls in its own box, and doesn't stretch the card. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
+  }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.6; }
+  .note { font-size: 0.9375rem; color: var(--site-fg-muted); }
+  /* A phone has no Tab key to explain. */
+  @media (hover: none) {
+    .keys { display: none; }
   }
 
-  header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
+  .code { padding: 0.8rem 0.9rem; border: 1px solid var(--site-border); border-radius: var(--radius-lg); background: var(--site-code-bg); }
+  .fixed { margin: 0; padding: 0; border: 0; background: none; overflow: visible; font-size: 0.9375rem; line-height: 1.6; }
+  .fixed span {
+    --further: calc((var(--in) + 4) * 1ch);
+    display: block;
+    min-height: 1lh;
+    padding-left: var(--further);
+    text-indent: calc(-1 * var(--further));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
-
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-body);
-    font-size: 0.92rem;
-    color: var(--site-fg);
-  }
-
-  .badge {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    padding: 0.15rem 0.5rem;
-    border-radius: var(--radius-pill, 999px);
-    background: color-mix(in srgb, var(--ink-red) 18%, transparent);
-    color: var(--ink-red);
-    font-weight: 700;
-  }
-
-  .pystate {
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    color: var(--site-fg-muted);
-  }
-
-  .pystate.loading { color: var(--ink-sun); }
-  .pystate.ready { color: var(--cta); }
-  .pystate.error { color: var(--ink-coral); }
-
-  .tabs {
-    display: flex;
-    gap: 0.3rem;
-    flex-wrap: wrap;
-    border-bottom: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-    padding-bottom: 0.4rem;
-  }
-
-  .tab {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 0.3rem 0.6rem;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-  }
-
-  .tab.active {
-    background: color-mix(in srgb, var(--ink-red) 12%, transparent);
-    border-color: var(--ink-red);
-    color: var(--site-fg);
-  }
-
-  .prompt {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.92rem;
-    line-height: 1.5;
-    color: var(--site-fg);
-  }
-
-  .scaffold-details summary {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-  }
-
-  .scaffold {
-    max-height: 320px;
-    overflow: auto;
-    padding: 0.7rem 0.85rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--site-fg) 4%, var(--site-surface));
-    font-family: var(--font-mono);
-    font-size: 0.76rem;
-    line-height: 1.5;
-    color: var(--site-fg);
-  }
-
-  .editor-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .lbl {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--site-fg-muted);
-  }
-
-  .editor-field textarea {
-    font-family: var(--font-mono);
-    font-size: 0.86rem;
-    line-height: 1.55;
-    padding: 0.6rem 0.7rem;
-    border-radius: 8px;
-    border: 1px solid var(--site-border);
-    background: color-mix(in srgb, var(--site-fg) 3%, var(--site-surface));
-    color: var(--site-fg);
-    resize: vertical;
-    min-height: 6rem;
-  }
-
-  .editor-field textarea:focus {
-    outline: none;
-    border-color: var(--ink-red);
-  }
-
-  .diamond-note {
-    margin: 0;
-    padding: 0.6rem 0.85rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink-sun) 12%, transparent);
-    border-left: 3px solid var(--ink-sun);
-    font-family: var(--font-body);
-    font-size: 0.86rem;
-    color: var(--site-fg);
-  }
-
-  .controls {
-    display: flex;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-
-  .controls button {
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    padding: 0.4rem 1rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--ink-red);
-    background: var(--ink-red);
-    color: white;
-    cursor: pointer;
-    font-weight: 600;
-  }
-
-  .controls button.ghost {
-    background: var(--site-surface);
-    color: var(--site-fg-muted);
-    border-color: var(--site-border);
-    font-weight: 400;
-  }
-
-  .controls button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .result {
-    padding: 0.7rem 0.9rem;
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    font-family: var(--font-body);
-    font-size: 0.88rem;
-  }
-
-  .result.pass {
-    background: color-mix(in srgb, var(--cta) 14%, transparent);
-    border-left: 3px solid var(--cta);
-  }
-
-  .result.fail,
-  .result.error {
-    background: color-mix(in srgb, var(--ink-coral) 14%, transparent);
-    border-left: 3px solid var(--ink-coral);
-  }
-
-  .reason {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-  }
-
-  .aha {
-    margin: 0;
-    font-size: 0.86rem;
-    line-height: 1.55;
-    color: var(--site-fg);
-  }
-
-  .checks {
+  textarea {
+    display: block;
     width: 100%;
-    border-collapse: collapse;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-  }
-
-  .checks th,
-  .checks td {
-    text-align: left;
-    padding: 0.25rem 0.5rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--site-fg) 8%, transparent);
-  }
-
-  .checks th {
-    font-size: 0.66rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-  }
-
-  .checks tr.bad td {
-    color: var(--ink-coral);
-  }
-
-  .stdout summary {
-    cursor: pointer;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-
-  .stdout pre {
-    margin: 0.4rem 0 0;
+    margin: 0.4rem 0 0.6rem;
     padding: 0.5rem 0.7rem;
-    background: color-mix(in srgb, var(--site-fg) 5%, var(--site-surface));
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    line-height: 1.5;
+    border: 1.5px solid var(--input-border);
+    border-left: 4px solid var(--ink-orange);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
     color: var(--site-fg);
-    overflow-x: auto;
+    /* An iPhone zooms the page in on anything under 16px. */
+    font: 1rem/1.6 var(--font-mono);
+    resize: none;
   }
+  /* Safari's own gray is too light to read. */
+  textarea::placeholder { color: var(--site-fg-muted); opacity: 1; }
+  .alone { padding: 0; border: 0; background: none; }
+  .alone textarea { margin: 0; }
+  @media (min-width: 640px) {
+    .code:not(.alone) textarea { width: calc(100% - 8ch); margin-left: 8ch; }
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .chips:empty { display: none; }
+  .chip {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.8rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chip.mono { font-family: var(--font-mono); font-size: 0.9375rem; font-weight: 500; }
+  /* Three names to a row on a phone. */
+  @media (max-width: 480px) {
+    .chip.mono { padding: 0.35rem 0.5rem; font-size: 0.875rem; }
+  }
+  .chip:hover:enabled { border-color: var(--river); }
+  .chip:disabled { border-color: var(--site-border); color: var(--site-fg-muted); cursor: default; }
+  .chip[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.25rem; }
+  .checks { display: grid; gap: 0.35rem; }
+  .read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.9rem; padding-left: 1rem; }
+  .mark { color: var(--ink-red-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .quote { font-family: var(--font-mono); font-size: 0.9375rem; overflow-wrap: anywhere; }
+  .ok { color: var(--ok-text); }
+  .says { display: grid; gap: 0.5rem; }
+  .says:empty { display: none; }
+  .culprit { margin: 0; padding: 0.5rem 0.9rem; border-left: 4px solid var(--ink-red); font-size: 0.9375rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .program { margin: 0; font-size: 0.9375rem; }
+  .says .program { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .pair { display: grid; gap: 0.9rem; align-items: center; }
+  @media (min-width: 640px) {
+    .pair { grid-template-columns: 1fr auto; }
+  }
+
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; margin-bottom: 0.4rem; font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .stage { border-radius: var(--radius-lg); background: var(--demo-stage); overflow: hidden; }
+  .stage path { fill: none; vector-effect: non-scaling-stroke; }
+  .axis { stroke: var(--mafs-fg); }
+  .target { stroke: var(--ink-teal); stroke-width: 2; stroke-dasharray: 7 5; }
+  .path { stroke: var(--ink-sea); stroke-width: 3; stroke-linejoin: round; }
+  .before { stroke: var(--ink-sea); stroke-width: 2; opacity: 0.35; }
+
+  summary { min-height: 2.75rem; line-height: 2.75rem; font-weight: 600; cursor: pointer; }
 </style>

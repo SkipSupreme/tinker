@@ -1,8 +1,8 @@
 ---
 title: Check it, break it, fix it
 module: m12-backpropagation
-summary: Every autodiff bug is caught by a gradient check or diagnosed by recognizing one of the four classic footguns. And one slide on why deep learning picked reverse-mode in the first place.
-estimatedMinutes: 18
+summary: A wrong slope doesn't crash anything, so it can hide for weeks. A small nudge finds it, if you know how small. The same nudge also shows why everybody trains by going backward.
+estimatedMinutes: 17
 order: 5
 prereqs:
   - from-scalars-to-tensors
@@ -11,134 +11,138 @@ conceptsCovered:
   - common-backprop-bugs
   - why-reverse-mode-for-dl
   - autograd-as-tape
+transformer: "The way back through your model is written by hand, so it comes with a test. For each of the 36 tables of weights, the test moves all the numbers a little along their own gradient, one way and then the other, and compares what the loss did with what the gradient said it would do. The worst of the 36 is off by 0.35%."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
-import GradientCheckBench from '../../components/demos/GradientCheckBench.svelte';
 import ForwardVsReverseRaceTrack from '../../components/demos/ForwardVsReverseRaceTrack.svelte';
+import GradientCheckBench from '../../components/demos/GradientCheckBench.svelte';
+import ValueClassBuilder from '../../components/demos/ValueClassBuilder.svelte';
 
-<Step title="Subtly wrong backprop still trains">
-Here is a fact that makes serious autograd implementers paranoid: a backward pass that is *almost* correct will often appear to work. The loss goes down. Training looks fine. The model might even reach decent accuracy. And the whole time, every gradient your engine is producing is off by, say, 0.1%, because you wrote `1 - tanh(x)**2` instead of `1 - out.data**2` in one closure.
+<Step title="Two of these are wrong">
+A wrong slope doesn't crash. The loss still goes down, only slower, and you look for the reason everywhere else. So before you trust a rule, hold it up against something that can't make the same mistake. You've had that since Module 5. Move the input a little, and see how far the output goes.
 
-The reason: gradient descent is robust. Approximately-correct gradients still point downhill. So nothing crashes. The model just trains slower than it could, or to a slightly worse minimum, and you would never know.
+<GradientCheckBench client:visible show="rules" />
 
-The fix is a **gradient check**: build a numerical estimate of the gradient using finite differences, and compare it to your analytical gradient. If they agree to seven decimal places, your backward is correct. If they do not, you have a bug.
+That's a **gradient check**. The rule for tanh squares what went in, and it should square what came out. The rule for $x \times x$ forgot that $x$ is on both sides. Those are the two mistakes people make most, and the nudge caught both of them.
+
+It didn't catch them at 0. There, both wrong rules happen to give the right number. The same goes for a lot of wrong formulas at 0 and at 1, so check at a few numbers with some decimals in them.
 </Step>
 
-<Step title="The centered finite difference">
-The naïve finite difference is
+<StepCheck
+  id="check-it-break-it-fix-it#where-the-check-is-blind"
+  title="An unlucky pick"
+  prompt="$x =$"
+  answer={1}
+  hint="The check passes where the wrong rule and the right one give the same number. Set them equal."
+  why="$3x = 3x^2$ at 0 and at 1, and only 1 is positive. Anywhere else the nudge would have caught it. At 2 the rule says 6, and the nudge says 12."
+  mistakes={{
+    0: "It passes there too, but 0 isn't a positive number. There's one more.",
+    3: "At 3 the rule says 9 and the nudge says 27. That would have caught it.",
+    2: "At 2 the rule says 6 and the nudge says 12. That would have caught it.",
+  }}
+>
+Someone writes down $3x$ as the slope of $x^3$. They forgot the square. Then they check their rule against a nudge, at one positive number, and it passes.
 
-$$
-\tilde{g} \;\approx\; \frac{f(\theta + \varepsilon) - f(\theta)}{\varepsilon}.
-$$
+**Which number did they pick?**
+</StepCheck>
 
-It works, but its truncation error is $O(\varepsilon)$. The **centered** version is much better:
-
-$$
-\tilde{g} \;\approx\; \frac{f(\theta + \varepsilon) - f(\theta - \varepsilon)}{2\varepsilon}.
-$$
-
-Its truncation error is $O(\varepsilon^2)$. With small enough $\varepsilon$ you can get a numerical gradient that agrees with the true one to seven digits, which is enough to catch every analytical bug except the most pathological.
-
-Then compute the relative error:
-
-$$
-\text{relerr} = \frac{|g_\text{analytical} - \tilde{g}|}{|g_\text{analytical}| + |\tilde{g}|}.
-$$
-
-If relerr $< 10^{-7}$, you are fine. Larger than that, something is wrong.
-</Step>
-
-<Step title="The U-curve">
-You might think *make ε tiny and the numerical gradient gets arbitrarily accurate*. It does not, and the reason is floating point.
-
-Try it.
+<Step title="How small is a small nudge?">
+You'd think that a smaller nudge is always better. That's how a slope was defined, after all. Try it.
 
 <GradientCheckBench client:visible />
 
-Pick any function and scrub $\varepsilon$ across the full range. At large $\varepsilon$, the finite difference is a polynomial approximation of a derivative — truncation error dominates, and it grows as $\varepsilon^2$. At tiny $\varepsilon$, the subtraction in the numerator $f(\theta + \varepsilon) - f(\theta - \varepsilon)$ has *almost-equal* numbers, and floating-point cancellation wipes out the significant digits. The minimum sits somewhere in the middle — around $\varepsilon \approx 10^{-5}$ for centered differences in float64.
+Two things go wrong here, and they pull in opposite directions.
 
-Pick $\varepsilon$ in the green band. Use centered differences. Compare with relative error. Every analytical backward in your autograd engine should pass a check like this.
+With a big nudge, the curve bends between the two ends. If you nudge to both sides, that error is about as big as $h^2$. Make $h$ ten times smaller and it gets a hundred times smaller, which is two more digits.
+
+With a tiny nudge, the computer runs out of digits. It keeps about 16. The two numbers you subtract are so close together that nearly all of those digits cancel, and what's left is mostly rounding. That error is about $\frac{10^{-16}}{h}$, so it grows as $h$ shrinks.
+
+The best nudge is where the two meet, near $h = 10^{-5}$, and it gets you ten digits or so. The red line is a nudge to one side only. Its error is about as big as $h$, and it never gets past eight digits. So nudge both sides.
+
+And when do two slopes agree? Count the digits they share. A difference of 0.001 is nothing next to 400, and it's a bug next to 0.002. With seven digits the same, you can stop looking.
+
+(Networks usually run on numbers that keep only 7 digits. There, the best nudge is closer to 0.005, and you're lucky to get five digits right.)
 </Step>
 
 <StepCheck
   id="check-it-break-it-fix-it#optimal-epsilon-log10"
-  title="Where the U bottoms out"
-  prompt="optimal log₁₀(ε) ≈ "
-  answer={-5}
-  tolerance={1}
-  hint="The minimum of the U-curve sits at roughly ε ≈ 10⁻⁵ for centered finite differences in float64 — that is √(machine epsilon) ≈ 10⁻⁸ taken to a higher power because centered differences have O(ε²) truncation."
+  title="Where the two errors meet"
+  prompt="the power ="
+  answer={-5.33}
+  tolerance={0.7}
+  hint="Set $h^2$ equal to $\frac{10^{-16}}{h}$, and bring all the $h$'s to one side."
+  why="$h^3 = 10^{-16}$, so the power is a third of $-16$, which is a little under $-5$. That's a nudge of about 0.000005."
+  mistakes={{
+    "-8": "That's where $h$ itself equals $10^{-16}/h$. It's the best nudge to *one* side. With both sides the bend costs only $h^2$.",
+    "-16": "By then $x + h$ and $x - h$ are the same number to the computer. The difference is 0, or all rounding.",
+    5: "The size is right. With a plus, though, $10^5$ is a nudge of a hundred thousand.",
+    "10^-5": "That's $h$ itself, and you've got it. Now the power by itself, the little number at the top.",
+  }}
 >
-On the widget, find the sweet spot where the relative error is smallest.
+You check a slope by nudging both ways, $\frac{f(x + h) - f(x - h)}{2h}$. Two things make it a little wrong. The curve bends, and that costs about $h^2$. And the computer rounds after 16 digits, and that costs about $\frac{10^{-16}}{h}$. The best $h$ is the one where the two are equally big.
 
-**What is log₁₀(ε) at the minimum?** (To the nearest integer.)
+**That $h$ is 10 to which power?** A whole number is close enough.
 </StepCheck>
 
-<Step title="The hall of shame: four bugs that catch everyone">
-**1. Forgot `.zero_grad()`.** Gradients accumulate across iterations because `_backward` is `+=`. The training loop diverges after a few steps because the effective step size keeps growing. *Symptom:* loss looks fine for a few iterations, then explodes.
+<Step title="Check your own class">
+Now put your `Value` on the bench. The function in this program goes round and round until the number is past 100. How many times depends on where it starts, so there isn't one formula for it.
 
-**2. `=` instead of `+=` inside `_backward`.** Trivial graphs work, but any time a node is used twice (which is almost every weight in a real network), some contributions get clobbered. *Symptom:* gradients quietly half-correct; training still moves but slowly.
+<ValueClassBuilder
+  client:visible
+  task="try"
+  program={'def f(x):\n    y = x\n    while y.data < 100:\n        y = y * y\n    return y\n\nx = Value(3.0)\ny = f(x)\ny.backward()\nprint(y.data, x.grad)\n\nh = 1e-5\nup = f(Value(3 + h)).data\ndown = f(Value(3 - h)).data\nprint((up - down) / (2 * h))'}
+/>
 
-**3. `.detach()` or `.data` accidentally severing the graph.** PyTorch's `.detach()` returns a tensor that shares storage but is *not* part of the autograd graph. Use it inside your forward, and the gradient flow stops at the detach boundary. *Symptom:* upstream parameters' `.grad` is silently zero forever.
+From 3 it goes to 9, 81 and 6561, so this time the function was $x^8$, and its slope at 3 is $8 \times 3^7 = 17496$. Your class got that right, and it never saw the loop. It saw three multiplications, and it walked back over those three. Start at 1.5 and there will be four.
 
-**4. Wrong operand order in tensor backward.** `dW = dY @ X.T` looks symmetric with the right answer `X.T @ dY`. When `N = D` the shapes accidentally match, so it does not even error — it silently produces wrong gradients. *Symptom:* gradient check fails with 100% relative error.
+A record of what happened, in the order it happened, is called a **tape**. PyTorch keeps one too. That's why you can put an `if` or a `while` in the middle of a network and `backward()` still works.
+</Step>
 
-Most production bugs are one of these four. A gradient check on any new layer catches all of them.
+<Step title="Bugs that don't crash">
+You know two of them. There's `=` where `+=` belongs, and there's the training loop that never clears its gradients. Here are two more.
+
+**A cut in the graph.** In PyTorch, `.detach()` and `.item()` hand you a number without its history. Use one by accident halfway through the network, and the walk back ends there. Everything before the cut stops learning. It's easy to spot once you look for it, because after `backward()` those weights have `None` in their `.grad`.
+
+**The wrong way round.** `dY @ X.T` instead of `X.T @ dY`. Most of the time the shapes save you.
+
+A nudge catches three of these four. It can't catch the loop that never clears its gradients, because there every single trip back is right. For that one, look at the loss. It swings and doesn't settle.
 </Step>
 
 <StepChoice
   id="check-it-break-it-fix-it#matmul-backward-operand-order"
-  title="Spot the bug"
-  hint="Look at the shape rule from the previous lesson: dW = X.T @ dY. Here it's written backwards. The shapes only happen to be compatible because the problem uses N=D."
+  title="Every slope is wrong"
+  single
+  hint="What shape does the right line give, and what shape does this one give? Now think about why nobody noticed."
+  why="`dW = X.T @ dY`. The other way round the shapes don't fit, unless the batch, the inputs and the outputs all have the same size. Here they did."
 >
-A learner writes the matmul backward as:
+A layer works out `Y = X @ W`, and `dY` is the slope of the loss for every number in `Y`. For a quick test, `X`, `W` and `Y` are all 8 by 8. Someone writes `dW = dY @ X.T`. It runs without an error, but a nudge says that the slopes in `dW` are wrong.
 
-```python
-dW = dY @ X.T
-```
+**What went wrong?**
 
-The gradient check fails with 100% relative error. **What is the bug?**
-
-<Choice>The wrong choice of ε in the gradient check.</Choice>
-<Choice correct>Matmul is not commutative — the correct formula is <code>dW = X.T @ dY</code>. The shapes happen to be compatible because the test case uses N = D, so it does not throw an error.</Choice>
-<Choice>The chain rule does not apply to matrix operations.</Choice>
-<Choice>X needs to be detached first.</Choice>
+<Choice why="Then every slope would be off by the same factor. Here the wrong numbers got multiplied with each other.">`dW` has to be divided by 8, the number of rows.</Choice>
+<Choice why="A nudge works for any number you can move. Pick one weight, move it a little, and see what the loss does.">You can't check a matrix with a nudge.</Choice>
+<Choice correct>The two are the wrong way round, and with everything 8 by 8 the shapes couldn't show it.</Choice>
+<Choice why="Detaching `X` would stop the walk before it reaches earlier layers. It doesn't change how `dW` is worked out.">`X` should have been detached first.</Choice>
 </StepChoice>
 
-<Step title="Why deep learning picked reverse-mode">
-The chain rule does not care which direction you traverse the graph. Two algorithms exist:
-
-- **Forward-mode autodiff:** seed one input with $1$, propagate forward through every operation. Costs one forward pass per *input*. For a function with $n$ inputs and $m$ outputs, that is $n$ passes.
-- **Reverse-mode autodiff:** seed one output with $1$, propagate backward through every operation. Costs one backward pass per *output*. That is $m$ passes.
-
-Both compute the same Jacobian. They differ only in which direction the sweep goes.
-
-For a neural-network loss function, $m = 1$ (one scalar loss) and $n$ is in the millions or billions (every parameter). Reverse-mode wins by a factor of $n$.
+<Step title="Why not nudge everything?">
+A nudge is always honest, and it needs no rules at all. You could train with it and forget about the trip back. Give it a try.
 
 <ForwardVsReverseRaceTrack client:visible />
 
-Toggle **loss-function mode** and watch reverse-mode flat-line while forward-mode blows up with $n$. That single asymmetry — neural networks have *many parameters* and *one loss* — is the reason every framework, every paper, every implementation in deep learning runs reverse-mode autodiff and not forward-mode.
+Every weight needs two runs of its own. The trip back costs about as much as two runs, and that's for all of the weights together. (There's an exact way to do it going forward as well. You met it in Module 6, and it needs one trip for each weight, so it loses the same race.)
+
+So the two of them split the work. You nudge a handful of weights, to see that your trip back is right. Then the trip back does all of them.
 </Step>
 
-<Step title="Autograd is a tape, not symbolic math">
-A persistent confusion worth killing before you ship: PyTorch (and JAX, and your micrograd) do NOT do symbolic differentiation. They do not look at your code and produce algebraic formulas for the derivatives.
+<Step title="Once more, without looking">
+That's backpropagation, all of it. The big libraries know many more kinds of box, and they're a lot faster. The idea is the same.
 
-What they do is build a **tape**: as you run the forward pass, every operation records itself plus enough information to undo itself. When you call `.backward()`, the framework replays that tape in reverse, calling each recorded op's `_backward`. The tape can contain any Python control flow — `if` branches, `while` loops, recursion — because all the tape records is *which ops actually ran*.
+If you want to know whether you've really got it, open an empty file tomorrow and write the class again without looking. Leave out most of it. A `Value` with `+`, `×` and `backward()` comes to about 40 lines, and it's enough to train a small network. It'll take you longer than you think, and I don't know a better way to spend an evening on this subject.
 
-This is why micrograd's design works at all. The `_backward` closures, captured by Python closure, *are* the tape. The topological sort decides the replay order. There is no symbolic algebra anywhere.
-
-PyTorch is the same idea, with one tape per `requires_grad=True` tensor instead of one closure per `Value`. JAX flips this: it traces a function once, lowers it to an intermediate representation, and JIT-compiles a vectorized backward. Same algorithm, different implementation. The thing under the hood is reverse-mode autodiff on a recorded tape — the thing you just wrote.
-</Step>
-
-<Step title="What you built">
-Every neural network on earth — every GPT, every diffusion model, every AlphaFold — is trained by the algorithm you just implemented in about 100 lines of Python. The rest is efficiency.
-
-You walked the graph forward. You walked it backward. You wrote the closures. You handled the diamond, the topo sort, the broadcasting, the matmul shapes, the softmax+CE collapse. You learned the four classic bugs and the gradient check that catches all of them.
-
-The next module is **training dynamics** — what actually happens when you run this engine in a loop for ten thousand steps. After that, sequence modeling, attention, and the transformer block. By module 18 you train a tiny GPT, and the only call into someone else's code is the matmul kernel. The autograd engine, the optimizer, the layers — all of them are your code.
-
-`loss.backward()` is no longer magic. It is what you just wrote.
+Next is Module 13. You've got an engine now, and that's about what happens when you let it run for a few thousand steps.
 </Step>

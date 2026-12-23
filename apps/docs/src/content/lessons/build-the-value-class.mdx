@@ -1,7 +1,7 @@
 ---
 title: Build the Value class
 module: m12-backpropagation
-summary: Stop walking by hand. Write the code that does the walk. Each closure you fill in becomes one line of the engine that trains every neural network on earth.
+summary: You write the Python that walks back through a graph, one short function at a time. Then it finds the numbers you found by hand, and it trains something.
 estimatedMinutes: 30
 order: 3
 prereqs:
@@ -13,6 +13,7 @@ conceptsCovered:
   - backward-pass-implementation
   - gradient-accumulation
   - parameter-update-and-zero-grad
+transformer: "In your model, this lesson's `+=` is a whole GPU program called `addInto`. Every block adds something onto the stream twice, so on the way back, slopes arrive from two sides, 131,072 numbers at a time. `addInto` puts them together, 8 times in every step of training."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -21,155 +22,177 @@ import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import ValueClassBuilder from '../../components/demos/ValueClassBuilder.svelte';
 
-<Step title="What a Value is">
-A `Value` is a Python object that wraps one number with everything an autograd engine needs to know about it. There are five fields:
+<Step title="A number that remembers">
+So far the graph was a drawing, and you did the walking. In Python a box is an object, and the one you'll build is called `Value`. This is real Python, and it runs in your browser.
 
-| field        | what it holds                                                  |
-|---           |---                                                              |
-| `.data`      | the scalar value                                                |
-| `.grad`      | the gradient of the loss w.r.t. this node, initialized to `0.0` |
-| `._prev`     | the set of parent `Value`s that produced this one               |
-| `._op`       | a short string tag like `'+'` or `'tanh'` (for debugging)       |
-| `._backward` | a *closure* that knows how to push this node's `.grad` into its parents |
+<ValueClassBuilder client:visible task="try" />
 
-When you write `c = a + b` in Python, `__add__` constructs a fresh `Value` for `c`, records `(a, b)` as `._prev`, and stashes a `_backward` closure on `c`. The closure remembers, by closure capture, that *I am the output of an addition, and my parents are `self` and `other`*. When called, it pushes the right contribution from `out.grad` back into `self.grad` and `other.grad`.
+The first line it prints is `f`, with the two numbers of a box. `data` came out on the way forward. `grad` is 0 for now, and waits for the way back. The second line is what `f` was made from. The $-1$ is `e` and the 10 is `c`.
 
-You will now write those closures, one at a time. Pyodide (the Python runtime in your browser) runs your code and checks each grad to seven decimals. The first run downloads about 10 MB.
-</Step>
-
-<Step title="Start with addition">
-The simplest case. For `out = self + other`, the local derivative on each incoming edge is `1`. So the closure is just *push `out.grad` into both parents*.
-
-Fill in the `__add__._backward` slot below. Then click **run test**. The widget builds a tiny graph (`c = a + b` with `a=2, b=3`), calls `c.backward()`, and reports the resulting grads.
-
-<ValueClassBuilder client:visible />
-
-If you wrote `+=` instead of `=`, your test passes. Keep that habit; the next op is where it really matters.
-</Step>
-
-<Step title="Then multiplication">
-For `out = self * other`, the local derivative on the edge from `self` is `other.data`, and vice versa. The chain rule says each parent's grad gets the upstream times the local. So:
+So you write ordinary arithmetic, and the graph builds itself behind your back. This is how a box starts out:
 
 ```python
-self.grad  += other.data * out.grad
-other.grad += self.data  * out.grad
+class Value:
+    def __init__(self, data, prev=()):
+        self.data = data
+        self.grad = 0.0
+        self._prev = prev
+        self._backward = lambda: None
 ```
 
-Switch to the `__mul__` tab in the widget and try it. Notice the test has **two** parts. The first part is just `c = a * b`. The second is the diamond:
+The last field is a function. It's what the box does when its turn comes on the walk back. A number you typed in was made from nothing, so its function does nothing. For a box that an operation made, somebody has to write that function. That's you.
+</Step>
 
-```python
-x = Value(3.0)
-y = x * x           # same Value used twice
-y.backward()
-print('x.grad', x.grad)
-```
+<Step title="The first one is +">
+When Python sees `a + b`, it calls `a.__add__(b)`. In there, `a` goes by the name `self`, `b` is `other`, and the new box is `out`. The way forward is written. The way back is missing.
 
-You expect `x.grad = 2x = 6`. If you wrote `=` instead of `+=`, the second multiplication contribution clobbers the first and you get `3`. The test will fail and tell you exactly which value was wrong.
+By the time `_backward` runs, the walk has reached this box, and `out.grad` holds what arrived. Send it on.
 
-This is the bug Karpathy fixes on camera. He writes `_backward` with `=`, the test class on multiplications passes, then a `*` of one node with itself returns the wrong answer. He goes back, changes `=` to `+=`, and every test passes from then on.
+<ValueClassBuilder client:visible task="add" />
+
+(`as_value` puts a plain number in a box of its own, so that `a + 1` works too.)
+
+`_backward` is a function inside a function. Python makes a new one for every sum, and it remembers the `self`, `other` and `out` it was made with. That's called a **closure**. Nothing in it runs yet. It's put away in the box until its turn comes.
+
+Once it passes, break it. Take the `+` out of `+=`, run it again, and see which check falls over.
 </Step>
 
 <StepChoice
   id="build-the-value-class#why-plus-equals-not-equals"
   title="Why += and not ="
-  hint="The diamond test fails with `=` because the second contribution overwrites the first. Any time a node has more than one outgoing edge, both paths' contributions must add — which is the chain rule's 'sum over paths' rule."
+  single
+  hint="Work out $a \times a$ with $a = 3$ both ways. Two numbers come back to the same box."
+  why="Every wire out of a box brings something back, and the slope is the sum of it all. `=` keeps only what came last."
 >
-**Pick the best explanation for why each `_backward` closure must use `+=` instead of `=`.**
+In a small program that does backpropagation, every box has a number called `grad`. When a box's turn comes, it adds something to the `grad` of each box it was made from, and it does that with `+=`.
 
-<Choice>It's a Python style preference — both work mathematically.</Choice>
-<Choice correct>A node can be used multiple times. Each use deposits its own contribution to the parent's `.grad`. `+=` accumulates them; `=` overwrites and loses all but the last.</Choice>
-<Choice>`+=` is faster than `=` in Python's bytecode.</Choice>
-<Choice>It's only needed when the graph has cycles.</Choice>
+**Why would `=` be wrong?**
+
+<Choice why="That holds as long as no box is used twice. In $a \times a$ with $a = 3$, the right answer is 6, and `=` leaves you with 3.">It wouldn't be, as long as every `grad` starts at 0.</Choice>
+<Choice correct>A box can be used more than once, and what comes back from each use has to be added up.</Choice>
+<Choice why="Both of them run without a complaint. That's what makes this bug so hard to find.">Python would stop with an error.</Choice>
+<Choice why="It does carry them over, and that's a nuisance. You'll have to set them back to 0 yourself before every step.">Slopes from one step of training have to carry over into the next.</Choice>
 </StepChoice>
 
-<Step title="Three more closures">
-Three left. Each follows the same recipe — `parent.grad += local · out.grad` — with a different local derivative:
+<Step title="A × has two sides">
+The + could hand on what it got. A × has to look something up first. You know which number is on which wire, so write it down.
 
-- `__pow__` with constant exponent `n`: local derivative is `n · self.data^(n-1)`.
-- `tanh`: local derivative is `1 - tanh²(self.data)`. But `out.data` is already `tanh(self.data)`, so this simplifies to `1 - out.data²`.
-- `exp`: local derivative is `e^(self.data)`. And `out.data` is exactly that. So the local derivative *is* `out.data`.
+<ValueClassBuilder client:visible task="mul" />
 
-That last one is a small piece of pedagogical elegance: exponential is the function whose derivative is itself, and that means its backward closure references the output value rather than the input value. Same number, but the code is shorter.
-
-Walk through the `__pow__`, `tanh`, and `exp` tabs and write each closure. Each test runs in a fraction of a second now that Pyodide is loaded.
+These two are nearly the whole job. In a neural network almost everything is a × or a +, and most of the rest is there so that the layers don't collapse into one.
 </Step>
 
-<Step title="The top-level backward()">
-Look at the bottom of the scaffold (click "show full Value class" on any tab). The `.backward()` method has three pieces:
+<Step title="A power">
+In `a ** n` the `n` is a plain number, so there's one box to send something to. You learned the slope of $x^n$ in Module 5.
+
+<ValueClassBuilder client:visible task="pow" />
+
+This one gives you division for free. `a / b` is `a * b ** -1`, and in the same way `a - b` is `a + b * -1`. Nobody has to write a `_backward` for either of them.
+</Step>
+
+<StepCheck
+  id="build-the-value-class#pow-with-upstream"
+  title="Do its job for once"
+  prompt="$x$ gets"
+  answer={60}
+  hint="Find the slope of $x^3$ at 2 first. Then remember that something arrived."
+  why="The slope of $x^3$ is $3x^2$, and at 2 that's 12. Then $5 \times 12 = 60$."
+  mistakes={{
+    12: "That's the slope on the wire. It still has to be multiplied by the 5 that arrived.",
+    20: "That's $5 \\times 2^2$. In the slope of $x^3$ the 3 comes down in front.",
+    40: "That's $5 \\times 2^3$, the box's own number. You want its slope, $3x^2$.",
+    17: "You added the 5. Going back along a wire, you multiply.",
+  }}
+>
+Backpropagation is on its way through a formula, and it gets to a box that holds $x^3$. Right now $x = 2$. A 5 arrives at the box.
+
+**What does the box send on to $x$?**
+</StepCheck>
+
+<Step title="Two that look at what came out">
+The slope of a tanh is 1 minus the square of what came out, and what came out is sitting in `out.data`.
+
+<ValueClassBuilder client:visible task="tanh" />
+
+And $e^x$, which is as steep as it is high.
+
+<ValueClassBuilder client:visible task="exp" />
+
+That's all five.
+</Step>
+
+<Step title="Now let it walk">
+What's missing is the 1 at the end, and the order. You worked both of them out last lesson:
 
 ```python
 def backward(self):
-    topo, visited = [], set()
-    def build(v):
-        if id(v) in visited: return
-        visited.add(id(v))
-        for c in v._prev: build(c)
-        topo.append(v)
-    build(self)
+    order, seen = [], set()
+
+    def visit(box):
+        if box in seen:
+            return
+        seen.add(box)
+        for p in box._prev:
+            visit(p)
+        order.append(box)
+
+    visit(self)
     self.grad = 1.0
-    for v in reversed(topo):
-        v._backward()
+    for box in reversed(order):
+        box._backward()
 ```
 
-1. **Build the topological order** via DFS, starting from this node (the root). Each node lands in `topo` *after* all its parents.
-2. **Seed `self.grad = 1.0`** — the gradient of the loss with respect to itself.
-3. **Iterate `topo` in reverse**, calling each node's `_backward`. Each call pushes contributions to that node's parents using `+=`.
+Look at the last line. It doesn't know whether the box is a + or a tanh, and it doesn't care. Every box brought its own function along.
 
-This is the entire engine. Three loops, plus the per-op closures you just wrote.
-</Step>
+<ValueClassBuilder client:visible task="walk" />
 
-<Step title="The full diamond test">
-Switch to the **diamond** tab and click **run test**. This runs the full class on the graph from the previous lesson:
+Those are the red numbers you worked out by hand, and this time your code did it. PyTorch agrees, if you'd like a third opinion:
 
 ```python
-a = Value(2.0)
-b = a + 1
-c = a * 3
-d = b * c
+import torch
+
+x = torch.tensor(1.0, requires_grad=True)
+a = 3 * x
+d = (a + 1) * (2 * a)
 d.backward()
+print(x.grad)  # tensor(42.)
 ```
 
-Expected: `a.grad = 15`. You should see green. Every part of the engine you have written so far runs together for the first time: the topo sort orders the visit, the `__mul__` and `__add__` closures push contributions, the `+=` accumulates both paths through `a`, and the diamond reconciles to the right answer.
-
-You just built micrograd. Karpathy's original is in [karpathy/micrograd](https://github.com/karpathy/micrograd), about 100 lines of MIT-licensed Python, structurally identical to what you have running in your browser tab right now.
+Press "Show the whole class" and read it from top to bottom. You know every line. Copy it into a file, and it runs anywhere Python does.
 </Step>
 
-<Step title="One more bookkeeping detail: zeroing the grad">
-A neural network is trained by running this in a loop:
+<Step title="Train something with it">
+In Module 5 you trained the smallest network there is. It has one weight, it guesses $2w$, and the right answer is 1. The best $w$ is 0.5. This program runs it forward, walks back, takes a step, and does that 20 times.
 
-```python
-for step in range(num_steps):
-    loss = model(x, y)        # forward pass
-    loss.backward()           # backward pass
-    for p in model.parameters():
-        p.data -= lr * p.grad # parameter update
-```
+<ValueClassBuilder client:visible task="train" />
 
-There is a bug. After one iteration, every parameter's `.grad` holds the gradient from this step. On the next iteration, when `loss.backward()` runs again, every `_backward` does `+=`, which means the new contributions *add* to the old ones. After 10 iterations, `.grad` is the sum of all ten gradients, ten times too large.
+You've seen this swing before. It's momentum from Module 10, with a $\beta$ of 1. The old slopes never fade, so nothing ever slows it down.
 
-The fix is one line, called once per iteration before the backward:
-
-```python
-for p in model.parameters():
-    p.grad = 0.0
-```
-
-This is `optimizer.zero_grad()` in PyTorch. It exists because the same `+=` that makes the diamond give 15 forces you to explicitly reset between iterations. Every framework has this method; every framework's tutorial repeats the warning.
+The `+=` did what you told it to. It adds up everything that arrives, and nobody told it that a new step had begun. So you say so, with `w.grad = 0`, somewhere before `L.backward()` puts new numbers in. In PyTorch the line is `optimizer.zero_grad()`. Everybody forgets it once.
 </Step>
 
 <StepCheck
   id="build-the-value-class#forgotten-zero-grad"
-  title="The forgotten zero_grad"
-  prompt="approximate ratio = "
+  title="Three times without clearing"
+  prompt="times"
   answer={3}
-  tolerance={0.1}
-  hint="Without zero_grad, after 3 iterations the gradient is the sum of all 3 forward passes' contributions — roughly 3 times the per-step gradient."
+  hint="Each trip back adds its slopes to what's in there already. What was in there before the second trip?"
+  why="All three trips bring the same slope, because nothing moved, and they pile up. $1 + 1 + 1 = 3$."
+  mistakes={{
+    1: "It would be the right size if something had cleared it. Each trip adds to what's there.",
+    2: "That's after the second trip. There's one more.",
+    9: "The trips add up. They don't multiply.",
+  }}
 >
-You forget to zero the grad. After 3 iterations of an otherwise-correct training loop, your computed `.grad` is approximately what multiple of the correct (single-step) gradient?
+A program does backpropagation, and it adds every slope it finds to the weight's `grad`. You run the same network forward and back three times. In between, you don't move the weight, and you don't set `grad` back to 0.
+
+**How many times too big is `grad` now?**
 </StepCheck>
 
-<Step title="What you just built">
-You just built micrograd. Every deep-learning framework on earth — PyTorch, JAX, TensorFlow — is a faster, GPU-aware, tensor-typed version of what you just wrote by hand. `loss.backward()` is no longer magic; it is your code.
+<Step title="You're in good company">
+What you've built is a small version of [micrograd](https://github.com/karpathy/micrograd), which Andrej Karpathy wrote in 2020 to show how little it takes. The whole engine is under 100 lines.
 
-Two more lessons stretch this engine in the directions that matter for real models: tensors (next), and the debugging skills that catch the four classic backprop bugs (after that). But the algorithm itself, the thing the rest of deep learning rests on — you have built.
+There's [a lecture](https://www.youtube.com/watch?v=VMj-3S1tku0) where it gets built from nothing, and both of today's bugs are in it. The first version says `=`, which works until one of the examples is `b = a + a`. The gradient should be 2, and it comes out as 1. And two hours in, it turns out that the training loop never cleared its gradients. Both get fixed on camera.
+
+PyTorch does what your class does. It keeps the graph while you compute, it gives every operation its own way back, and it walks them in order. The big difference is what's in the boxes. Yours hold one number. Next lesson they hold a whole table.
 </Step>

@@ -1,7 +1,7 @@
 ---
 title: Draw the graph
 module: m12-backpropagation
-summary: Every formula you can write down is also a picture. Nodes hold values, edges hold operations, and every edge has a local derivative. This is the picture backprop walks.
+summary: Every formula can be drawn as boxes and wires, and every wire has a slope you can work out on the spot. That drawing is what the computer walks through to train a network.
 estimatedMinutes: 14
 order: 1
 prereqs:
@@ -11,90 +11,161 @@ conceptsCovered:
   - computational-graph
   - forward-pass-as-graph-eval
   - local-derivative
+transformer: "Reading one batch takes your model close to half a billion multiplications, and about as many additions. With a box for each of them, that's a graph of nearly a billion boxes. The code gets by with a few dozen, because one of its boxes works on a whole table of numbers at a time."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import GraphForgeBackprop from '../../components/demos/GraphForgeBackprop.svelte';
 
-<Step title="A formula is also a picture">
-Take a small expression: $f = (a + b) \cdot c$. You evaluate it by combining smaller pieces. Add $a$ and $b$ first. Call that intermediate value $e$. Then multiply $e$ by $c$.
-
-Draw that as a picture. Two leaves on the left ($a, b$) feed an **addition node** $e$. Another leaf ($c$) and $e$ both feed a **multiplication node** $f$. The lines connecting them are **edges**. The boxes are **nodes**. The whole structure is a **directed acyclic graph** — *directed* (the edges flow one way), *acyclic* (no loops).
-
-Click **start forward** below. Watch the value at each node fill in, one at a time, in the order forced by the graph: leaves first, then $e$, then $f$ at the very end. This is the **forward pass**: walk the graph from leaves to root, computing each node from its parents.
+<Step title="Build a formula">
+A computer can't do $(a + b) \times c$ in one go. It does one operation, writes the answer down, and does the next. Build a few formulas that way.
 
 <GraphForgeBackprop client:visible />
+
+Every operation gets a box, and the box holds the number that came out. You can't make a box before the ones that go into it, because there would be nothing to work with.
+
+A picture like this is a **computational graph**. It's a close relative of the trees you drew in Module 1, with one difference, and you met it in $a \times a + b$. A box in a graph can be used more than once. (Other people call the boxes **nodes** and the wires **edges**.)
+
+Working out the numbers from left to right is a **forward pass**. That's the one you did on a whole network at the end of the last module. A network is a formula too. It has a lot of boxes.
 </Step>
 
 <StepCheck
   id="draw-the-graph#forward-eval-a-plus-b-times-c"
   title="Run it in your head"
-  prompt="f = "
+  prompt="$f =$"
   answer={-10}
-  tolerance={0.01}
-  hint="e = a + b = 2 + (-3) = -1. f = e · c = -1 · 10 = -10. The widget will tell you the same if you step forward."
+  hint="One box at a time. $f$ needs $e$, so $e$ comes first."
+  why="$e = 2 + (-3) = -1$, and then $f = -1 \times 10 = -10$."
+  mistakes={{
+    50: "That's $(2 + 3) \\times 10$. $b$ is $-3$, so adding it takes something away.",
+    "-28": "That's $2 + (-3) \\times 10$. Here the + has a box of its own, and it comes first.",
+    9: "That's $-1 + 10$. The second box multiplies.",
+  }}
 >
-With $a = 2$, $b = -3$, $c = 10$, walk the graph yourself.
+A graph has two boxes in it, $e = a + b$ and then $f = e \times c$. The numbers going in are $a = 2$, $b = -3$ and $c = 10$.
 
-**What is $f$?**
+**What ends up in $f$?**
 </StepCheck>
 
-<Step title="Edges carry local derivatives">
-Every edge in the graph carries one more piece of information besides "this value flows here." Each edge has a **local derivative**: the partial derivative of the child node's output with respect to *this particular parent*, expressible from the operation alone.
+<StepCheck
+  id="draw-the-graph#count-the-operations"
+  title="Count the boxes"
+  prompt="operations ="
+  answer={4}
+  hint="Write it out the way you'd type it into a calculator. How many times do you press × or +?"
+  why="Two × for the products, a + to put them together, and one more + for $b$. A + takes two numbers at a time."
+  mistakes={{
+    3: "Close. One + puts the two products together. Then $b$ needs another.",
+    5: "That's how many numbers go in: two weights, two inputs and a bias.",
+    9: "That's every box, with the 5 that go in. Count only the ones that an operation made.",
+  }}
+>
+A neuron with two inputs works out $w_1 x_1 + w_2 x_2 + b$. Draw it as a graph, where every + and every × takes two numbers and gets a box of its own.
 
-For an **addition** node $z = x + y$, the local derivative on each incoming edge is $1$. (A small bump in either parent shows up as the same bump in the sum.)
+**How many of the boxes are operations?**
+</StepCheck>
 
-For a **multiplication** node $z = x \cdot y$, the local derivative on the edge from $x$ is *the other parent's value*, $y$. And the local derivative on the edge from $y$ is $x$. (A small bump in one parent is amplified by the other.)
+<Step title="A slope on every wire">
+In Module 6 every wire had a slope on it. It says how far the box at the end moves when the box at the start goes up by 1. Here they are for $(a + b) \times c$.
 
-That is the entire rule. Every elementary operation has a local derivative formula, expressible without needing to know what is downstream.
+<GraphForgeBackprop client:visible show="slopes" />
 
-Click any edge in the widget above to see its local derivative. Try the edge from $e$ to $f$ — since $f = e \cdot c$, the local derivative there is $c$.
+The two wires into the + are stuck at 1. Make $a$ bigger by 1 and the sum gets bigger by 1, and it doesn't matter what $a$ and $b$ were.
+
+A × is different. Every time $e$ goes up by 1, the product gets one more $c$. So the slope on the wire from $e$ is $c$, and the slope on the wire from $c$ is $e$. **On a wire into a ×, the slope is the number on the other wire.** People get this backwards all the time, so say it out loud once.
+
+And look at what you didn't need. To find the slope of a wire you look at the box it goes into and at the numbers next to it. The rest of the graph can be a mile long. That's why it's called a **local derivative**.
 </Step>
 
 <StepCheck
   id="draw-the-graph#local-derivative-mult-edge"
-  title="Read one local derivative"
-  prompt="∂f/∂e = "
+  title="Which number is it?"
+  prompt="$\frac{\partial f}{\partial e} =$"
   answer={10}
-  tolerance={0.01}
-  hint="f = e · c, so ∂f/∂e = c. With c = 10, the answer is 10. Click the edge from e to f in the widget to confirm."
+  hint="Let $e$ go up by 1, to 0. What is $f$ then, and how far did it move?"
+  why="Each time $e$ goes up by 1, you get one more $c$, and $c$ is 10. It makes no difference where $e$ started."
+  mistakes={{
+    "-1": "That's $e$, the number that moves. Its wire has the other number on it.",
+    "-10": "That's $f$ itself. You want to know how far it moves when $e$ goes up by 1.",
+    1: "It would be 1 for a +. This is a ×.",
+  }}
 >
-For $f = e \cdot c$ with $c = 10$, **what is $\partial f / \partial e$?**
+A box holds $f = e \times c$. Right now $e = -1$ and $c = 10$, so $f = -10$.
 
-(That is the local derivative on the edge from $e$ to $f$.)
+**What is the slope on the wire from $e$ to $f$?**
 </StepCheck>
 
-<Step title="Why this picture matters">
-The chain rule, written in the abstract, says: *if you change one input by a tiny amount, multiply the local derivatives along the path to the output to find out how much the output changes.*
+<Step title="Five kinds of box">
+You need very few of these rules. The five in this table are enough to build a neural network and train it. Two lessons from now you'll write all five in Python.
 
-In a graph picture, "the path to the output" is something you can literally trace with your finger. And when there are multiple paths (because one node feeds into more than one place downstream), the chain rule says: *sum the contributions over all paths.*
+| the box holds | slope on the wire from $a$ |
+|---|---|
+| $a + b$ | $1$ |
+| $a \times b$ | $b$ |
+| $a^n$ | $n\,a^{n-1}$ |
+| $e^a$ | $e^a$ |
+| $\tanh a$ | $1 - (\tanh a)^2$ |
 
-For a small graph this is fine. But neural networks have graphs with millions of nodes and billions of paths. Computing the output's sensitivity to every input by enumerating paths would take longer than the age of the universe.
-
-The whole trick of backpropagation, which we will build in the next two lessons, is to compute every input's sensitivity in *one* sweep across the graph — not one sweep per input. The graph is the data structure that makes that trick possible.
-</Step>
-
-<Step title="One more, by hand">
-Switch the widget to the **neuron** preset above. The graph is bigger now: five leaves ($x_1, w_1, x_2, w_2, b$), three internal nodes (two multiplications and two additions), and a final $\tanh$ at the root.
-
-Karpathy picked these specific leaf values so the math is friendly:
+The first four are from Module 5. The last one takes a minute. Written out, tanh is a fraction:
 
 $$
-x_1 = 2,\; w_1 = -3,\; x_2 = 0,\; w_2 = 1,\; b \approx 6.8814.
+\tanh a = \frac{e^a - e^{-a}}{e^a + e^{-a}}
 $$
 
-Step forward through it. The two multiplications give $-6$ and $0$. The sum is $-6$. Adding the bias gives $\approx 0.8814$. And $\tanh(0.8814) \approx 0.7071$. That is the output of one neuron, computed as a forward pass over its computational graph.
+Take the slope of the top and you get the bottom. Take the slope of the bottom and you get the top. So the quotient rule comes out as
 
-You just *evaluated* a neuron without anyone telling you the formula for "a neuron." You walked a graph.
+$$
+\frac{\text{bottom}^2 - \text{top}^2}{\text{bottom}^2} \;=\; 1 - \left(\frac{\text{top}}{\text{bottom}}\right)^2
+$$
+
+and top over bottom is the tanh you started with.
+
+The last two rows have something in common. The slope comes from what came *out* of the box. By the time you need it, that number has been worked out already, so it costs next to nothing.
 </Step>
 
-<Step title="What you have, what is next">
-Three things from this lesson:
+<StepCheck
+  id="draw-the-graph#tanh-slope-from-output"
+  title="From what came out"
+  prompt="slope ="
+  answer={0.64}
+  hint="You don't know $x$, and you don't need it. What is $\tanh x$ here?"
+  why="$\tanh x$ is the 0.6 that came out, so the slope is $1 - 0.6^2 = 1 - 0.36$."
+  mistakes={{
+    0.4: "That's $1 - 0.6$. The 0.6 has to be squared first.",
+    0.36: "That's the square. The slope is what's left when you take it from 1.",
+    "0.71157776258": "That puts 0.6 through the tanh. It has been through already. It's what came out.",
+  }}
+>
+Some number $x$ goes into a tanh, and 0.6 comes out. The slope of $\tanh x$ is $1 - (\tanh x)^2$.
 
-1. Any expression you can write down can be drawn as a directed acyclic graph: nodes hold values, edges hold operations.
-2. The **forward pass** evaluates the graph in topological order, leaves to root.
-3. Every edge has a **local derivative** that depends only on the operation, not on what is downstream.
+**What is the slope at that $x$?**
+</StepCheck>
 
-That is enough structure for the **backward pass**. In the next lesson you walk the same graph in reverse, distributing one number — the gradient of the loss with respect to *each node* — using only these local derivatives. That walk has a name: **reverse-mode autodiff**. Karpathy named his implementation of it after the small thing that does it. Micrograd.
+<Step title="What the drawing buys you">
+You know from Module 6 how to get from slopes on wires to the slope you're after. Follow every path from the input to the output, multiply along each path, and add up the paths.
+
+That works, and nobody could afford it. Take one input, 8 layers of 64 boxes with every box wired to all 64 in the next layer, and one output. From one end to the other there are $64^8$ paths, which is 281 trillion. At a billion paths a second you'd wait three days, and all you'd have is one slope.
+
+Now count the wires. There are 28,800.
+
+The paths share their wires, and that's the way out. Next lesson you'll go over every wire once, and end up with the slope for every box in the graph.
 </Step>
+
+<StepCheck
+  id="draw-the-graph#paths-through-three-layers"
+  title="Count the paths"
+  prompt="paths ="
+  answer={1000}
+  hint="Follow one path from the start. How many choices do you have at each layer?"
+  why="There are 10 choices at the first layer, and for each of those 10 at the second, and for each of those 10 at the third. The network has only 220 wires."
+  mistakes={{
+    30: "That's how many boxes there are in the middle. Each choice in one layer goes with every choice in the next, so multiply.",
+    220: "That's how many wires there are. A path uses 4 of them, and most wires are on a lot of paths.",
+    100: "That takes care of two of the layers. The third one gives you 10 choices as well.",
+  }}
+>
+An input is wired to all 10 boxes of a layer. Each of those is wired to all 10 boxes of the next layer, and each of those to all 10 of a third. Those 10 are wired to one output.
+
+**How many different paths lead from the input to the output?**
+</StepCheck>

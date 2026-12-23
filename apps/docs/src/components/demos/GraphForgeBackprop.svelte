@@ -1,738 +1,333 @@
+<script lang="ts" module>
+  import { Tex } from 'svelte-mafs';
+  import { plain } from './algebra';
+  import { wiresOf, type Box, type Numbers, type Wire } from './graphs';
+
+  /** A graph as boxes and wires. TopoSortWalkthrough and ValueClassBuilder draw theirs with this too. */
+  export interface Picture {
+    boxes: Box[];
+    data: Numbers;
+    /** The red numbers. */
+    grad?: Numbers;
+    /** Write its slope on every wire. */
+    slopes?: boolean;
+    /** The box that sent something back last. Its wires are red. */
+    sent?: string;
+    /** One more class for a box. */
+    look?: (name: string) => string;
+    /** Turns boxes into buttons. Null for one that stays as it is. */
+    press?: (name: string) => { says: string; ready: boolean; go: () => void } | null;
+  }
+
+  /** In percent. Two wires between the same two boxes bend away from each other. */
+  function course(wire: Wire, all: Wire[], boxes: Box[]) {
+    const [[x1, y1], [x2, y2]] = [wire.from, wire.to].map((name) => boxes.find((b) => b.name === name)!.at);
+    const twins = all.filter((w) => w.from === wire.from && w.to === wire.to);
+    const bend = twins.length === 1 ? 0 : twins[0] === wire ? -24 : 24;
+    const [x, y] = [(x1 + x2) / 2, (y1 + y2) / 2];
+    return { d: `M${x1} ${y1}Q${x} ${y + 2 * bend} ${x2} ${y2}`, x, y: y + bend };
+  }
+
+  export { graph, words };
+</script>
+
 <script lang="ts">
   /**
-   * GraphForgeBackprop — M12.1/12.2. Three canonical Karpathy graphs.
-   * Edit leaf values. Step forward (leaves → root, .data flows along edges).
-   * Step backward (root → leaves, .grad flows along edges; reused nodes
-   * accumulate with += and visibly pulse twice). Click an edge for the
-   * local derivative panel — that is the `edgeInspector` mode folded in.
+   * Formulas as graphs, for the first two lessons of module 12.
+   *   build   pick an operation, then the boxes that go into it
+   *   slopes  every wire has a slope, and only the ones into a × ever change
+   *   back    every box multiplies its red number by the slope on each wire and sends it on
    */
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { forward, madeFrom, NEURON, PRODUCT, product, sendBack, SQUARE, SQUARE_PLUS, type Graph } from './graphs';
 
-  type Op = 'leaf' | 'add' | 'mul' | 'pow' | 'tanh' | 'exp';
-
-  interface NodeDef {
-    id: string;
-    op: Op;
-    label: string;       // pretty name shown on the node
-    initial?: number;    // for leaves
-    pow?: number;        // exponent for `pow`
-    editable?: boolean;  // leaf values can be edited
-    x: number;
-    y: number;
+  interface Props {
+    show?: 'build' | 'slopes' | 'back';
+    /** For `back`. */
+    walk?: 'product' | 'neuron' | 'square';
   }
+  const { show = 'build', walk = 'product' }: Props = $props();
 
-  interface EdgeDef {
-    from: string;
-    to: string;
-    port: 'a' | 'b';     // which input slot of `to` this edge feeds
-  }
+  let widget: HTMLDivElement;
 
-  interface Graph {
-    id: string;
-    label: string;
-    nodes: NodeDef[];
-    edges: EdgeDef[];
-    root: string;
-    width: number;
-    height: number;
-  }
-
-  const GRAPHS: Graph[] = [
-    {
-      id: 'product',
-      label: '(a + b) · c',
-      width: 540,
-      height: 260,
-      root: 'f',
-      nodes: [
-        { id: 'a', op: 'leaf', label: 'a', initial: 2, editable: true, x: 60, y: 50 },
-        { id: 'b', op: 'leaf', label: 'b', initial: -3, editable: true, x: 60, y: 130 },
-        { id: 'c', op: 'leaf', label: 'c', initial: 10, editable: true, x: 60, y: 200 },
-        { id: 'e', op: 'add', label: 'e = a + b', x: 230, y: 90, initial: 0 },
-        { id: 'f', op: 'mul', label: 'f = e · c', x: 400, y: 140, initial: 0 },
-      ],
-      edges: [
-        { from: 'a', to: 'e', port: 'a' },
-        { from: 'b', to: 'e', port: 'b' },
-        { from: 'e', to: 'f', port: 'a' },
-        { from: 'c', to: 'f', port: 'b' },
-      ],
-    },
-    {
-      id: 'neuron',
-      label: 'tanh(w₁x₁ + w₂x₂ + b)',
-      width: 700,
-      height: 320,
-      root: 'o',
-      nodes: [
-        { id: 'x1', op: 'leaf', label: 'x₁', initial: 2, editable: true, x: 50, y: 40 },
-        { id: 'w1', op: 'leaf', label: 'w₁', initial: -3, editable: true, x: 50, y: 90 },
-        { id: 'x2', op: 'leaf', label: 'x₂', initial: 0, editable: true, x: 50, y: 150 },
-        { id: 'w2', op: 'leaf', label: 'w₂', initial: 1, editable: true, x: 50, y: 200 },
-        { id: 'b', op: 'leaf', label: 'b', initial: 6.8813735870195432, editable: true, x: 50, y: 260 },
-        { id: 'xw1', op: 'mul', label: 'x₁·w₁', x: 200, y: 65 },
-        { id: 'xw2', op: 'mul', label: 'x₂·w₂', x: 200, y: 175 },
-        { id: 'sum', op: 'add', label: '(x₁w₁) + (x₂w₂)', x: 350, y: 120 },
-        { id: 'n', op: 'add', label: 'n = sum + b', x: 470, y: 175 },
-        { id: 'o', op: 'tanh', label: 'o = tanh(n)', x: 560, y: 130 },
-      ],
-      edges: [
-        { from: 'x1', to: 'xw1', port: 'a' },
-        { from: 'w1', to: 'xw1', port: 'b' },
-        { from: 'x2', to: 'xw2', port: 'a' },
-        { from: 'w2', to: 'xw2', port: 'b' },
-        { from: 'xw1', to: 'sum', port: 'a' },
-        { from: 'xw2', to: 'sum', port: 'b' },
-        { from: 'sum', to: 'n', port: 'a' },
-        { from: 'b', to: 'n', port: 'b' },
-        { from: 'n', to: 'o', port: 'a' },
-      ],
-    },
-    {
-      id: 'diamond',
-      label: 'f = a · a   (used twice)',
-      width: 430,
-      height: 160,
-      root: 'f',
-      nodes: [
-        { id: 'a', op: 'leaf', label: 'a', initial: 3, editable: true, x: 70, y: 90 },
-        { id: 'f', op: 'mul', label: 'f = a · a', x: 290, y: 90 },
-      ],
-      edges: [
-        { from: 'a', to: 'f', port: 'a' },
-        { from: 'a', to: 'f', port: 'b' },
-      ],
-    },
+  // --- build
+  const FORMULAS: Graph[] = [{ ...PRODUCT, inputs: { a: 4, b: -1, c: 2 } }, SQUARE_PLUS, NEURON];
+  const OPERATIONS = [
+    { sign: '+', name: 'plus', math: '+' },
+    { sign: '×', name: 'times', math: '\\times' },
+    { sign: 'tanh', name: 'tanh', math: '\\tanh' },
   ];
+  let round = $state(0);
+  const formula = $derived(FORMULAS[round]);
+  let made = $state<string[]>([]);
+  let operation = $state.raw<(typeof OPERATIONS)[number] | null>(null);
+  let first = $state<string | null>(null);
+  /** What the last move came to. */
+  let note = $state<{ math: string; says: string } | null>(null);
+  const built = $derived(formula.boxes.filter((b) => !b.op || made.includes(b.name)));
+  const values = $derived(forward(formula.boxes, formula.inputs));
+  const full = $derived(built.length === formula.boxes.length);
 
-  let graphId = $state(GRAPHS[0].id);
-  const graph = $derived(GRAPHS.find((g) => g.id === graphId)!);
-
-  // Leaf-value overrides, keyed by `${graph.id}:${node.id}`
-  let leafValues = $state<Record<string, number>>({});
-
-  function leafKey(g: Graph, id: string) {
-    return `${g.id}:${id}`;
+  function start(next: number) {
+    round = next % FORMULAS.length;
+    made = [];
+    [operation, first, note] = [null, null, null];
+  }
+  // "+, a, b" and "a, +, b" both work.
+  function pick(next: (typeof OPERATIONS)[number]) {
+    note = null;
+    if (next.sign === 'tanh' && first) combine(next, [first]);
+    else operation = next;
+  }
+  function feed(name: string) {
+    note = null;
+    if (!operation) first = first === name ? null : name;
+    else if (operation.sign === 'tanh') combine(operation, [name]);
+    else if (first) combine(operation, [first, name]);
+    else first = name;
+  }
+  function combine({ sign, math }: (typeof OPERATIONS)[number], from: string[]) {
+    const written = from.length === 1 ? `${math} ${from[0]}` : `${from[0]} ${math} ${from[1]}`;
+    // A + and a × don't care which one comes first.
+    const box = formula.boxes.find((b) => b.op?.sign === sign && b.from.toSorted().join() === from.toSorted().join());
+    [operation, first] = [null, null];
+    if (!box) note = { math: written, says: "isn't a piece of this formula. What has to happen first?" };
+    else if (made.includes(box.name)) note = { math: written, says: 'is there already.' };
+    else {
+      made.push(box.name);
+      note = { math: `${written} = ${plain(values[box.name])}`, says: full ? '. The last box holds the answer.' : '. That makes a new box, and you can use it like any other.' };
+      if (full && round === FORMULAS.length - 1) celebrateCorrect(widget);
+    }
   }
 
-  function leafValue(g: Graph, n: NodeDef): number {
-    const k = leafKey(g, n.id);
-    return leafValues[k] ?? (n.initial ?? 0);
-  }
+  // --- slopes
+  const inputs = $state({ a: 4, b: -1, c: 2 });
+  const NAMES = ['a', 'b', 'c'] as const;
 
-  function setLeaf(g: Graph, id: string, v: number) {
-    leafValues = { ...leafValues, [leafKey(g, id)]: v };
-    reset();
-  }
-
-  // Topo sort: parents-first order for forward; reverse for backward.
-  function topoForward(g: Graph): string[] {
-    const order: string[] = [];
-    const visited = new Set<string>();
-    const childToParents = new Map<string, EdgeDef[]>();
-    for (const e of g.edges) {
-      if (!childToParents.has(e.to)) childToParents.set(e.to, []);
-      childToParents.get(e.to)!.push(e);
-    }
-    function visit(id: string) {
-      if (visited.has(id)) return;
-      visited.add(id);
-      for (const e of childToParents.get(id) ?? []) visit(e.from);
-      order.push(id);
-    }
-    for (const n of g.nodes) visit(n.id);
-    return order;
-  }
-
-  // Per-node state: { data, grad, parentVals: [data, data] }
-  interface Trace {
-    data: Record<string, number>;
-    grad: Record<string, number>;
-    parents: Record<string, { a?: number; b?: number }>;
-  }
-
-  function fullCompute(g: Graph): Trace {
-    const order = topoForward(g);
-    const data: Record<string, number> = {};
-    const grad: Record<string, number> = {};
-    const parents: Record<string, { a?: number; b?: number }> = {};
-    const incoming = new Map<string, EdgeDef[]>();
-    for (const e of g.edges) {
-      if (!incoming.has(e.to)) incoming.set(e.to, []);
-      incoming.get(e.to)!.push(e);
-    }
-
-    for (const id of order) {
-      const n = g.nodes.find((x) => x.id === id)!;
-      const ins = incoming.get(id) ?? [];
-      const aEdge = ins.find((e) => e.port === 'a');
-      const bEdge = ins.find((e) => e.port === 'b');
-      const a = aEdge ? data[aEdge.from] : undefined;
-      const b = bEdge ? data[bEdge.from] : undefined;
-      parents[id] = { a, b };
-      switch (n.op) {
-        case 'leaf':
-          data[id] = leafValue(g, n);
-          break;
-        case 'add':
-          data[id] = (a ?? 0) + (b ?? 0);
-          break;
-        case 'mul':
-          data[id] = (a ?? 0) * (b ?? 0);
-          break;
-        case 'pow':
-          data[id] = Math.pow(a ?? 0, n.pow ?? 1);
-          break;
-        case 'tanh':
-          data[id] = Math.tanh(a ?? 0);
-          break;
-        case 'exp':
-          data[id] = Math.exp(a ?? 0);
-          break;
-      }
-      grad[id] = 0;
-    }
-
-    grad[g.root] = 1;
-    // backward in reverse topo
-    for (let i = order.length - 1; i >= 0; i--) {
-      const id = order[i];
-      const n = g.nodes.find((x) => x.id === id)!;
-      const ins = incoming.get(id) ?? [];
-      const aEdge = ins.find((e) => e.port === 'a');
-      const bEdge = ins.find((e) => e.port === 'b');
-      const aVal = parents[id].a ?? 0;
-      const bVal = parents[id].b ?? 0;
-      const g_ = grad[id];
-
-      function pushTo(edge: EdgeDef | undefined, contrib: number) {
-        if (!edge) return;
-        grad[edge.from] = (grad[edge.from] ?? 0) + contrib;
-      }
-
-      switch (n.op) {
-        case 'leaf':
-          break;
-        case 'add':
-          pushTo(aEdge, g_);
-          pushTo(bEdge, g_);
-          break;
-        case 'mul':
-          pushTo(aEdge, g_ * bVal);
-          pushTo(bEdge, g_ * aVal);
-          break;
-        case 'pow': {
-          const p = n.pow ?? 1;
-          pushTo(aEdge, g_ * p * Math.pow(aVal, p - 1));
-          break;
-        }
-        case 'tanh':
-          pushTo(aEdge, g_ * (1 - data[id] * data[id]));
-          break;
-        case 'exp':
-          pushTo(aEdge, g_ * data[id]);
-          break;
-      }
-    }
-
-    return { data, grad, parents };
-  }
-
-  // Phase state machine
-  type Phase = 'idle' | 'forward' | 'fwd-done' | 'backward' | 'bwd-done';
-  let phase = $state<Phase>('idle');
-  let stepIndex = $state(0);
-
-  const order = $derived(topoForward(graph));
-  const full = $derived(fullCompute(graph));
-
-  // What's visible at the current phase/step:
-  // - idle: no data, no grad
-  // - forward step i: data filled for first (i+1) nodes in topo, no grads
-  // - fwd-done: all data, no grad
-  // - backward step i: full data, grads for last (i+1) nodes in reverse topo
-  // - bwd-done: full data, full grads
-  const visibleData = $derived.by(() => {
-    if (phase === 'idle') return {} as Record<string, number>;
-    if (phase === 'forward') {
-      const out: Record<string, number> = {};
-      for (let i = 0; i <= stepIndex && i < order.length; i++) {
-        out[order[i]] = full.data[order[i]];
-      }
-      return out;
-    }
-    return { ...full.data };
+  // --- back
+  const { boxes: all, inputs: given } = $derived({ product: PRODUCT, neuron: NEURON, square: SQUARE }[walk]);
+  const numbers = $derived(forward(all, given));
+  const ways = $derived(wiresOf(all, numbers));
+  const last = $derived(all.at(-1)!.name);
+  /** The boxes that have had their turn, in order. */
+  let turns = $state<string[]>([]);
+  const gradAfter = (names: string[]) => names.reduce<Numbers>((sums, name) => sendBack(name, ways, sums), { [last]: 1 });
+  const home = $derived(all.every((b) => !b.op || turns.includes(b.name)));
+  const turn = $derived.by(() => {
+    const name = turns.at(-1);
+    if (!name) return null;
+    const own = gradAfter(turns.slice(0, -1))[name];
+    return ways.filter((w) => w.to === name).map(({ from, slope }) => ({ from, brings: own * slope, sum: product(own, slope) }));
   });
-
-  const visibleGrad = $derived.by(() => {
-    if (phase !== 'backward' && phase !== 'bwd-done') return {} as Record<string, number>;
-    const out: Record<string, number> = {};
-    const rev = [...order].reverse();
-    const upto = phase === 'bwd-done' ? rev.length - 1 : stepIndex;
-    for (let i = 0; i <= upto && i < rev.length; i++) {
-      out[rev[i]] = full.grad[rev[i]];
-    }
-    return out;
-  });
-
-  const activeId = $derived.by(() => {
-    if (phase === 'forward') return order[stepIndex];
-    if (phase === 'backward') return [...order].reverse()[stepIndex];
-    return null;
-  });
-
-  function reset() {
-    phase = 'idle';
-    stepIndex = 0;
-    selectedEdge = null;
-  }
-
-  function stepForward() {
-    if (phase === 'idle') {
-      phase = 'forward';
-      stepIndex = 0;
-      return;
-    }
-    if (phase === 'forward') {
-      if (stepIndex < order.length - 1) stepIndex += 1;
-      else phase = 'fwd-done';
-      return;
-    }
-    if (phase === 'fwd-done') {
-      phase = 'backward';
-      stepIndex = 0;
-      return;
-    }
-    if (phase === 'backward') {
-      if (stepIndex < order.length - 1) stepIndex += 1;
-      else phase = 'bwd-done';
-    }
-  }
-
-  function runAll() {
-    phase = 'bwd-done';
-    stepIndex = order.length - 1;
-  }
-
-  function pickGraph(id: string) {
-    graphId = id;
-    reset();
-  }
-
-  // edge inspector
-  let selectedEdge = $state<EdgeDef | null>(null);
-
-  function edgeLocalDeriv(e: EdgeDef): { formula: string; value: number } | null {
-    const to = graph.nodes.find((n) => n.id === e.to)!;
-    const aData = full.parents[e.to].a ?? 0;
-    const bData = full.parents[e.to].b ?? 0;
-    switch (to.op) {
-      case 'add':
-        return { formula: '∂out/∂' + edgeLabel(e) + ' = 1', value: 1 };
-      case 'mul': {
-        const other = e.port === 'a' ? bData : aData;
-        return {
-          formula:
-            '∂out/∂' + edgeLabel(e) + ' = ' + (e.port === 'a' ? 'b' : 'a') + ' = ' + other.toFixed(3),
-          value: other,
-        };
-      }
-      case 'pow': {
-        const p = to.pow ?? 1;
-        const v = p * Math.pow(aData, p - 1);
-        return { formula: `∂out/∂a = ${p}·a^${p - 1} = ${v.toFixed(3)}`, value: v };
-      }
-      case 'tanh': {
-        const out = full.data[e.to];
-        const v = 1 - out * out;
-        return { formula: `∂out/∂a = 1 − tanh²(a) = ${v.toFixed(3)}`, value: v };
-      }
-      case 'exp': {
-        const v = full.data[e.to];
-        return { formula: `∂out/∂a = e^a = ${v.toFixed(3)}`, value: v };
-      }
-      default:
-        return null;
-    }
-  }
-
-  function edgeLabel(e: EdgeDef): string {
-    const from = graph.nodes.find((n) => n.id === e.from)!;
-    return from.label.split(' ')[0];
-  }
-
-  // SVG geometry helpers
-  function edgePath(e: EdgeDef): string {
-    const from = graph.nodes.find((n) => n.id === e.from)!;
-    const to = graph.nodes.find((n) => n.id === e.to)!;
-    const fx = from.x + 60;
-    const fy = from.y + 22;
-    const tx = to.x;
-    const ty = to.y + 22 + (e.port === 'a' ? -8 : 8);
-    const dx = (tx - fx) * 0.45;
-    return `M ${fx} ${fy} C ${fx + dx} ${fy}, ${tx - dx} ${ty}, ${tx} ${ty}`;
-  }
-
-  function isEdgeActive(e: EdgeDef): boolean {
-    if (phase === 'forward' && order[stepIndex] === e.to) return true;
-    if (phase === 'backward' && [...order].reverse()[stepIndex] === e.to) return true;
-    return false;
-  }
-
-  function isEdgeSelected(e: EdgeDef): boolean {
-    return selectedEdge?.from === e.from && selectedEdge?.to === e.to && selectedEdge?.port === e.port;
-  }
-
-  function fmt(n: number | undefined): string {
-    if (n === undefined) return '·';
-    if (Math.abs(n) < 0.005) return '0.00';
-    return n.toFixed(2);
+  function send(name: string) {
+    turns.push(name);
+    if (home) celebrateCorrect(widget);
   }
 </script>
 
-<div class="widget">
-  <div class="picker" role="tablist">
-    {#each GRAPHS as g (g.id)}
-      <button
-        type="button"
-        role="tab"
-        class="pill"
-        class:active={graphId === g.id}
-        aria-selected={graphId === g.id}
-        onclick={() => pickGraph(g.id)}
-      >
-        {g.label}
-      </button>
+<!-- Words with `code` and $math$ in them. -->
+{#snippet words(text: string)}
+  {#each text.split(/(`[^`]+`|\$[^$]+\$)/) as part, i (i)}
+    {#if part.startsWith('`')}<code>{part.slice(1, -1)}</code>{:else if part.startsWith('$')}<Tex math={part.slice(1, -1)} />{:else}{part}{/if}
+  {/each}
+{/snippet}
+
+{#snippet graph({ boxes, data, grad, slopes, sent, look, press }: Picture)}
+  {@const wires = wiresOf(boxes, data)}
+  <div class={['graph', { tall: grad }]}>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {#each wires as wire, i (i)}<path d={course(wire, wires, boxes).d} class={['wire', wire.to === sent && 'red']} />{/each}
+    </svg>
+    {#if slopes}
+      {#each wires as wire, i (i)}
+        {@const { x, y } = course(wire, wires, boxes)}
+        <span class={['slope', wire.to === sent && 'red']} style:left="{x}%" style:top="{y}%">{plain(wire.slope)}</span>
+      {/each}
+    {/if}
+    {#each boxes as box (box.name)}
+      {@const button = press?.(box.name)}
+      {#snippet inside()}
+        {#if box.op}<span class="sign">{box.op.sign}</span>{/if}
+        <Tex math={box.name} />
+        <span class="data">{plain(data[box.name])}</span>
+        {#if grad}<strong>{box.name in grad ? plain(grad[box.name]) : ''}</strong>{/if}
+      {/snippet}
+      {#if button}
+        <button type="button" class={['box', look?.(box.name)]} style:left="{box.at[0]}%" style:top="{box.at[1]}%" disabled={!button.ready} aria-label="{button.says}, {plain(data[box.name])}" onclick={button.go}>{@render inside()}</button>
+      {:else}
+        <div class={['box', look?.(box.name)]} style:left="{box.at[0]}%" style:top="{box.at[1]}%">{@render inside()}</div>
+      {/if}
     {/each}
   </div>
+{/snippet}
 
-  <div class="stage">
-    <svg
-      viewBox={`0 0 ${graph.width} ${graph.height}`}
-      class:idle={phase === 'idle'}
-      role="img"
-      aria-label={`computational graph for ${graph.label}`}
-    >
-      <!-- edges -->
-      {#each graph.edges as e (e.from + '-' + e.to + '-' + e.port)}
-        <path
-          d={edgePath(e)}
-          fill="none"
-          stroke={isEdgeActive(e) ? 'var(--ink-sea)' : isEdgeSelected(e) ? 'var(--ink-sun)' : 'var(--site-fg-muted)'}
-          stroke-width={isEdgeActive(e) || isEdgeSelected(e) ? 2.4 : 1.2}
-          opacity={isEdgeActive(e) || isEdgeSelected(e) ? 1 : 0.45}
-          style="cursor: pointer"
-          onclick={() => (selectedEdge = e)}
-          onkeydown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              selectedEdge = e;
-            }
-          }}
-          role="button"
-          tabindex="0"
-          aria-label={`Inspect edge from ${e.from} to ${e.to}`}
-        />
-      {/each}
-
-      <!-- nodes -->
-      {#each graph.nodes as n (n.id)}
-        {@const isActive = activeId === n.id}
-        {@const dataV = visibleData[n.id]}
-        {@const gradV = visibleGrad[n.id]}
-        <g transform={`translate(${n.x}, ${n.y})`}>
-          <rect
-            width="120"
-            height="44"
-            rx="8"
-            ry="8"
-            fill={n.op === 'leaf'
-              ? 'color-mix(in srgb, var(--ink-red) 14%, var(--demo-stage))'
-              : 'color-mix(in srgb, var(--ink-sea) 12%, var(--demo-stage))'}
-            stroke={isActive
-              ? 'var(--cta)'
-              : n.op === 'leaf'
-              ? 'var(--ink-red)'
-              : 'var(--ink-sea)'}
-            stroke-width={isActive ? 2.4 : 1.4}
-          />
-          <text
-            x="60"
-            y="14"
-            text-anchor="middle"
-            font-family="var(--font-mono)"
-            font-size="9.5"
-            fill="var(--site-fg-muted)"
-          >{n.label}</text>
-          <text
-            x="30"
-            y="32"
-            text-anchor="middle"
-            font-family="var(--font-mono)"
-            font-size="11.5"
-            font-weight="600"
-            fill="var(--ink-red)"
-          >{fmt(dataV)}</text>
-          <text
-            x="30"
-            y="42"
-            text-anchor="middle"
-            font-family="var(--font-mono)"
-            font-size="6.5"
-            fill="var(--site-fg-muted)"
-          >data</text>
-          <text
-            x="90"
-            y="32"
-            text-anchor="middle"
-            font-family="var(--font-mono)"
-            font-size="11.5"
-            font-weight="600"
-            fill="var(--ink-sea)"
-          >{fmt(gradV)}</text>
-          <text
-            x="90"
-            y="42"
-            text-anchor="middle"
-            font-family="var(--font-mono)"
-            font-size="6.5"
-            fill="var(--site-fg-muted)"
-          >grad</text>
-        </g>
-      {/each}
-    </svg>
-  </div>
-
-  <div class="controls">
-    <button type="button" onclick={stepForward} disabled={phase === 'bwd-done'}>
-      {#if phase === 'idle'}
-        ▶ start forward
-      {:else if phase === 'forward'}
-        ▶ step forward
-      {:else if phase === 'fwd-done'}
-        ◀ start backward
-      {:else if phase === 'backward'}
-        ◀ step backward
-      {:else}
-        done
-      {/if}
-    </button>
-    <button type="button" class="ghost" onclick={runAll}>run all</button>
-    <button type="button" class="ghost" onclick={reset}>reset</button>
-    <span class="phase">phase: <code>{phase}</code></span>
-  </div>
-
-  <details class="leaves">
-    <summary>edit leaf values</summary>
-    <div class="leaf-grid">
-      {#each graph.nodes.filter((n) => n.op === 'leaf' && n.editable) as n (n.id)}
-        <label class="leaf-field">
-          <span>{n.label}</span>
-          <input
-            type="number"
-            step="0.1"
-            value={leafValue(graph, n)}
-            oninput={(e) => setLeaf(graph, n.id, Number((e.target as HTMLInputElement).value))}
-          />
-        </label>
+<div class="widget" bind:this={widget}>
+  {#if show === 'build'}
+    <p class="try">Build <Tex math={formula.math} />. Pick an operation, then tap what goes into it.</p>
+    <div class="row">
+      <div class="chips">
+        {#each OPERATIONS as op (op.sign)}
+          <button type="button" class="pill" aria-label={op.name} aria-pressed={operation === op} disabled={full} onclick={() => pick(op)}><Tex math={op.math} /></button>
+        {/each}
+      </div>
+      <p class="round">Formula {round + 1} of {FORMULAS.length}</p>
+    </div>
+    {@render graph({ boxes: built, data: values, look: (name) => (name === first ? 'picked' : ''), press: full ? undefined : (name) => ({ says: name, ready: true, go: () => feed(name) }) })}
+    <div class="row">
+      <p class="status" role="status">
+        {#if note}
+          <span><Tex math={note.math} />{note.says.startsWith('.') ? '' : ' '}{note.says}</span>
+        {:else if first && !operation}
+          <span>What happens to <Tex math={first} />?</span>
+        {:else if operation && first}
+          <span><Tex math={`${first} ${operation.math} {}`} /> what? Tap the second one. The same box twice is fine.</span>
+        {:else if operation?.sign === 'tanh'}
+          tanh takes one box. Tap it.
+        {:else if operation}
+          <span><Tex math={operation.math} /> takes two boxes. Tap the first one.</span>
+        {:else}
+          Which operation comes first?
+        {/if}
+      </p>
+      <div class="chips">
+        <button type="button" class="button quiet" disabled={made.length === 0} onclick={() => start(round)}>Start over</button>
+        <button type="button" class="button plain" disabled={!full} onclick={() => start(round + 1)}>{round === FORMULAS.length - 1 ? 'Back to the first' : 'Next formula'}</button>
+      </div>
+    </div>
+  {:else if show === 'slopes'}
+    <p class="try">The number on a wire is its slope. Move <Tex math="a" />, <Tex math="b" /> and <Tex math="c" />. Which slopes change, and what do they follow?</p>
+    {@render graph({ boxes: PRODUCT.boxes, data: forward(PRODUCT.boxes, inputs), slopes: true, look: (name) => (name in inputs ? 'orange' : '') })}
+    <div class="sliders">
+      {#each NAMES as name (name)}
+        <label><span><Tex math={name} /> = <b class="orange">{plain(inputs[name])}</b></span><input type="range" min="-5" max="5" bind:value={inputs[name]} aria-label={name} /></label>
       {/each}
     </div>
-  </details>
-
-  {#if selectedEdge}
-    {@const info = edgeLocalDeriv(selectedEdge)}
-    {#if info}
-      <div class="inspector" role="region" aria-label="edge inspector">
-        <span class="ikey">edge</span>
-        <code class="iedge">
-          {graph.nodes.find((n) => n.id === selectedEdge!.from)!.label}
-          →
-          {graph.nodes.find((n) => n.id === selectedEdge!.to)!.label}
-        </code>
-        <code class="iformula">{info.formula}</code>
-        <button type="button" class="iclose" onclick={() => (selectedEdge = null)}>×</button>
-      </div>
-    {/if}
+  {:else}
+    <p class="try">
+      Tap your way back, starting at <Tex math={last} />. A box sends back its <span class="red">red number</span>, times the slope on the wire.
+    </p>
+    {@render graph({
+      boxes: all,
+      data: numbers,
+      grad: gradAfter(turns),
+      slopes: true,
+      sent: turns.at(-1),
+      look: (name) => (turns.includes(name) ? 'sent' : ''),
+      press: (name) => (all.find((b) => b.name === name)?.op ? { says: `Send back from ${name}`, ready: !turns.includes(name) && madeFrom(name, all).every((n) => turns.includes(n)), go: () => send(name) } : null),
+    })}
+    <div class="row">
+      <p class="status" role="status">
+        {#if !turn}
+          <span><Tex math={last} /> moves 1 for 1 with itself, so it starts with <b class="red">1</b>.</span>
+        {:else if turn.length === 2 && turn[0].from === turn[1].from}
+          <span><Tex math={turn[0].from} /> gets {plain(turn[0].brings)} along one wire and {plain(turn[1].brings)} along the other, <b class="red">{plain(turn[0].brings + turn[1].brings)}</b> in all.</span>
+        {:else}
+          <span>{#each turn as { from, sum }, i (from)}{i ? ', and ' : ''}<Tex math={from} /> gets <span class="sum">{sum}</span>{/each}.</span>
+        {/if}
+        {#if home}<span>Every box has its slope.</span>{/if}
+      </p>
+      <button type="button" class="button quiet" disabled={turns.length === 0} onclick={() => (turns = [])}>Start over</button>
+    </div>
   {/if}
-
-  <p class="hint">
-    Click <strong>step forward</strong> to fill <code>.data</code> at each node from
-    leaves to root. Then <strong>step backward</strong> to fill <code>.grad</code>
-    from root to leaves. Click any edge to read its local derivative.
-  </p>
 </div>
 
 <style>
   .widget {
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
-  }
-
-  .picker {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .pill {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg);
-    cursor: pointer;
-  }
-
-  .pill.active {
-    background: color-mix(in srgb, var(--ink-red) 14%, transparent);
-    border-color: var(--ink-red);
-  }
-
-  .stage {
-    background: var(--demo-stage, var(--site-surface));
-    border-radius: 12px;
-    padding: 0.3rem;
-    overflow: hidden;
-  }
-
-  .stage svg {
-    width: 100%;
-    height: auto;
-    display: block;
-  }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .controls button {
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    padding: 0.35rem 0.85rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--ink-red);
-    background: color-mix(in srgb, var(--ink-red) 12%, transparent);
-    color: var(--site-fg);
-    cursor: pointer;
-  }
-
-  .controls button.ghost {
-    border-color: var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg-muted);
-  }
-
-  .controls button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .phase {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    margin-left: auto;
-  }
-
-  .leaves summary {
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    padding: 0.3rem 0;
-  }
-
-  .leaf-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-    gap: 0.4rem;
-    padding-top: 0.4rem;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .round { font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .red { color: var(--ink-red-text); }
+  .orange { color: var(--ink-orange-text); }
+  b, .sum { font-variant-numeric: tabular-nums; }
 
-  .leaf-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
+  .graph {
+    position: relative;
+    height: 240px;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+    font-variant-numeric: tabular-nums;
   }
-
-  .leaf-field input {
-    font-family: var(--font-mono);
-    font-size: 0.92rem;
-    padding: 0.3rem 0.4rem;
-    border-radius: 6px;
-    border: 1px solid var(--site-border);
+  .graph.tall { height: 290px; }
+  .graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .wire { fill: none; stroke: color-mix(in srgb, var(--site-fg) 45%, var(--demo-stage)); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .wire.red { stroke: var(--ink-red); stroke-width: 3.5; }
+  .box, .slope { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; }
+  .box {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    min-width: 3rem;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.3rem 0.3rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-lg);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    line-height: 1.3;
+  }
+  .box:has(.sign) { padding-top: 0.6rem; }
+  .box.picked { border: 2.5px solid var(--river); }
+  .box.sent { border: 2.5px solid var(--ink-red); }
+  .box.open { background: color-mix(in srgb, var(--ink-sun) 28%, var(--demo-card)); }
+  .box.listed { border: 2.5px solid var(--ink-sea); }
+  .box.orange .data { color: var(--ink-orange-text); }
+  button.box { cursor: pointer; }
+  button.box:hover:enabled { border-color: var(--river); }
+  button.box:disabled { cursor: default; }
+  button.box:disabled:not(.sent) { border-style: dashed; }
+  /* On the narrowest phones, so that the slopes keep some room between the boxes. */
+  @media (max-width: 360px) {
+    .box { min-width: 2.5rem; padding-inline: 0.15rem; font-size: 0.9375rem; }
+  }
+  /* The operation sits on the lid of the box it made. */
+  .sign {
+    position: absolute;
+    top: -0.7rem;
+    padding: 0 0.45rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
     background: var(--site-surface);
-    color: var(--site-fg);
-  }
-
-  .inspector {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.8rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--ink-sun) 14%, transparent);
-    border-left: 3px solid var(--ink-sun);
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    flex-wrap: wrap;
-  }
-
-  .ikey {
-    text-transform: uppercase;
-    font-size: 0.66rem;
-    letter-spacing: 0.12em;
-    color: var(--site-fg-muted);
-  }
-
-  .iedge {
-    color: var(--ink-red);
+    font-size: 0.875rem;
     font-weight: 600;
+    line-height: 1.35;
   }
+  .box strong { min-height: 1.3em; color: var(--ink-red-text); }
+  .slope { padding: 0 0.25rem; border-radius: var(--radius-sm); background: var(--demo-stage); font-size: 0.9375rem; }
+  .slope.red { font-weight: 700; }
 
-  .iformula {
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
+  .status { display: flex; flex-wrap: wrap; gap: 0 0.6rem; flex: 1 1 16rem; min-height: 3.2rem; align-content: center; }
+  .sum { white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+  .pill {
+    min-width: 3.25rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
     font-weight: 600;
-  }
-
-  .iclose {
-    margin-left: auto;
-    border: none;
-    background: none;
-    color: var(--site-fg-muted);
-    font-size: 1.1rem;
     cursor: pointer;
-    line-height: 1;
   }
+  .pill:hover:enabled { border-color: var(--river); }
+  .pill:disabled { border-color: var(--site-border); color: var(--site-fg-muted); cursor: default; }
+  .pill[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
+  .sliders { display: grid; gap: 0.25rem 1.5rem; }
+  .sliders label { display: grid; grid-template-columns: 4rem 1fr; align-items: center; }
+  @media (min-width: 640px) {
+    .sliders { grid-template-columns: repeat(3, 1fr); }
   }
-
-  .hint code {
-    font-family: var(--font-mono);
-    font-size: 0.86em;
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    padding: 0.05em 0.3em;
-    border-radius: 4px;
+  @media (prefers-reduced-motion: no-preference) {
+    .wire { transition: stroke var(--motion-fast) var(--ease-out); }
   }
 </style>

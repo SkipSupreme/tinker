@@ -1,312 +1,131 @@
 <script lang="ts">
   /**
-   * ForwardVsReverseRaceTrack — M12.5. Race forward-mode vs reverse-mode
-   * autodiff by edge-visit count. Forward-mode: one sweep per input (n).
-   * Reverse-mode: one sweep per output (m). For neural-net losses,
-   * m = 1 and n is in the millions → reverse-mode wins by a factor of n.
+   * Two ways to get the slope of every weight, in real time: nudge the weights one
+   * by one, or make one trip back. Both get to run the network 60 times a second.
    */
+  import { prefersStillness } from '../../lib/celebrate';
 
-  let n = $state(10); // input dimension
-  let m = $state(10); // output dimension
-  let lossMode = $state(false); // toggle pins m = 1
+  const PER_SECOND = 60;
+  /** The last one is the transformer at the end of the course. */
+  const SIZES = [1, 10, 1000, 206_016];
+  const STEPS = 2000;
 
-  // A "DAG" cost per single sweep — pretend the underlying graph has E edges
-  const E = 100;
+  let weights = $state(1000);
+  let seconds = $state(0);
+  let racing = $state(false);
 
-  const mEff = $derived(lossMode ? 1 : m);
-
-  // Cost = sweeps × edges
-  const fwdCost = $derived(n * E);
-  const revCost = $derived(mEff * E);
-
-  // Bar widths: normalize to the larger cost
-  const maxCost = $derived(Math.max(fwdCost, revCost, 1));
-  const fwdPct = $derived((fwdCost / maxCost) * 100);
-  const revPct = $derived((revCost / maxCost) * 100);
-
-  const ratio = $derived(revCost === 0 ? 1 : fwdCost / revCost);
-  const winner = $derived<'forward' | 'reverse' | 'tie'>(
-    fwdCost < revCost ? 'forward' : revCost < fwdCost ? 'reverse' : 'tie',
+  const lanes = $derived(
+    [
+      { says: 'Nudge every weight', cost: 'up and down, so 2 runs for each', runs: 2 * weights, ink: 'red' },
+      { says: 'One trip back', cost: '1 run forward, and the trip costs about 2 more', runs: 3, ink: 'teal' },
+    ].map((lane) => ({ ...lane, done: Math.min(lane.runs, Math.floor(seconds * PER_SECOND + 1e-6)) })),
   );
+  const [nudging, back] = $derived(lanes);
+  const wait = $derived(nudging.runs / PER_SECOND);
+  const over = $derived(lanes.every((lane) => lane.done === lane.runs));
+
+  const count = (n: number) => n.toLocaleString('en-US');
+  function clock(s: number): string {
+    if (s < 10) return `${s.toFixed(s < 1 ? 2 : 1)} seconds`;
+    if (s < 90) return `${Math.round(s)} seconds`;
+    const minutes = Math.round(s / 60);
+    return minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  }
+
+  $effect(() => {
+    if (!racing) return;
+    const start = performance.now();
+    let frame = requestAnimationFrame(function run(now) {
+      seconds = Math.max(0, now - start) / 1000;
+      if (over) racing = false;
+      else frame = requestAnimationFrame(run);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  function go() {
+    if (racing) return void (racing = false);
+    // Someone who asked for less motion sees how things stand after five seconds.
+    if (prefersStillness()) seconds = Math.min(5, Math.max(wait, 0.05));
+    else [seconds, racing] = [0, true];
+  }
+  function pick(next: number) {
+    [weights, seconds, racing] = [next, 0, false];
+  }
 </script>
 
 <div class="widget">
-  <header>
-    <div class="title">forward-mode vs reverse-mode autodiff</div>
-    <label class="toggle">
-      <input type="checkbox" bind:checked={lossMode} />
-      <span>loss-function mode (pins <code>m = 1</code>)</span>
-    </label>
-  </header>
-
-  <div class="sliders">
-    <label class="slider-field">
-      <span class="slider-label">n = {n} <em>inputs</em></span>
-      <input type="range" min="1" max="100" bind:value={n} />
-    </label>
-    <label class="slider-field" class:disabled={lossMode}>
-      <span class="slider-label">
-        m = {mEff} <em>outputs</em>
-        {#if lossMode}<span class="locked">locked</span>{/if}
-      </span>
-      <input type="range" min="1" max="100" bind:value={m} disabled={lossMode} />
-    </label>
+  <p class="try">How many weights does the network have? Pick, and race.</p>
+  <div class="chips" role="group" aria-label="Number of weights">
+    {#each SIZES as size (size)}
+      <button type="button" class="chip" aria-pressed={size === weights} onclick={() => pick(size)}>{count(size)}</button>
+    {/each}
   </div>
 
-  <div class="bars">
-    <div class="bar-row">
-      <span class="bar-label" class:win={winner === 'forward'}>
-        forward-mode (n sweeps)
-      </span>
-      <div class="track">
-        <div class="bar fwd" style="width: {fwdPct}%"></div>
+  <div class="lanes">
+    {#each lanes as { says, cost, runs, done, ink } (says)}
+      <div class="lane">
+        <p><b>{says}</b> <span class="muted">{cost}</span></p>
+        <div class="track"><div style:width="{(100 * done) / runs}%" style:background="var(--ink-{ink})"></div></div>
+        <p class="muted"><span class="number">{count(done)}</span> of {count(runs)} runs</p>
       </div>
-      <span class="cost">{fwdCost.toLocaleString()} edge visits</span>
-    </div>
-    <div class="bar-row">
-      <span class="bar-label" class:win={winner === 'reverse'}>
-        reverse-mode (m sweeps)
-      </span>
-      <div class="track">
-        <div class="bar rev" style="width: {revPct}%"></div>
-      </div>
-      <span class="cost">{revCost.toLocaleString()} edge visits</span>
-    </div>
+    {/each}
   </div>
 
-  <div class="verdict tone-{winner}">
-    {#if winner === 'forward'}
-      <strong>forward-mode wins by {(1 / ratio).toFixed(1)}×</strong>
-      <p>n &lt; m: there are fewer inputs to sweep over than outputs, so propagating one input forward at a time is cheaper.</p>
-    {:else if winner === 'reverse'}
-      <strong>reverse-mode wins by {ratio.toFixed(1)}×</strong>
-      <p>
-        m &lt; n: there are fewer outputs to sweep over than inputs, so seeding
-        each output and walking back is cheaper.
-        {#if lossMode}
-          For a neural network loss, m = 1 and n can be in the millions — reverse
-          mode is the only practical option, often by a factor of <code>n</code>.
-        {/if}
-      </p>
-    {:else}
-      <strong>tied</strong>
-      <p>n = m. Either direction does the same amount of work.</p>
-    {/if}
+  <div class="row">
+    <button type="button" class="button plain" onclick={go}>{racing ? 'Stop' : 'Race'}</button>
+    <p class="status" role="status" aria-busy={racing}><span>
+      {#if over && weights === 1}
+        Nudging wins. With one weight there's nothing to save.
+      {:else if over}
+        Nudging took {clock(wait)}. The trip back took {clock(back.runs / PER_SECOND)}.
+      {:else if seconds > 0}
+        The trip back has every slope. Nudging has <span class="number">{clock(wait - seconds)}</span> to go.
+      {:else}
+        Either way, the network runs {PER_SECOND} times a second.
+      {/if}
+      {#if weights === SIZES.at(-1) && seconds > 0}
+        And that's one step of training. All {count(STEPS)} would take {Math.round((STEPS * wait) / 86_400)} days.
+      {/if}
+    </span></p>
   </div>
-
-  <p class="hint">
-    Both algorithms compute the same Jacobian. They differ in <strong>which
-    direction they traverse the graph</strong>. Forward needs one sweep per input
-    column; reverse needs one sweep per output row. Whichever dimension is
-    smaller, that direction wins. Deep learning has loss functions: m = 1,
-    n = parameters. Reverse-mode is the entire reason gradient descent on huge
-    networks is feasible.
-  </p>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .muted { font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .number { font-variant-numeric: tabular-nums; }
 
-  header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
-  }
-
-  .title {
-    font-family: var(--font-body);
-    font-size: 0.92rem;
-    font-weight: 600;
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .chip {
+    min-width: 3.25rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
-  }
-
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
+    font-weight: 600;
     cursor: pointer;
   }
+  .chip:hover { border-color: var(--river); }
+  .chip[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .toggle code {
-    font-family: var(--font-mono);
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    padding: 0.05em 0.3em;
-    border-radius: 4px;
-    color: var(--ink-red);
-  }
+  .lanes { display: grid; gap: 1rem; padding: 1rem; border-radius: var(--radius-lg); background: var(--demo-stage); }
+  .lane { display: grid; gap: 0.35rem; }
+  .lane b { margin-right: 0.4rem; }
+  .track { height: 1.25rem; border-radius: var(--radius-pill); background: var(--site-surface); box-shadow: inset 0 0 0 1px var(--input-border); overflow: hidden; }
+  .track div { height: 100%; }
 
-  .sliders {
-    display: flex;
-    gap: 1.5rem;
-    flex-wrap: wrap;
-  }
-
-  .slider-field {
-    flex: 1 1 10rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .slider-field.disabled {
-    opacity: 0.5;
-  }
-
-  .slider-label {
-    font-family: var(--font-mono);
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: var(--site-fg);
-  }
-
-  .slider-label em {
-    color: var(--site-fg-muted);
-    font-style: normal;
-    font-weight: 400;
-  }
-
-  .locked {
-    margin-left: 0.4rem;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--ink-coral);
-  }
-
-  .slider-field input[type='range'] {
-    width: 100%;
-    accent-color: var(--ink-sea);
-  }
-
-  .bars {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
-
-  .bar-row {
-    display: grid;
-    grid-template-columns: 12rem 1fr 9rem;
-    align-items: center;
-    gap: 0.7rem;
-  }
-
-  .bar-label {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-
-  .bar-label.win {
-    color: var(--cta);
-    font-weight: 600;
-  }
-
-  .track {
-    height: 22px;
-    background: color-mix(in srgb, var(--site-fg) 6%, var(--site-surface));
-    border-radius: 6px;
-    overflow: hidden;
-  }
-
-  .bar {
-    height: 100%;
-    border-radius: 6px;
-    transition: width 220ms ease;
-  }
-
-  .bar.fwd {
-    background: linear-gradient(90deg, var(--ink-coral), color-mix(in srgb, var(--ink-coral) 70%, var(--ink-sun)));
-  }
-
-  .bar.rev {
-    background: linear-gradient(90deg, var(--ink-sea), color-mix(in srgb, var(--ink-sea) 70%, var(--ink-teal)));
-  }
-
-  .cost {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-
-  .verdict {
-    padding: 0.7rem 0.9rem;
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .verdict.tone-reverse {
-    background: color-mix(in srgb, var(--ink-sea) 14%, transparent);
-    border-left: 3px solid var(--ink-sea);
-  }
-
-  .verdict.tone-forward {
-    background: color-mix(in srgb, var(--ink-coral) 14%, transparent);
-    border-left: 3px solid var(--ink-coral);
-  }
-
-  .verdict.tone-tie {
-    background: color-mix(in srgb, var(--site-fg) 6%, transparent);
-    border-left: 3px solid var(--site-fg-muted);
-  }
-
-  .verdict strong {
-    font-family: var(--font-body);
-    font-size: 0.92rem;
-    color: var(--site-fg);
-  }
-
-  .verdict p {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.84rem;
-    line-height: 1.55;
-    color: var(--site-fg);
-  }
-
-  .verdict code {
-    font-family: var(--font-mono);
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    padding: 0.05em 0.3em;
-    border-radius: 4px;
-    color: var(--ink-red);
-  }
-
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    line-height: 1.55;
-  }
-
-  @media (max-width: 580px) {
-    .bar-row {
-      grid-template-columns: 1fr;
-      gap: 0.2rem;
-    }
-    .cost {
-      text-align: left;
-    }
-  }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.25rem; }
+  .status { flex: 1 1 18rem; min-height: 3.2rem; display: grid; align-content: center; }
 </style>

@@ -1,8 +1,8 @@
 ---
 title: Walk it backward
 module: m12-backpropagation
-summary: The backward pass is the forward pass in reverse. Seed the root with grad 1, walk the graph upstream, and use each edge's local derivative to distribute one number per node. The order matters more than anyone tells you.
-estimatedMinutes: 16
+summary: Start at the last box with a 1 and go back over every wire once. When you get to the front, every box knows its slope. The one thing that can go wrong is the order.
+estimatedMinutes: 21
 order: 2
 prereqs:
   - draw-the-graph
@@ -12,176 +12,173 @@ conceptsCovered:
   - gradient-accumulation
   - topological-sort
   - reverse-mode-autodiff
+transformer: "The code that trains your model never sorts a graph. The model is the same at every step, so the order was worked out once and written down by hand: the output layer first, then block 4 down to block 1, and the embeddings last."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import GraphForgeBackprop from '../../components/demos/GraphForgeBackprop.svelte';
 import TopoSortWalkthrough from '../../components/demos/TopoSortWalkthrough.svelte';
 
-<Step title="Seed the root with grad 1">
-The forward pass filled in <code>.data</code> at every node. The backward pass fills in <code>.grad</code> at every node — where <code>.grad</code> at a node means *the partial derivative of the final output with respect to that node*.
+<Step title="Start at the end">
+Last lesson you put a slope on every wire. Now you want one for every box. How far does $f$ move when that box goes up by 1? For one of them you know the answer already. When $f$ goes up by 1, $f$ goes up by 1.
 
-Start at the root. The root's gradient with respect to itself is, by definition, $1$:
+<GraphForgeBackprop client:visible show="back" />
 
-$$
-\frac{\partial L}{\partial L} = 1.
-$$
+The red number is the box's **gradient**, the slope of the last box when this one moves. Every box did the same small job when its turn came. It took its own red number, multiplied it by the slope on the wire, and handed the result to the box at the other end. That's the chain rule, one wire at a time.
 
-That is the seed. Now walk the graph in reverse. At each node, you have an *upstream* gradient (the grad of the loss w.r.t. this node, which downstream nodes have already deposited). You use the *local* derivative on each incoming edge to push a contribution back to that parent:
+You can check any of them with a nudge. Take $a$ from 2 to 2.01. Then $e$ goes from $-1$ to $-0.99$, and $f$ from $-10$ to $-9.9$. That's up 0.1 for a nudge of 0.01, so 10 for each unit.
 
-$$
-\boxed{\;\text{grad}_{\text{parent}} \mathrel{+}= \text{grad}_{\text{this}} \cdot \frac{\partial \text{this}}{\partial \text{parent}}\;}
-$$
-
-The `+=` is not a typo. We will see why in two minutes.
-</Step>
-
-<Step title="Run it on the (a+b)·c graph">
-Below is the same widget from the previous lesson. Make sure you are on the **(a + b) · c** preset and click **step forward** four times until every node has a <code>.data</code> value. Then click **start backward** and step through.
-
-<GraphForgeBackprop client:visible />
-
-The backward sweep visits nodes in *reverse* topological order: $f$ first, then $c$ and $e$, then $a$ and $b$.
-
-- Seed: $\text{grad}[f] = 1$.
-- Visit $f$ (which is $e \cdot c$). Edge to $e$ has local derivative $c = 10$, so $\text{grad}[e] \mathrel{+}= 1 \cdot 10 = 10$. Edge to $c$ has local derivative $e = -1$, so $\text{grad}[c] \mathrel{+}= 1 \cdot (-1) = -1$.
-- Visit $e$ (which is $a + b$). Both incoming edges have local derivative $1$. So $\text{grad}[a] \mathrel{+}= 10 \cdot 1 = 10$ and $\text{grad}[b] \mathrel{+}= 10 \cdot 1 = 10$.
-
-Read the final grads off the widget. They are the partial derivatives of $f$ with respect to each input.
+This trip is the **backward pass**. It went over each wire once, and it left a slope at every box.
 </Step>
 
 <StepCheck
   id="walk-it-backward#df-by-da-on-a-plus-b-times-c"
-  title="Pick a leaf"
-  prompt="∂f/∂a = "
-  answer={10}
-  tolerance={0.01}
-  hint="Run the backward pass. The grad on node `a` tells you ∂f/∂a directly. With c = 10, the chain rule gives ∂f/∂a = ∂f/∂e · ∂e/∂a = 10 · 1 = 10."
+  title="All the way to a"
+  prompt="$\frac{\partial f}{\partial a} =$"
+  answer={-3}
+  hint="Two wires lead from $a$ to $f$, one into the + and one into the ×. What is the slope on each?"
+  why="The wire into the + has slope 1. The wire into the × has the other number on it, which is $c$. So $-3 \times 1 = -3$."
+  mistakes={{
+    5: "That's $a + b$. It's the number on the wire from $c$, so it's the slope for $c$.",
+    1: "That's the first wire, into the +. There's a × on the way as well.",
+    "-15": "That's $f$ itself. You want to know how far it moves when $a$ goes up by 1.",
+  }}
 >
-With $a = 2, b = -3, c = 10$, run the backward pass.
+$f = (a + b) \times c$, with $a = 4$, $b = 1$ and $c = -3$.
 
-**What is $\partial f / \partial a$?**
+**What is the slope of $f$ when $a$ moves?**
 </StepCheck>
 
 <StepCheck
   id="walk-it-backward#df-by-db-on-a-plus-b-times-c"
-  title="And the sibling"
-  prompt="∂f/∂b = "
-  answer={10}
-  tolerance={0.01}
-  hint="Same logic: ∂f/∂b = ∂f/∂e · ∂e/∂b = 10 · 1 = 10. Addition copies the upstream gradient to both inputs equally."
+  title="No arithmetic needed"
+  prompt="$\frac{\partial f}{\partial b} =$"
+  answer={7}
+  hint="Picture the graph. $a$ and $b$ go into the same box. What does that box do with a number on its way back?"
+  why="$a$ and $b$ feed the same +, and a + hands what it gets to both sides, unchanged. Whatever reaches $a$ also reaches $b$."
+  mistakes={{
+    1: "That's the slope on the wire from $b$ into the +. What arrives at the + still has to be multiplied by it.",
+    0: "$b$ feeds the same + that $a$ does. If one of them can move $f$, so can the other.",
+    3.5: "They don't share it. Each side of a + gets the whole number.",
+  }}
 >
-**What is $\partial f / \partial b$?**
+In $f = (a + b) \times c$, somebody found that the slope of $f$ when $a$ moves is 7. They didn't write down any of the numbers that went in.
 
-Read it off the widget, or compute it the same way.
+**What is the slope of $f$ when $b$ moves?**
 </StepCheck>
 
-<Step title="The pattern, in one phrase">
-Two patterns you should now feel in your fingers, because they will repeat at every node of every backward pass for the rest of this course:
+<Step title="Through a neuron">
+Here's a neuron with one input. A weight, times the input, plus a bias, through a tanh. The numbers are from a lecture by Andrej Karpathy, and the bias looks odd for a reason.
 
-- An **addition** node copies the upstream gradient to all of its inputs unchanged.
-- A **multiplication** node *swaps and scales*: the gradient that flows back to $x$ is *upstream times the value of the other parent*. (Read that twice.)
+<GraphForgeBackprop client:visible show="back" walk="neuron" />
 
-That is half of all the cases in micrograd. The other half ($\text{tanh}$, $\exp$, $\text{relu}$, power) all follow the same template: $\text{upstream} \cdot \text{local}$, where the local is something you can compute from the parent's data.
-</Step>
+With that bias, what comes out of the tanh is $\frac{1}{\sqrt 2}$, about 0.71. Its square is exactly a half, so the slope of the tanh is $1 - 0.5 = 0.5$, and you can do the rest in your head.
 
-<Step title="Run a neuron backward">
-Switch the widget to the **neuron** preset above. Step all the way forward, then all the way backward. At the end, every leaf carries its own gradient.
-
-The interesting one is $w_1$. With $x_2 = 0$, the bottom branch contributes nothing, so the backward pass through the upper branch alone determines $\partial o / \partial w_1$. The math (which the widget agrees with):
-
-$$
-\frac{\partial o}{\partial n} = 1 - \tanh^2(n) = 1 - 0.5 = 0.5.
-$$
-
-Then $\partial o / \partial(x_1 w_1) = 0.5$ (addition copies). Then $\partial o / \partial w_1 = 0.5 \cdot x_1 = 0.5 \cdot 2 = 1.0$ (multiplication swaps).
-
-Karpathy chose the bias $b \approx 6.8814$ specifically so that $n \approx 0.8814$ and $\tanh(n) \approx 0.7071$, which makes $1 - \tanh^2(n) = 0.5$ exactly. Tidy numbers in service of clean intuition.
+Now read the red numbers as advice. Raise the weight a little and the neuron's output goes up by the same little bit. Raise the bias and it goes up half as fast. If a neuron has to say more, that's how much each of them can do about it.
 </Step>
 
 <StepCheck
   id="walk-it-backward#neuron-grad-w1"
-  title="Read one neuron-leaf grad"
-  prompt="∂o/∂w₁ = "
+  title="A slope for a weight"
+  prompt="$\frac{\partial o}{\partial w_1} =$"
   answer={1}
-  tolerance={0.05}
-  hint="∂o/∂w₁ = (1 − tanh²(n)) · x₁ · 1 = 0.5 · 2 = 1.0. Run the backward pass in the widget to confirm."
+  hint="Start with a 1 at $o$ and walk back to $w_1$. You go through the tanh, then through a + or two, then through a ×."
+  why="$1 \times 0.5$ through the tanh. Each + passes that on. Then the wire from $w_1$ has the other number on it, which is $x_1 = 2$, and $0.5 \times 2 = 1$."
+  mistakes={{
+    0.5: "That's what arrives at the product $w_1 x_1$. There's one more wire to go, and it has $x_1$ on it.",
+    "-1.5": "That's the slope for $x_1$. On the wire from $w_1$ the slope is the *other* number, which is 2.",
+    2: "That's the last wire. The tanh is on the way too, and it halves everything that goes through.",
+  }}
 >
-For the one-neuron preset, **what is $\partial o / \partial w_1$?**
+A neuron puts out $o = \tanh(w_1 x_1 + w_2 x_2 + b)$. Its inputs are $x_1 = 2$ and $x_2 = 0$, and its weights are $w_1 = -3$ and $w_2 = 1$. With its bias, it's at a spot where the tanh has a slope of 0.5.
+
+**What is the slope of $o$ when $w_1$ moves?**
 </StepCheck>
 
-<Step title="When one node is used twice: the diamond">
-Switch to the **a · a** preset and step forward. With $a = 3$, the result is $9$. Easy.
+<Step title="A box that is used twice">
+Now $a \times a$, where the same box is on both sides of the ×. You know what has to come out, because the slope of $a^2$ is $2a$.
 
-Now step backward. Seed $\text{grad}[f] = 1$. Visit $f$ (which is $a \cdot a$). The edge from $a$ as "left parent" gets local derivative *right parent's data* $= a = 3$. The edge from $a$ as "right parent" gets *left parent's data* $= a = 3$. Both contributions go to **the same node** $a$.
+<GraphForgeBackprop client:visible show="back" walk="square" />
 
-If we wrote `a.grad = upstream * other.data` (i.e., overwrote), the second contribution would clobber the first and we would get $\text{grad}[a] = 3$. That is wrong: $f(a) = a^2$, so $\partial f / \partial a = 2a = 6$.
+Two wires lead into $a$, and something came back along each. The two add up, for the same reason that paths added up in Module 6. When $a$ moves, it moves both sides of the product.
 
-The `+=` saves the day. Both contributions add, and we get the correct $\text{grad}[a] = 3 + 3 = 6$. This is the entire reason `_backward` is written with `+=` and not `=` inside the engine. Every reused node, every weight-tied layer, every diamond graph: same fix.
+So when a number arrives at a box, it goes on top of what's there. In code that's
+
+```python
+a.grad += 3    # and later, again
+a.grad += 3
+```
+
+With `=` in place of `+=`, the second 3 would replace the first one, and $a$ would end up with half of its slope. Nothing would crash. The network would learn badly, and you'd spend a week finding out why.
 </Step>
 
-<Step title="When the visit order is wrong: the diamond, dramatized">
-The `+=` only works if everyone *gets a chance to contribute*. That requires each node to be visited *after* every child that pushes gradient into it. The right order is the **reverse topological order**: root first, every parent after all its children.
-
-The widget below has a richer diamond:
-
-$$
-a = 2, \quad b = a + 1, \quad c = a \cdot 3, \quad d = b \cdot c.
-$$
-
-So $b = 3$, $c = 6$, $d = 18$. The correct $\partial d / \partial a = 15$ (you can derive this in your head: $d = (a+1)(3a) = 3a^2 + 3a$, so $d' = 6a + 3 = 15$ at $a = 2$).
+<Step title="Who goes first?">
+So far the order looked after itself. Here's a graph where it doesn't. $a$ feeds two boxes, and those two meet again in $d$.
 
 <TopoSortWalkthrough client:visible />
 
-Place the visit order in any order you like and click **run all**. If you place $a$ before $b$ or $c$, watch what happens — the widget will tell you which path's contribution got lost and why. Then try the right order ($d$ first, then $b$ and $c$ in either order, then $a$ last) and watch grad[a] hit $15$.
-</Step>
+Let $a$ go when only $b$ has sent it something, and it passes on 6. Then the 8 from $c$ arrives, and $a$ has had its turn. The number in $a$ ends up right, 14, and $x$ never hears about more than 6 of it.
 
-<Step title="Topological sort">
-The fix is a single piece of bookkeeping: before you start the backward pass, sort the nodes so each node comes after all of its descendants. That ordering is called a **topological sort**, and it is what every autograd library — micrograd, PyTorch, JAX — runs in some form before reverse-mode autodiff.
+**A box has to wait for every box that was made from it.** Here that leaves two orders that work, $d$, $b$, $c$, $a$ and $d$, $c$, $b$, $a$. ($b$ and $c$ have nothing to do with each other, so they can go in either order.)
 
-The standard recipe is depth-first search from the root with a visited set:
-
-```python
-def build_topo(root):
-    order, visited = [], set()
-    def visit(v):
-        if v in visited: return
-        visited.add(v)
-        for p in v._prev: visit(p)
-        order.append(v)
-    visit(root)
-    return order
-```
-
-Then `backward()` is:
-
-```python
-def backward(root):
-    order = build_topo(root)
-    root.grad = 1.0
-    for v in reversed(order):
-        v._backward()  # pushes contributions to parents using +=
-```
-
-Two lines of machinery and the diamond gives 15 every time. The next lesson is writing exactly this.
+If you'd like to check the 42, write everything in terms of $x$. Then $d = (3x + 1) \times 6x = 18x^2 + 6x$, and its slope is $36x + 6$.
 </Step>
 
 <StepCheck
   id="walk-it-backward#diamond-grad-at-a"
-  title="Sanity-check the diamond"
-  prompt="∂d/∂a = "
+  title="Two ways back"
+  prompt="$\frac{\partial d}{\partial a} =$"
   answer={15}
-  tolerance={0.05}
-  hint="Place d first, then b and c, then a last. Click run all. The grad on a comes out to 15. The math: d = (a+1)·(3a) = 3a² + 3a, so ∂d/∂a = 6a + 3 = 15 at a = 2."
+  hint="$a$ can move $d$ through $b$ and through $c$. Work out $b$ and $c$ first, then see what comes back along each way."
+  why="$b = 3$ and $c = 6$. Through $b$ comes $6 \times 1 = 6$, and through $c$ comes $3 \times 3 = 9$. They add up."
+  mistakes={{
+    6: "That's what comes back through $b$. $c$ was made from $a$ as well.",
+    9: "That's what comes back through $c$. $b$ was made from $a$ as well.",
+    18: "That's $d$ itself. You want to know how far it moves when $a$ goes up by 1.",
+    54: "You multiplied the two ways. Multiply along one way, and add the ways up.",
+  }}
 >
-For the diamond graph above, in the correct visit order, **what is $\partial d / \partial a$?**
+$b = a + 1$ and $c = 3a$, and then $d = b \times c$. Right now $a = 2$.
+
+**What is the slope of $d$ when $a$ moves?**
 </StepCheck>
 
-<Step title="What you now know how to do">
-You have walked three graphs backward by hand: a small product, a full neuron, and the diamond that exposes the `+=` and topological-sort bookkeeping.
+<Step title="Let the computer find the order">
+You can see whose turn it is by looking. A program needs a rule that works for any graph, and there's a short one. To visit a box, first visit everything it was made from, and then put it on the list.
 
-That walk has a name: **reverse-mode automatic differentiation**. The chain rule, factored across a graph, computed in one sweep, accumulating sums along shared subexpressions. It is what every deep learning library calls `backward()`. It is the algorithm that puts the rest of this course on the hot path.
+<TopoSortWalkthrough client:visible show="search" />
 
-The next lesson stops walking by hand. You write the code that does the walk — the `Value` class, the per-op `_backward` closures, the topo sort — and test it against PyTorch.
+`_prev` holds the boxes that a box was made from. They all get on the list before it does. So if you read the list from the end, each box comes after all the boxes that were made from it, and that's what the walk back needs.
+
+`seen` is there because two boxes were made from $a$, and it should only be listed once.
+
+An order like this is a **topological order**, and the search that finds it is a **topological sort**. PyTorch does the same job when you call `backward()`.
+</Step>
+
+<StepChoice
+  id="walk-it-backward#which-order-works"
+  title="Whose turn is it?"
+  single
+  hint="For each box, ask which boxes were made from it. It can't go until all of those have."
+  why="$u$ was used for $v$ and for $L$, so it has to wait for both of them. Then $x$ waits for $u$."
+>
+You compute $u = 3x$, then $v = u^2$, then $L = u \times v$. Now the slopes have to come back from $L$.
+
+**In which order should the boxes send theirs?**
+
+<Choice why="$v$ was made from $u$. If $u$ goes before $v$, it leaves without what $v$ was going to send it.">$L$, $u$, $v$, $x$</Choice>
+<Choice correct>$L$, $v$, $u$, $x$</Choice>
+<Choice why="That's the order for working out the numbers. $x$ would have to send a slope that nobody has given it yet.">$x$, $u$, $v$, $L$</Choice>
+<Choice why="$L$ does go first. After that it still matters, because $u$ has to wait for $v$.">Any order, as long as $L$ goes first</Choice>
+</StepChoice>
+
+<Step title="It has a name">
+What you've been doing is **reverse-mode automatic differentiation**. Reverse, because it starts at the end. Automatic, because nobody had to work out a formula for the slope of the whole thing. Every box took care of its own wires. Do it to a neural network and people call it **backpropagation**, or backprop.
+
+It was found more than once, by people who weren't thinking about neural networks. Seppo Linnainmaa remembers the idea arriving on a sunny afternoon in a Copenhagen park in 1970, as a way to keep track of rounding errors. Gerardi Ostrowski had used it in chemical engineering about five years before that. Andreas Griewank [tracked them down](https://ems.press/books/dms/251/4949).
+
+You've got all of it now. A 1 at the end, the slope on each wire, `+=`, and an order. Next you write it in Python, and it comes to about 85 lines.
 </Step>

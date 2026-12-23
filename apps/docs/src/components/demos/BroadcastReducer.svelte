@@ -1,412 +1,190 @@
 <script lang="ts">
   /**
-   * BroadcastReducer — M12.4. Forward: bias vector `b` broadcasts across
-   * a batch matrix `X`. Backward: dY has the same shape as Y; to push the
-   * gradient back into `b`, the learner must sum over the axes that were
-   * broadcast. Pick the wrong axis and you get a visible shape mismatch.
+   * What became of the += once everything is a table. A whole batch shares its
+   * weights, so every row of it pays into the same gradients.
+   *   weights  tap a box of dW and see the products it adds up, one from each row
+   *   bias     two ways to add up dY, and the one batch size at which the wrong way fits
    */
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { plain } from './algebra';
 
-  // Shapes are intentionally small so we can display real numbers.
-  let N = $state(3); // batch
-  let M = $state(4); // features
-
-  // Lock to friendly sizes
-  function setN(v: number) { N = Math.max(1, Math.min(6, Math.round(v))); randomize(); }
-  function setM(v: number) { M = Math.max(1, Math.min(6, Math.round(v))); randomize(); }
-
-  // Random-ish but stable values (seeded by a counter)
-  let seed = $state(0);
-  function randomize() {
-    seed = (seed + 1) % 1000;
+  interface Props {
+    show?: 'weights' | 'bias';
   }
+  const { show = 'weights' }: Props = $props();
 
-  function rnd(i: number): number {
-    // small deterministic pseudo-random in [-1, 1]
-    const x = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453;
-    return Math.round((x - Math.floor(x) - 0.5) * 2 * 100) / 100;
-  }
+  let widget: HTMLDivElement;
+  const inBrackets = (n: number) => (n < 0 ? `(${plain(n)})` : plain(n));
+  const add = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 
-  const dY = $derived(
-    Array.from({ length: N }, (_, i) =>
-      Array.from({ length: M }, (_, j) => rnd(i * 17 + j * 31)),
-    ),
-  );
-
-  // The bias shape is (M,). dL/db should have shape (M,) too.
-  // That requires summing dY over axis 0 (the batch axis).
-
-  type Axis = 'none' | '0' | '1' | 'both';
-  let pick = $state<Axis>('none');
-
-  function sumOver(arr: number[][], axis: '0' | '1' | 'both'): number[][] | number[] | number {
-    if (axis === '0') {
-      const out: number[] = Array(arr[0].length).fill(0);
-      for (let i = 0; i < arr.length; i++)
-        for (let j = 0; j < arr[0].length; j++) out[j] += arr[i][j];
-      return out.map((x) => Math.round(x * 100) / 100);
-    }
-    if (axis === '1') {
-      return arr.map(
-        (row) => Math.round(row.reduce((a, b) => a + b, 0) * 100) / 100,
-      );
-    }
-    let s = 0;
-    for (const row of arr) for (const v of row) s += v;
-    return Math.round(s * 100) / 100;
-  }
-
-  const result = $derived.by(() => {
-    if (pick === 'none') return null;
-    return sumOver(dY, pick);
+  // --- weights: a batch of 3 through a layer with 2 inputs and 2 outputs
+  const X = [[2, 1], [-1, 3], [0, 2]];
+  const DY = [[1, -2], [3, 0], [-1, 4]];
+  /** The four boxes of dW. Box i, j belongs to the weight from input i to output j, and adds up one product for each row. */
+  const BOXES = [[0, 0], [0, 1], [1, 0], [1, 1]].map(([i, j]) => {
+    const pieces = X.map((x, row) => [x[i], DY[row][j]]);
+    return { i, j, pieces, total: add(pieces.map(([x, dy]) => x * dy)) };
   });
+  let found = $state(BOXES.map(() => false));
+  let latest = $state<number | null>(null);
+  const picked = $derived(latest === null ? null : BOXES[latest]);
+  const full = $derived(found.every(Boolean));
+  function open(box: number) {
+    const wasFull = full;
+    latest = box;
+    found[box] = true;
+    if (full && !wasFull) celebrateCorrect(widget);
+  }
+  function close() {
+    found = BOXES.map(() => false);
+    latest = null;
+  }
 
-  type Verdict = {
-    tone: 'good' | 'bad';
-    shape: string;
-    msg: string;
-  };
-
-  const verdict = $derived.by<Verdict | null>(() => {
-    if (pick === 'none' || result === null) return null;
-    if (pick === '0') {
-      return {
-        tone: 'good',
-        shape: `(${M},)`,
-        msg: `Correct. Summing dY over axis 0 (the broadcast axis) gives db with shape (${M},), matching b.`,
-      };
-    }
-    if (pick === '1') {
-      return {
-        tone: 'bad',
-        shape: `(${N},)`,
-        msg: `Wrong axis. You summed over the feature axis, producing shape (${N},). That cannot be assigned to b (shape (${M},)). The bias was broadcast along axis 0 (replicated across rows), so the backward must reduce-sum along axis 0.`,
-      };
-    }
-    return {
-      tone: 'bad',
-      shape: `()`,
-      msg: `Wrong. Summing over both axes collapses to a scalar — but b is a vector, not a scalar. Only axis 0 was broadcast in the forward; only axis 0 should be reduced in the backward.`,
-    };
-  });
-
-  const fmt = (n: number) => (Math.abs(n) < 0.005 ? '0.00' : n.toFixed(2));
+  // --- bias: up to 6 examples, 4 outputs. The numbers were picked so that no row and column add up to the same.
+  const ROWS = [[1, -2, 0, 3], [2, 1, -1, -3], [-1, 4, 2, 1], [3, 0, -1, -2], [1, -1, -2, 5], [-2, 1, 1, -4]];
+  const WIDE = ROWS[0].length;
+  let batch = $state(3);
+  let axis = $state<0 | 1>(0);
+  const rows = $derived(ROWS.slice(0, batch));
+  const down = $derived(ROWS[0].map((_, column) => add(rows.map((row) => row[column]))));
+  const across = $derived(rows.map(add));
+  const trap = $derived(axis === 1 && batch === WIDE);
+  let wasTrapped = false;
+  function look() {
+    if (trap && !wasTrapped) celebrateCorrect(widget);
+    wasTrapped ||= trap;
+  }
 </script>
 
-<div class="widget">
-  <header>
-    <div class="ctl">
-      <label class="ctl-field">
-        <span>batch N</span>
-        <input type="range" min="1" max="6" bind:value={N} oninput={() => randomize()} />
-        <span class="v">{N}</span>
-      </label>
-      <label class="ctl-field">
-        <span>features M</span>
-        <input type="range" min="1" max="6" bind:value={M} oninput={() => randomize()} />
-        <span class="v">{M}</span>
-      </label>
-      <button type="button" class="ghost" onclick={randomize}>new values</button>
+{#snippet table(name: string, numbers: number[][], says: string, lit: number | undefined, isRed = false)}
+  <div class="table" role="img" aria-label="{name}: {numbers.map((row) => row.join(', ')).join('; ')}">
+    <p><code>{name}</code>{says}</p>
+    <div class="cells" style:--columns={numbers[0].length}>
+      {#each numbers as row, r (r)}
+        {#each row as n, c (c)}<span class={['cell', { red: isRed, lit: c === lit }]}>{plain(n)}</span>{/each}
+      {/each}
     </div>
-  </header>
+  </div>
+{/snippet}
 
-  <section class="phase phase-fwd">
-    <h3>forward: <code>Y = X · W + b</code></h3>
-    <p class="note">
-      <code>b</code> has shape <code>(M,) = ({M},)</code>. Adding it to a batch
-      matrix replicates it across <strong>{N} rows</strong>. That replication is
-      a broadcast along axis 0.
-    </p>
-  </section>
-
-  <section class="phase phase-bwd">
-    <h3>backward: given <code>dY</code> of shape ({N}, {M}), what is <code>db</code>?</h3>
-
-    <div class="matrix-block">
-      <span class="m-label">dY</span>
-      <table class="matrix">
-        <tbody>
-          {#each dY as row, i (i)}
-            <tr>
-              {#each row as v, j (j)}
-                <td class="cell">{fmt(v)}</td>
-              {/each}
-            </tr>
+<div class="widget" bind:this={widget}>
+  {#if show === 'weights'}
+    <p class="try">Three examples went through the same <code>W</code>. Tap each box of <code>dW</code> to see who pays into it.</p>
+    <div class="tables">
+      {@render table('X', X, ' what went in', picked?.i)}
+      {@render table('dY', DY, ' what came back', picked?.j, true)}
+      <div class="table">
+        <p><code>dW</code> your turn</p>
+        <div class="cells" style:--columns="2">
+          {#each BOXES as { i, j, total }, box (box)}
+            <button type="button" class={['cell', 'red', { picked: latest === box }]} aria-label="dW, row {i + 1}, column {j + 1}" onclick={() => open(box)}>{found[box] ? plain(total) : ''}</button>
           {/each}
-        </tbody>
-      </table>
-      <span class="m-shape">({N}, {M})</span>
+        </div>
+      </div>
     </div>
-
-    <div class="picker">
-      <span class="lbl">pick the axis to sum over:</span>
-      <button
-        type="button"
-        class="opt"
-        class:active={pick === '0'}
-        onclick={() => (pick = '0')}
-      >axis 0 (rows)</button>
-      <button
-        type="button"
-        class="opt"
-        class:active={pick === '1'}
-        onclick={() => (pick = '1')}
-      >axis 1 (cols)</button>
-      <button
-        type="button"
-        class="opt"
-        class:active={pick === 'both'}
-        onclick={() => (pick = 'both')}
-      >both</button>
-    </div>
-
-    {#if result !== null}
-      <div class="result-block">
-        <span class="m-label">db</span>
-        {#if typeof result === 'number'}
-          <table class="matrix"><tbody><tr><td class="cell">{fmt(result)}</td></tr></tbody></table>
-          <span class="m-shape">()</span>
-        {:else if Array.isArray(result) && Array.isArray(result[0])}
-          <table class="matrix">
-            <tbody>
-              {#each result as row, i (i)}
-                <tr>
-                  {#each row as v, j (j)}
-                    <td class="cell">{fmt(v)}</td>
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-          <span class="m-shape">({(result as number[][]).length}, {(result as number[][])[0].length})</span>
+    <div class="row">
+      <div class="status" role="status">
+        {#if picked}
+          <p class="sum">{picked.pieces.map(([x, dy]) => `${inBrackets(x)} × ${inBrackets(dy)}`).join(' + ')} = <b class="red">{plain(picked.total)}</b></p>
+          <p>{#if full}All four at once are <code>X.T @ dY</code>.{:else}One product from every row, and then they add up.{/if}</p>
         {:else}
-          <table class="matrix">
-            <tbody>
-              {#if pick === '0'}
-                <tr>
-                  {#each result as v, j (j)}
-                    <td class="cell">{fmt(v as number)}</td>
-                  {/each}
-                </tr>
-              {:else}
-                {#each result as v, i (i)}
-                  <tr><td class="cell">{fmt(v as number)}</td></tr>
-                {/each}
-              {/if}
-            </tbody>
-          </table>
-          <span class="m-shape">({(result as number[]).length},)</span>
+          <p>Every weight was used three times, once for each row.</p>
         {/if}
       </div>
-    {/if}
-
-    {#if verdict}
-      <div class="verdict tone-{verdict.tone}" aria-live="polite">
-        <strong>db shape: <code>{verdict.shape}</code></strong>
-        <p>{verdict.msg}</p>
+      <button type="button" class="button quiet" disabled={!picked} onclick={close}>Start over</button>
+    </div>
+  {:else}
+    <p class="try"><code>db</code> needs 4 numbers, one for each bias. Adding along the rows is wrong. Find the batch size where it fits anyway.</p>
+    <div class="controls">
+      <div class="chips" role="group" aria-label="Which way to add up">
+        <button type="button" class="chip" aria-pressed={axis === 0} onclick={() => ((axis = 0), look())}>Down each column</button>
+        <button type="button" class="chip" aria-pressed={axis === 1} onclick={() => ((axis = 1), look())}>Along each row</button>
       </div>
-    {/if}
-  </section>
-
-  <p class="hint">
-    Rule of thumb: every axis that was <em>broadcast</em> in the forward must be
-    <em>reduce-summed</em> in the backward. Forward broadcast = backward sum.
-  </p>
+      <label><span>examples in the batch: <b class="orange">{batch}</b></span><input type="range" min="2" max="6" bind:value={batch} oninput={look} /></label>
+    </div>
+    <div class="stage">
+      <div class="cells five">
+        {#each ROWS as row, r (r)}
+          {#each row as n, c (c)}<span class={['cell', 'red', { gone: r >= batch }]}>{r < batch ? plain(n) : ''}</span>{/each}
+          <span class={['cell', { sum: axis === 1 && r < batch, off: axis === 0 || r >= batch }]}>{axis === 1 && r < batch ? plain(across[r]) : ''}</span>
+        {/each}
+        {#each down as n, c (c)}<span class={['cell', 'last', { sum: axis === 0, off: axis === 1 }]}>{axis === 0 ? plain(n) : ''}</span>{/each}
+      </div>
+    </div>
+    <div class="status tall" role="status">
+      <p><code>dY.sum(axis={axis})</code> gives {axis === 0 ? WIDE : batch} numbers.</p>
+      {#if axis === 0}
+        <p>One for each bias, whatever the size of the batch.</p>
+      {:else if trap}
+        <p><b class="red">It fits, and nothing complains.</b> The right answer is [{down.map(plain).join(', ')}], so every one of these is wrong.</p>
+      {:else}
+        <p>One for each example. <code>b</code> has {WIDE}, so Python stops with an error, and you know.</p>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.6; }
+  b.red { color: var(--ink-red-text); }
+  .orange { color: var(--ink-orange-text); }
+  .orange, p.sum { font-variant-numeric: tabular-nums; }
 
-  .ctl {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.8rem;
-    align-items: center;
-  }
-
-  .ctl-field {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-
-  .ctl-field input[type='range'] {
-    width: 6rem;
-    accent-color: var(--ink-sea);
-  }
-
-  .ctl-field .v {
-    font-weight: 600;
+  .tables { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem clamp(1.25rem, 6vw, 3.5rem); padding: 1rem 0.5rem; border-radius: var(--radius-lg); background: var(--demo-stage); }
+  .table { display: grid; align-content: start; gap: 0.5rem; font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .cells { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 3rem)); gap: 4px; justify-content: center; }
+  .cell {
+    display: grid;
+    place-items: center;
+    min-height: 2.75rem;
+    padding: 0;
+    border: 1.5px solid var(--site-border);
+    border-radius: var(--radius-md);
+    background: var(--demo-card);
     color: var(--site-fg);
-    min-width: 1rem;
-    text-align: center;
+    font: 600 1rem var(--font-mono);
   }
+  .cell.red { color: var(--ink-red-text); }
+  .cell.lit { border-color: var(--ink-sun); background: color-mix(in srgb, var(--ink-sun) 28%, var(--demo-card)); }
+  button.cell { border-color: var(--input-border); cursor: pointer; }
+  button.cell:hover { border-color: var(--river); }
+  button.cell.picked { border: 2.5px solid var(--river); }
 
-  .ghost {
-    margin-left: auto;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg-muted);
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
+  .status { display: grid; gap: 0.2rem; align-content: center; flex: 1 1 18rem; min-height: 3.4rem; }
+  .status.tall { min-height: 5.2rem; align-content: start; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.5rem; }
+  .controls label { display: grid; flex: 1 1 14rem; max-width: 22rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .chip {
+    min-height: 2.75rem;
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
     cursor: pointer;
   }
+  .chip:hover { border-color: var(--river); }
+  .chip[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .phase {
-    background: var(--demo-stage, var(--site-surface));
-    border-radius: 12px;
-    padding: 0.7rem 0.9rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
-
-  .phase h3 {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--site-fg);
-  }
-
-  .phase code {
-    font-family: var(--font-mono);
-    font-size: 0.88em;
-    background: color-mix(in srgb, var(--ink-red) 8%, transparent);
-    padding: 0.06em 0.32em;
-    border-radius: 4px;
-    color: var(--ink-red);
-  }
-
-  .note {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    line-height: 1.55;
-    color: var(--site-fg);
-  }
-
-  .matrix-block,
-  .result-block {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-  }
-
-  .m-label {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--ink-sea);
-  }
-
-  .m-shape {
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    color: var(--site-fg-muted);
-  }
-
-  .matrix {
-    border-collapse: collapse;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .matrix .cell {
-    padding: 0.2rem 0.45rem;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    background: var(--site-surface);
-    text-align: right;
-    min-width: 2.6rem;
-  }
-
-  .picker {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .lbl {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-    margin-right: 0.3rem;
-  }
-
-  .opt {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 0.32rem 0.7rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg);
-    cursor: pointer;
-  }
-
-  .opt.active {
-    border-color: var(--ink-sea);
-    background: color-mix(in srgb, var(--ink-sea) 14%, transparent);
-    color: var(--site-fg);
-  }
-
-  .verdict {
-    padding: 0.55rem 0.85rem;
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-
-  .verdict.tone-good {
-    background: color-mix(in srgb, var(--cta) 14%, transparent);
-    border-left: 3px solid var(--cta);
-  }
-
-  .verdict.tone-bad {
-    background: color-mix(in srgb, var(--ink-coral) 14%, transparent);
-    border-left: 3px solid var(--ink-coral);
-  }
-
-  .verdict strong {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-  }
-
-  .verdict p {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.84rem;
-    line-height: 1.5;
-    color: var(--site-fg);
-  }
-
-  .hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
-  }
+  .stage { padding: 0.9rem 0.5rem; border-radius: var(--radius-lg); background: var(--demo-stage); }
+  .five { --columns: 5; }
+  .five .cell { min-height: 2.25rem; }
+  .five .gone { border-style: dashed; background: none; }
+  .five .last { margin-top: 0.5rem; }
+  .five .off { border-color: transparent; background: none; }
+  .five .sum { border: 2.5px solid var(--ink-red); color: var(--ink-red-text); }
 </style>
