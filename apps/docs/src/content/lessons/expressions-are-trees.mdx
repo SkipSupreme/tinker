@@ -1,87 +1,148 @@
 ---
 title: Expressions are trees
 module: m1-pre-algebra
-summary: Operator precedence isn't a slogan to memorize; it's a parser. Every expression has exactly one tree, and evaluating it is a climb up that tree.
-estimatedMinutes: 20
+summary: Some operations have to wait for others. Draw an expression as a tree and you can see which ones, so nobody has to argue about the answer.
+estimatedMinutes: 16
 order: 4
 conceptsCovered:
   - order-of-operations
   - expression-as-evaluation-tree
   - exponents-as-repeated-multiplication
+transformer: "The whole model is one enormous expression. Block 2 waits for block 1 the way a plus sign waits for the multiplication under it, and the guess for the next character comes out at the top."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ExpressionTreeBuilder from '../../components/demos/ExpressionTreeBuilder.svelte';
 
-<Step title="A string with exactly one meaning">
-Type `3 + 4 * 2 ** 2` into a Python prompt and into a JavaScript console. Both say `19`. Not `196`, not `49`, but `19`, every time, on every machine.
-
-That agreement is not luck. It's a **grammar**. And the grammar you half-remember as "PEMDAS" is the exact same thing a programming language uses to read your code.
-</Step>
-
-<Step title="Precedence is a parser">
-"Order of operations" gets taught as a slogan. Drop the slogan. Here is what it actually is: a set of **precedence** rules that take a flat string of symbols and decide, with no ambiguity, what groups with what.
-
-Exponents bind tighter than $\times$ and $\div$; those bind tighter than $+$ and $-$. "Binds tighter" means "groups first." It's the same precedence table printed in the C language reference. And the point of all of it is a single guarantee: **every well-formed expression has exactly one value.**
-</Step>
-
-<Step title="The shape behind the string">
-That grouping has a shape, a **tree**. Operators are the branch points; numbers are the leaves. The expression $3 + 4 \times 2^2$ parses to a tree with $+$ at the root, $3$ on one side, and the whole subtree $4 \times 2^2$ on the other.
+<Step title="Some operations have to wait">
+This is $1 + 3 \times 2^2$, drawn as a tree. The small raised 2 means $2 \times 2$, and there's more about that further down. Press the orange operation, then the next one, and keep going until you reach the top.
 
 <ExpressionTreeBuilder client:visible />
 
-Type an expression. The widget parses it into its tree, the *same* parse a JavaScript engine performs. Move the parentheses and watch the tree re-shape. The string is just the tree, flattened onto one line so it fits on a page.
+The $+$ was stuck until the $\times$ was done, and the $\times$ was stuck until the power was done. An operation needs a finished number on each side before it can do anything.
+
+So the order was settled before you pressed anything. Powers go first, then multiplying and dividing, then adding and subtracting. You may have learned that as PEMDAS or BODMAS. This is the same rule as a picture.
 </Step>
 
-<Step title="Evaluating is climbing the tree">
-To get the value, you climb from the leaves upward. A branch can't compute until both its children are known.
+<Step title="Brackets change the tree">
+Go back to the tree and work out the other four. The numbers and signs stay in the same order, and you'll get a different answer every time.
 
-$2^2$ resolves to $4$. Now $4 \times 4$ resolves to $16$. Now $3 + 16$ resolves to $19$. Children before parents; computer scientists call that a **post-order traversal**. Press Step in the widget and watch it happen, one node at a time.
+Whatever is inside the brackets hangs lower in the tree, so it gets done sooner. Brackets are how you tell a reader which tree you meant. If you ever wonder whether someone will read an expression the way you intended, add a pair. They're free.
+</Step>
+
+<StepChoice
+  id="expressions-are-trees#add-first"
+  title="Say what you mean"
+  single
+  hint="Left alone, the + waits for the ×. Which one of these lets it go first?"
+  why="The brackets get done first, so this is $5 \times 4$."
+>
+You want to add 2 and 3, and then multiply the result by 4. Which one says that?
+
+<Choice why="With no brackets the × goes first, so this is 2 + 12.">$2 + 3 \times 4$</Choice>
+<Choice correct>$(2 + 3) \times 4$</Choice>
+<Choice why="These brackets are around the ×, which was going first anyway. This is still 2 + 12.">$2 + (3 \times 4)$</Choice>
+</StepChoice>
+
+<Step title="Ties go left to right">
+Which one is ready first here, the minus or the plus?
+
+<ExpressionTreeBuilder client:visible expression="10 - 4 + 3" />
+
+It's the minus. Adding and subtracting rank the same, so neither one waits for the other, and you take them from left to right. Multiplying and dividing rank the same too.
+
+This is where PEMDAS lets people down. It puts A before S, so it looks as if adding comes first. Do that here and you'd get 3, when the answer is 9.
 </Step>
 
 <StepCheck
-  id="expressions-are-trees#evaluate-3-plus-4-times-2-squared"
-  title="Climb the tree"
-  prompt="3 + 4 · 2² = "
-  answer={19}
-  hint="Deepest branch first: 2² = 4. Then 4 × 4 = 16. Then 3 + 16."
+  id="expressions-are-trees#twelve-over-two-times-three"
+  title="Another tie"
+  prompt="It comes to"
+  answer={18}
+  hint="× and ÷ rank the same. Reading from the left, which one do you get to first?"
+  why="12 ÷ 2 is further left, so it goes first. That's 6, and 6 × 3 is 18."
+  mistakes={{ 2: "That does 2 × 3 first. Multiplying doesn't outrank dividing, so take them from left to right." }}
 >
-Evaluate the tree for $3 + 4 \times 2^2$, deepest branch first.
-
-**What is the value?**
+What does $12 \div 2 \times 3$ come to?
 </StepCheck>
 
-<Step title="Exponents are repeated multiplication">
-One node type in that tree was an exponent. $a^n$, for a counting number $n$, is just $n$ copies of $a$ multiplied together: $2^4 = 2\times2\times2\times2 = 16$. Nothing deeper than that.
+<StepCheck
+  id="expressions-are-trees#evaluate-3-plus-4-times-2-squared"
+  title="All three at once"
+  prompt="It comes to"
+  answer={19}
+  hint="Picture the tree. Which operation has a finished number on both sides already?"
+  why="$2^2$ is 4, then $4 \times 4$ is 16, and only then can the $+$ go: $3 + 16$."
+  mistakes={{
+    196: "That goes straight from left to right. The + has to wait for the ×, and the × has to wait for the power.",
+    28: "That adds 3 + 4 first. The + has to wait until the × is done.",
+    67: "That multiplies 4 × 2 and then squares it. The small 2 belongs only to the 2 in front of it.",
+  }}
+>
+What does $3 + 4 \times 2^2$ come to?
+</StepCheck>
 
-And $a^0 = 1$. Not zero, *one*. Walk the pattern downward: $2^3 = 8$, $2^2 = 4$, $2^1 = 2$. Each step divides by $2$. One more step lands on $2^0 = 1$. The pattern forces it. (The full rulebook for exponents is module 2's job; today you only need this much.)
+<Step title="What the small number means">
+The small raised number is called an **exponent**. It says how many copies to multiply, so $2^3$ is $2 \times 2 \times 2$, which is 8. (Reading it as $2 \times 3$ and getting 6 is the usual slip.) With an exponent of 2, people say *squared*.
+
+An exponent only grabs what's right in front of it. Work this one out, then type `(-2)^2` into the box and work that one out too.
+
+<ExpressionTreeBuilder client:visible expression="-2^2" />
+
+Without brackets, only the 2 gets squared and the minus sign waits, so you get $-4$. With brackets, the whole $-2$ gets squared. That's $(-2) \times (-2)$, and the two minus signs cancel.
+</Step>
+
+<StepCheck
+  id="expressions-are-trees#two-to-the-zero"
+  title="One step further down"
+  prompt="$2^0 =$"
+  answer={1}
+  hint="Do to 2 what turned 8 into 4 and 4 into 2."
+  why="Half of 2 is 1. The pattern doesn't care that zero copies of 2 sounds strange."
+  mistakes={{ 0: "Zero copies does sound like nothing. Follow the pattern instead. What's half of 2?" }}
+>
+Take the exponent down one step at a time:
+
+$$
+\begin{aligned}
+2^3 &= 8 \\
+2^2 &= 4 \\
+2^1 &= 2
+\end{aligned}
+$$
+
+Each answer is half of the one before it. What is $2^0$?
+</StepCheck>
+
+<Step title="Zero copies make 1">
+It works for other numbers as well. With 10 you divide by 10 each time, so 1000, 100, 10, and then 1. That makes $10^0$ equal to 1 too.
+
+If it still feels odd, think of 1 as where you are before you've multiplied by anything, the way 0 is where you are before you've added anything.
+
+The one exception is $0^0$. You can't get there by dividing by 0, and people still argue about what it should be. Module 2 has the rest of the rules for exponents.
 </Step>
 
 <StepCheck
   id="expressions-are-trees#zero-exponent-five-plus-two-cubed"
-  title="A zero exponent"
-  prompt="5⁰ + 2³ = "
+  title="Put them together"
+  prompt="It comes to"
   answer={9}
-  hint="5⁰ = 1, not 0. 2³ = 8. Add them."
+  hint="Work out the two powers before you add. What does an exponent of 0 give you?"
+  why="$5^0$ is 1 and $2^3$ is 8."
+  mistakes={{
+    8: "That counts $5^0$ as 0. Zero copies of a number make 1.",
+    13: "That counts $5^0$ as 5, but 5 is $5^1$. One step further down divides by 5 again.",
+    7: "That counts $2^3$ as 6. It's three 2s multiplied, $2 \\times 2 \\times 2$.",
+  }}
 >
-Evaluate, remembering what a zero exponent does:
-
-$$
-5^0 + 2^3
-$$
-
-**What is the value?**
+What does $5^0 + 2^3$ come to?
 </StepCheck>
 
-<Step title="One expression, one value: why it matters">
-The whole reason precedence rules exist is that guarantee from earlier: one expression, one value, no ambiguity.
-
-That determinism is not a school nicety. It is the property that lets a *computation* be trusted at all: feed the same inputs to the same expression and you get the same output, every single run.
-</Step>
-
 <Step title="Where this goes">
-A neural network is an arithmetic expression. A very wide one, with billions of leaves and branch points instead of four, but the same kind of object: numbers at the bottom, operations stacked above.
+A computer reads an expression the way you did here. It works out the tree, then climbs it from the bottom, and the same numbers going in always give the same answer at the top.
 
-Running the network to get a prediction is exactly what you just did to that little tree: climb from the leaves up, children before parents. That climb has a name you will hear constantly from module 16 onward. It's called the **forward pass**. You just ran one.
+The model you'll train is an expression too, with a much bigger tree. Working it out from the bottom to the top is called a **forward pass**. You've now done a few of those by hand.
 </Step>

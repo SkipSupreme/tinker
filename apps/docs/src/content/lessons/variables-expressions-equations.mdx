@@ -1,8 +1,8 @@
 ---
 title: Variables, expressions, equations
 module: m1-pre-algebra
-summary: A variable is a named box. An equation is a constraint. Solving is pressing undo buttons on the expression tree, from the outside in.
-estimatedMinutes: 28
+summary: A letter can stand for a number you don't know yet. You'll find out what it is by keeping two sides equal and taking things off in the right order.
+estimatedMinutes: 14
 order: 5
 conceptsCovered:
   - variable-as-named-placeholder
@@ -11,121 +11,135 @@ conceptsCovered:
   - equation-as-balance
   - solve-linear-by-inverse-peel
   - verify-by-substitution
+transformer: "The model's error is one expression with 206,016 variables in it. No amount of peeling will solve that, so training starts from a random guess and improves it 2,000 times, a little each time."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import BalanceSolver from '../../components/demos/BalanceSolver.svelte';
 import PeelInversesGame from '../../components/demos/PeelInversesGame.svelte';
 
-<Step title="A variable is a named box">
-You already know what a variable is; you declare them all day. A math variable is the identical idea: a **named box** that holds a number.
+<Step title="What does a box weigh?">
+On the left are three boxes that all weigh the same, plus some small weights. On the right are more small weights. Each small one weighs 1, and the scales are level. Take weights off until you can tell what one box weighs.
 
-The only twist is that the box plays three different roles, and conflating them is what made school algebra feel slippery:
+<BalanceSolver client:visible />
 
-- an **unknown**: a number you don't know yet and intend to find ("solve for $x$")
-- a **parameter**: a number chosen once, then held fixed
-- a **free variable**: a number allowed to range over a whole set of values
+You've just solved an equation. The scales were writing it down while you worked, starting with $3x + 7 = 19$.
 
-Same syntax, three jobs, exactly like a variable in your code is sometimes a function argument, sometimes a config constant, sometimes a loop counter.
+The $x$ is the weight of one box, the number you didn't know. $3x$ means $3 \times x$, three boxes' worth. When a number sits right next to a letter they're multiplied, and the $\times$ is left out because it looks too much like an $x$.
+
+You also met the one rule there is. Take something off one side only and the scales tip. Do the same thing to both sides and they stay level.
 </Step>
 
-<Step title="Expression versus equation">
-Two things that look similar and are not:
+<Step title="Names for these things">
+A letter that stands for a number is a **variable**.
 
-- An **expression** (like $3x + 7$) *evaluates*. Give $x$ a value and it collapses to a number. It's a question waiting for input.
-- An **equation** (like $3x + 7 = 19$) *asserts*. It claims two expressions are the same number. It's a statement: true, false, or a **constraint** that holds only for certain $x$.
+$3x + 7$ is an **expression**. Give $x$ a value and it comes to a number.
 
-In code you know this gap cold: `=` assigns, `==` asserts. Math spells both with one `=` and trusts you to read the context. Step one of never being confused again: know which one you're looking at.
+$3x + 7 = 19$ is an **equation**. It claims that two things are equal, and a claim can be true or false. This one is true when $x$ is 4 and false for every other number. Solving an equation means finding the number that makes it true.
+
+(If you write code, read this $=$ as your `==`. It makes a claim and doesn't store anything.)
 </Step>
 
-<Step title="Substitution: filling the box">
-To evaluate an expression you **substitute** (replace every occurrence of the variable with a number) and then climb the tree from the last lesson.
+<StepChoice
+  id="variables-expressions-equations#which-are-equations"
+  title="Spot the equations"
+  hint="An equation makes a claim. Which of these could be wrong?"
+  why="Both of them claim that two things are equal. $2 + 2 = 5$ is false, but a false claim is still a claim."
+>
+Which of these are equations?
 
-Take $f(a,b,c) = a \times b + c$ at $a=2$, $b=-3$, $c=10$. Substitute to get $(2)(-3) + 10$, then evaluate by precedence ($\times$ before $+$), which gives $-6 + 10 = 4$.
+<Choice why="Nothing is being claimed here. Give $x$ a value and it comes to a number, so it's an expression.">$5x - 2$</Choice>
+<Choice correct>$5x - 2 = 8$</Choice>
+<Choice correct>$2 + 2 = 5$</Choice>
+</StepChoice>
+
+<Step title="Put the number in">
+To find out what an expression comes to, put the number in wherever the letter is and work it out in the usual order. Here's $3x + 7$ when $x$ is $2$, and then when $x$ is $-2$:
+
+$$
+\begin{aligned}
+3 \times 2 + 7 &= 13 \\
+3 \times (-2) + 7 &= 1
+\end{aligned}
+$$
+
+This is called **substituting**. When the number is negative, put brackets around it as you drop it in, so its minus sign can't get lost.
 </Step>
 
 <StepCheck
   id="variables-expressions-equations#substitute-a-2-b-neg-3-c-10"
-  title="Fill the boxes"
-  prompt="a · b + c = "
+  title="Three letters"
+  prompt="It comes to"
   answer={4}
-  hint="Substitute: (2)(−3) + 10. Multiply before adding: −6 + 10."
+  hint="Write it out with the numbers in place, and brackets around the −3. Which operation goes first?"
+  why="$2 \times (-3)$ is −6, and $-6 + 10$ is 4."
+  mistakes={{
+    16: "That's 2 × 3 + 10. The minus sign on the 3 went missing.",
+    14: "That adds −3 + 10 first. The + has to wait for the ×.",
+  }}
 >
-Evaluate $a \times b + c$ at $a = 2$, $b = -3$, $c = 10$. Substitute first, then let precedence run.
-
-**What is the value?**
+What does $a \times b + c$ come to when $a = 2$, $b = -3$ and $c = 10$?
 </StepCheck>
 
-<Step title="An equation is a balance">
-Picture an equation as a balance scale that is currently level: the left side and the right side weigh the same. That is what the $=$ asserts.
-
-Now the rule that makes solving *safe*: **anything you do to one side, you must do to the other.** Do that, and the scale stays level; the equation stays true.
-
-<BalanceSolver client:visible />
-
-Solve $3x + 7 = 19$ on the balance. Every move it offers is symmetric, applied to both pans at once. You literally cannot make an illegal move. Watch the left pan shed weight until a single $x$ stands alone.
-</Step>
-
-<Step title="Which undo, and in what order">
-*Which* operations do you apply? The inverses from lesson 2 (the undo buttons). *In what order?* Read the expression's tree.
-
-In $3x + 7$, the variable $x$ is wrapped first by "$\times 3$", then by "$+ 7$" on the outside. To free $x$ you unwrap from the **outside in**: peel the $+7$ first, then the $\times 3$.
+<Step title="Take the layers off">
+Here are four equations to solve, and you choose the moves. Some of the choices are bad ones. Pick one of those on purpose and see what it does.
 
 <PeelInversesGame client:visible />
 
-Click the outermost node and choose its inverse. Pick the wrong one and the panel shows you the equation didn't isolate $x$; no harm, try again. Pick the right one and a layer peels away.
-</Step>
+In the first one, somebody took $x$, multiplied it by 2, and then added 5. The 5 went on last, so it comes off first. You do the same with shoes and socks every night.
 
-<Step title="The peel, start to finish">
-On $3x + 7 = 19$:
+Each layer comes off with its inverse, from lesson 2. Subtracting takes off an adding, and dividing takes off a multiplying.
 
-1. The outermost wrap is $+7$. Its inverse is $-7$. Subtract $7$ from **both** sides: $3x = 12$.
-2. The remaining wrap is $\times 3$. Its inverse is $\div 3$. Divide **both** sides by $3$: $x = 4$.
-
-Two layers, two inverses, outside in. That is the entire method.
+A bad move never made the equation false, because it happened to both sides. It only made it messier. So if you're stuck, try something. The worst that can happen is the long way round. (Multiplying both sides by 0 is the exception. It leaves you with $0 = 0$, which is true and useless.)
 </Step>
 
 <StepCheck
   id="variables-expressions-equations#solve-5x-minus-4-equals-21"
-  title="Solve it"
-  prompt="x = "
+  title="Your turn"
+  prompt="$x =$"
   answer={5}
-  hint="Outermost first: add 4 to both sides → 5x = 25. Then divide both sides by 5."
+  hint="What was done to $x$ last? Undo that one first, on both sides."
+  why="Add 4 to both sides and you have $5x = 25$. Then divide both sides by 5."
+  mistakes={{
+    3.4: "That takes 4 away from 21. The equation already subtracts 4, so undo it by adding.",
+    8.2: "That divides the 21 by 5 first, but not the 4. A move hits everything on both sides, which is why the outside layer goes first.",
+    25: "That's $5x$. There's one more layer to take off.",
+  }}
 >
-Solve $5x - 4 = 21$. Peel from the outside in: undo the $-4$ first, then undo the $\times 5$.
-
-**What is $x$?**
+Solve $5x - 4 = 21$.
 </StepCheck>
 
-<Step title="Verify: it's a free unit test">
-You're not done when you have an answer. You're done when you've **checked** it.
+<Step title="Check your own answer">
+You don't need anyone to tell you whether you've solved an equation. Put your answer back in and see.
 
-Substitute your $x$ back into the *original* equation and confirm both sides land on the same number. For $x = 4$ in $3x + 7 = 19$: $3(4) + 7 = 19$. ✓
+Say you think $x = 5$ solves $2x + 3 = 11$. Put it in and you get $2 \times 5 + 3 = 13$. You needed 11, so there's a slip somewhere. Try $x = 4$ and you get $2 \times 4 + 3 = 11$, so that's the one.
 
-It costs five seconds and it catches almost every arithmetic slip. In code you'd call this an assertion. Same instinct: you ran the function, now assert the output.
+Always go back to the equation you started with. If you check against a line halfway down, you'll miss any slip you made above it.
 </Step>
 
 <StepCheck
   id="variables-expressions-equations#solve-neg-2x-plus-9-equals-3"
-  title="Solve, then verify"
-  prompt="x = "
+  title="Solve it, then check it"
+  prompt="$x =$"
   answer={3}
-  hint="Subtract 9 from both sides → −2x = −6. Divide both sides by −2 → x = 3. Check: −2(3) + 9 = 3. ✓"
+  hint="Start with the + 9, since it went on last. Hold on to the minus sign in front of the 2."
+  why="Subtract 9 and you have $-2x = -6$, then divide by −2. It checks out: $-2 \times 3 + 9 = 3$."
+  mistakes={{
+    '-3': "Put it back in. $-2 \\times (-3) + 9$ is 15, and you need 3. What's $-6 \\div (-2)$?",
+    '-6': "Put it back in. $-2 \\times (-6) + 9$ is 21, and you need 3.",
+    6: "Put it back in. $-2 \\times 6 + 9$ is −3, and you need 3.",
+  }}
 >
-Solve $-2x + 9 = 3$. Then substitute your answer back into the original equation to verify both sides match.
-
-**What is $x$?**
+Solve $-2x + 9 = 3$, then put your answer back in to check it.
 </StepCheck>
 
-<Step title="What you actually learned">
-Look back at what "solving" turned out to be. You took an expression tree, found the operation wrapping the variable on the outside, and applied its **inverse to both sides**, then repeated, working inward, until the variable stood alone. Choosing inverses and applying them layer by layer through a tree.
+<Step title="Where this goes">
+Peeling works when $x$ sits in one place with a few layers around it. Tangle thousands of unknowns together and there may be no outside layer to start with. Then you make a guess, see how far off it is, and improve it. Most of this course is about doing that well.
 
-That has a name too. The forward pass climbs the tree leaves-to-root to get an answer. Working *back down* it (applying inverse operations layer by layer to figure out how to change the inputs) is the **backward pass**. Training a neural network is exactly this move, run on a tree with billions of nodes. You just did it by hand on a tree with two.
-</Step>
+The route you just took comes back in module 12. You'll go through an expression from the outside in again, measuring each layer instead of taking it off, to find out how to improve the guess.
 
-<Step title="Where this goes next">
-That's module 1. You can place any number on the line, you know the two operations and their undo buttons, you can read a fraction as the single number it is, you can parse an expression into its tree, and you can solve an equation by peeling that tree.
-
-Module 2 (Algebra) takes the lid off: expressions with many variables, functions and function composition, the full laws of exponents and logarithms, systems of equations. None of it is new in *kind*. It is this, with more boxes. You have the substrate now.
+Next is module 2, where a letter can stand for every number at once, and you get to see the shape that makes.
 </Step>

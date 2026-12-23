@@ -1,713 +1,272 @@
 <script lang="ts">
+  /**
+   * One number line, used three ways.
+   *   <NumberLineWalker start={3} />              a number, and how far it is from zero
+   *   <NumberLineWalker start={-2} other={3} />   two numbers, and how far apart they are
+   *   <NumberLineWalker start={-1} moves={[['+', 5], ['-', -3]]} />   steps, and where they land
+   */
+  import { cubicOut } from 'svelte/easing';
+  import { prefersReducedMotion, Tween } from 'svelte/motion';
+  import { Line, Mafs, MovablePoint, Point, Polygon, Tex, Text } from 'svelte-mafs';
+
+  /** ['-', -3] is "take away −3". */
+  type Move = ['+' | '-', number];
+
   interface Props {
-    domain?: [number, number];
     start?: number;
-    steps?: number[];
+    /** A second number, to measure the gap between the two. */
+    other?: number;
+    /** One button for each. */
+    moves?: Move[];
+    domain?: [number, number];
+  }
+  let { start = 3, other, moves = [], domain = [-6, 6] }: Props = $props();
+
+  const MOST_STEPS = 4;
+  const AXIS = 'var(--site-fg-muted)';
+
+  let x = $state(start);
+  let y = $state(other ?? 0);
+  let taken: Move[] = $state([]);
+  let width = $state(640);
+
+  const walking = $derived(moves.length > 0);
+  const [lo, hi] = $derived(domain);
+
+  // Up and down is in screen px, so handles, arrows and labels keep their
+  // distance from the line at any width.
+  const above = $derived(walking ? 146 : 56);
+  const below = 44;
+  const rowOf = (step: number) => 34 + 26 * step;
+
+  const PAD = 0.9;
+  const ticks = $derived(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i));
+  /** How much of the number line one screen px covers. */
+  const px = $derived((hi - lo + 2 * PAD) / width);
+  const labelEvery = $derived(1 / px >= 26 ? 1 : 1 / px >= 20 ? 2 : 5);
+
+  /** Places the dot can stop, for each whole step. */
+  const stopsPerStep = $derived(walking ? 1 : other === undefined ? 10 : 2);
+  // Adding 0 turns −0 into 0.
+  const tidy = (v: number) => Math.round(v * stopsPerStep) / stopsPerStep + 0;
+  const between = (min: number, v: number, max: number) => Math.min(max, Math.max(min, v));
+
+  const length = ([op, n]: Move) => (op === '+' ? n : -n);
+  const stops = $derived(taken.reduce((at, move) => [...at, at[at.length - 1] + length(move)], [x]));
+  const landed = $derived(stops[stops.length - 1]);
+
+  // The last arrow draws itself from its tail to its tip.
+  const drawn = new Tween(1, { duration: 480, easing: cubicOut });
+  const tipOf = (step: number) =>
+    step === taken.length - 1 ? stops[step] + (stops[step + 1] - stops[step]) * drawn.current : stops[step + 1];
+
+  const leaves = (move: Move) => landed + length(move) < lo || landed + length(move) > hi;
+  const isFull = $derived(taken.length >= MOST_STEPS);
+
+  function take(move: Move) {
+    taken.push(move);
+    if (prefersReducedMotion.current) return;
+    drawn.set(0, { duration: 0 });
+    drawn.set(1);
+  }
+  function startOver() {
+    taken = [];
+    x = start;
   }
 
-  let {
-    domain = [-10, 10],
-    start = 0,
-    steps = [],
-  }: Props = $props();
+  // Dragging the start carries the whole walk along, so keep all of it in view.
+  const constrainX = ([to]: readonly [number, number]): [number, number] => {
+    const reach = stops.map((s) => s - x);
+    return [between(lo - Math.min(...reach), tidy(to), hi - Math.max(...reach)), 0];
+  };
+  const constrainY = ([to]: readonly [number, number]): [number, number] => [between(lo, tidy(to), hi), 0];
 
-  // ── State ────────────────────────────────────────────────────────────────
-  let position = $state(start);
-  let stepsApplied = $state(0); // how many steps have been consumed
-  let queue = $state<number[]>([...steps]);
-  let stepInput = $state(1);
-  let animating = $state(false);
+  const inBrackets = (n: number) => (n < 0 ? `(${n})` : `${n}`);
+  const bars = (inside: string | number) => `\\lvert ${inside} \\rvert`;
+  const label = ([op, n]: Move) => `${op}\\,${inBrackets(n)}`;
+  const steps = (n: number) => (Math.abs(n) === 1 ? 'step' : 'steps');
+  const sayMove = ([op, n]: Move) => `${op === '+' ? 'Add' : 'Subtract'} ${n < 0 ? 'negative ' : ''}${Math.abs(n)}`;
 
-  // arc animation: from / to position pair + progress 0..1
-  let arcFrom = $state<number | null>(null);
-  let arcTo = $state<number | null>(null);
-  let arcProgress = $state(0); // 0 → 1 during glide
-
-  // ── Derived ──────────────────────────────────────────────────────────────
-  const [dMin, dMax] = domain;
-  const domainSpan = dMax - dMin;
-
-  // ticks
-  const ticks = $derived(
-    Array.from({ length: domainSpan + 1 }, (_, i) => dMin + i),
-  );
-
-  // expression built from applied steps
-  const expression = $derived.by(() => {
-    let parts: string[] = [String(start)];
-    for (let i = 0; i < stepsApplied; i++) {
-      const s = queue[i] ?? 0;
-      parts.push(s < 0 ? `(${s})` : String(s));
-    }
-    return parts.join(' + ');
-  });
-
-  // result of applied steps (position matches this)
-  const result = $derived(position);
-
-  // walker x% across the SVG stage
-  const SVG_W = 560;
-  const SVG_H = 120;
-  const PAD_X = 40; // horizontal padding inside SVG (left & right)
-  const AXIS_Y = 72; // y of the number line
-  const TICK_H = 8;  // half-height of tick
-
-  function toSvgX(val: number): number {
-    return PAD_X + ((val - dMin) / domainSpan) * (SVG_W - PAD_X * 2);
-  }
-
-  // walker animated x during arc (lerp position between arcFrom and arcTo)
-  const walkerX = $derived.by(() => {
-    if (arcFrom !== null && arcTo !== null) {
-      return toSvgX(arcFrom + (arcTo - arcFrom) * arcProgress);
-    }
-    return toSvgX(position);
-  });
-
-  // arc path: quadratic bezier above the line between arcFrom → arcTo
-  const arcPath = $derived.by((): string | null => {
-    if (arcFrom === null || arcTo === null || arcFrom === arcTo) return null;
-    const x1 = toSvgX(arcFrom);
-    const x2 = toSvgX(arcTo);
-    const mx = (x1 + x2) / 2;
-    const span = Math.abs(x2 - x1);
-    const lift = Math.max(18, span * 0.55); // curve height proportional to step size
-    const cy = AXIS_Y - lift;
-    return `M ${x1} ${AXIS_Y} Q ${mx} ${cy} ${x2} ${AXIS_Y}`;
-  });
-
-  // arc tip direction for arrowhead (pointing at arcTo end)
-  const arcArrowAngle = $derived.by((): number => {
-    if (arcFrom === null || arcTo === null) return 0;
-    const x1 = toSvgX(arcFrom);
-    const x2 = toSvgX(arcTo);
-    const span = Math.abs(x2 - x1);
-    const lift = Math.max(18, span * 0.55);
-    // tangent at end of bezier: (arcTo - midpoint control) direction
-    // end control slope: (x2 - mx, AXIS_Y - cy) normalized
-    const mx = (x1 + x2) / 2;
-    const cy = AXIS_Y - lift;
-    const dx = x2 - mx;
-    const dy = AXIS_Y - cy;
-    return Math.atan2(dy, dx) * (180 / Math.PI);
-  });
-
-  // ── Animation helpers ─────────────────────────────────────────────────────
-  function glide(from: number, to: number): Promise<void> {
-    return new Promise((resolve) => {
-      // respect prefers-reduced-motion
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        arcFrom = from;
-        arcTo = to;
-        arcProgress = 1;
-        position = to;
-        resolve();
-        return;
-      }
-
-      arcFrom = from;
-      arcTo = to;
-      arcProgress = 0;
-      const DURATION = 420; // ms
-      const t0 = performance.now();
-
-      function tick(now: number) {
-        const elapsed = now - t0;
-        arcProgress = Math.min(1, elapsed / DURATION);
-        if (arcProgress < 1) {
-          requestAnimationFrame(tick);
-        } else {
-          position = to;
-          // keep arc visible briefly
-          setTimeout(() => {
-            arcFrom = null;
-            arcTo = null;
-            arcProgress = 0;
-            resolve();
-          }, 160);
-        }
-      }
-      requestAnimationFrame(tick);
-    });
-  }
-
-  async function stepOnce() {
-    if (animating || stepsApplied >= queue.length) return;
-    animating = true;
-    const s = queue[stepsApplied];
-    const from = position;
-    const raw = from + s;
-    const to = Math.max(dMin, Math.min(dMax, raw));
-    await glide(from, to);
-    stepsApplied += 1;
-    animating = false;
-  }
-
-  async function walkAll() {
-    if (animating) return;
-    while (stepsApplied < queue.length) {
-      await stepOnce();
-    }
-  }
-
-  function reset() {
-    if (animating) return;
-    position = start;
-    stepsApplied = 0;
-    arcFrom = null;
-    arcTo = null;
-    arcProgress = 0;
-  }
-
-  function addStep(s: number) {
-    queue = [...queue, s];
-  }
-
-  function removeStep(i: number) {
-    // can only remove steps not yet consumed
-    if (i < stepsApplied) return;
-    queue = queue.filter((_, idx) => idx !== i);
-  }
-
-  // ── Drag logic for walker token ────────────────────────────────────────────
-  let svgEl = $state<SVGSVGElement | null>(null);
-
-  function svgXToVal(clientX: number): number {
-    if (!svgEl) return position;
-    const rect = svgEl.getBoundingClientRect();
-    const svgClientW = rect.width;
-    // map client x to SVG coordinate
-    const svgX = ((clientX - rect.left) / svgClientW) * SVG_W;
-    const val = dMin + ((svgX - PAD_X) / (SVG_W - PAD_X * 2)) * domainSpan;
-    return Math.round(Math.max(dMin, Math.min(dMax, val)));
-  }
-
-  let dragging = $state(false);
-
-  function onPointerDown(e: PointerEvent) {
-    if (animating) return;
-    dragging = true;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-  }
-
-  function onPointerMove(e: PointerEvent) {
-    if (!dragging || animating) return;
-    const v = svgXToVal(e.clientX);
-    if (v !== position) {
-      position = v;
-      // moving start also resets expression
-      stepsApplied = 0;
-    }
-  }
-
-  function onPointerUp() {
-    dragging = false;
-    // snap start to current position
-    start = position;
-  }
-
-  function onTokenKeydown(e: KeyboardEvent) {
-    if (animating) return;
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      position = Math.min(dMax, position + 1);
-      start = position;
-      stepsApplied = 0;
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      position = Math.max(dMin, position - 1);
-      start = position;
-      stepsApplied = 0;
-    }
-  }
-
-  // chip label helper
-  function chipLabel(s: number): string {
-    return s < 0 ? `(${s})` : `+${s}`;
-  }
-
-  // format step for display inside chip as "+ 3" or "+ (−4)"
-  function chipDisplay(s: number): string {
-    if (s < 0) return `+ (${s})`;
-    return `+ ${s}`;
-  }
-
-  const stepsRemaining = $derived(queue.length - stepsApplied);
-  const canStep = $derived(!animating && stepsRemaining > 0);
-  const canReset = $derived(!animating && (position !== start || stepsApplied !== 0));
+  // Side by side, the letters would read as x times y, so they stay 22px apart.
+  const lean = $derived(other === undefined ? 0 : (Math.max(0, 22 * px - Math.abs(x - y)) / 2) * (x <= y ? -1 : 1));
 </script>
 
+{#snippet arrow(tail: number, tip: number, row: number, color: string, weight: number)}
+  {@const head = Math.min(11 * px, Math.abs(tip - tail)) * Math.sign(tip - tail)}
+  <Line.Segment point1={[tail, row]} point2={[tip - head / 2, row]} {color} {weight} />
+  <Polygon points={[[tip, row], [tip - head, row + 5.5], [tip - head, row - 5.5]]} {color} fillColor={color} fillOpacity={1} weight={0} />
+{/snippet}
+
+{#snippet dots(at: number, from: number, to: number)}
+  <Line.Segment point1={[at, from]} point2={[at, to]} color={AXIS} weight={1} svg={{ 'stroke-dasharray': '2 3' }} />
+{/snippet}
+
 <div class="widget">
-  <!-- SVG stage ─────────────────────────────────────────────────── -->
-  <div class="stage" aria-label="Number line from {dMin} to {dMax}">
-    <svg
-      bind:this={svgEl}
-      viewBox="0 0 {SVG_W} {SVG_H}"
-      width={SVG_W}
-      height={SVG_H}
-      role="img"
-      aria-label="Number line"
-    >
-      <!-- axis line -->
-      <line
-        x1={PAD_X - 6} y1={AXIS_Y}
-        x2={SVG_W - PAD_X + 6} y2={AXIS_Y}
-        stroke="color-mix(in srgb, var(--site-fg) 30%, transparent)"
-        stroke-width="1.5"
-        stroke-linecap="round"
-      />
-      <!-- arrowheads on axis -->
-      <polygon
-        points="{SVG_W - PAD_X + 6},{AXIS_Y} {SVG_W - PAD_X + 2},{AXIS_Y - 4} {SVG_W - PAD_X + 2},{AXIS_Y + 4}"
-        fill="color-mix(in srgb, var(--site-fg) 30%, transparent)"
-      />
-      <polygon
-        points="{PAD_X - 6},{AXIS_Y} {PAD_X - 2},{AXIS_Y - 4} {PAD_X - 2},{AXIS_Y + 4}"
-        fill="color-mix(in srgb, var(--site-fg) 30%, transparent)"
-      />
-
-      <!-- ticks + labels -->
-      {#each ticks as t}
-        {@const tx = toSvgX(t)}
-        {@const isZero = t === 0}
-        <line
-          x1={tx} y1={AXIS_Y - TICK_H}
-          x2={tx} y2={AXIS_Y + TICK_H}
-          stroke={isZero
-            ? 'var(--site-fg)'
-            : 'color-mix(in srgb, var(--site-fg) 35%, transparent)'}
-          stroke-width={isZero ? 2 : 1}
-          stroke-linecap="round"
-        />
-        <text
-          x={tx}
-          y={AXIS_Y + TICK_H + 13}
-          text-anchor="middle"
-          font-family="var(--font-mono)"
-          font-size={isZero ? '12' : '10'}
-          font-weight={isZero ? '700' : '400'}
-          fill={isZero
-            ? 'var(--site-fg)'
-            : 'color-mix(in srgb, var(--site-fg-muted) 80%, transparent)'}
-        >{t}</text>
-      {/each}
-
-      <!-- arc for current/last step -->
-      {#if arcPath}
-        <!-- arrowhead marker -->
-        <defs>
-          <marker
-            id="arc-arrow"
-            markerWidth="6" markerHeight="6"
-            refX="5" refY="3"
-            orient="auto"
-          >
-            <path d="M0,0 L6,3 L0,6 Z" fill="var(--ink-coral)" opacity="0.85" />
-          </marker>
-        </defs>
-        <path
-          d={arcPath}
-          fill="none"
-          stroke="var(--ink-coral)"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-dasharray={arcProgress < 1 ? `${arcProgress * 500} 500` : 'none'}
-          marker-end="url(#arc-arrow)"
-          opacity={0.7 + arcProgress * 0.3}
-        />
-      {/if}
-
-      <!-- walker token (draggable) -->
-      <!-- svelte-ignore a11y_interactive_supports_focus -->
-      <g
-        transform="translate({walkerX}, {AXIS_Y})"
-        style="cursor: {animating ? 'default' : 'grab'}; touch-action: none;"
-        onpointerdown={onPointerDown}
-        onpointermove={onPointerMove}
-        onpointerup={onPointerUp}
-        onkeydown={onTokenKeydown}
-        role="slider"
-        tabindex="0"
-        aria-label="Walker position"
-        aria-valuenow={position}
-        aria-valuemin={dMin}
-        aria-valuemax={dMax}
-      >
-        <!-- shadow -->
-        <ellipse cx="0" cy="10" rx="10" ry="4"
-          fill="rgba(0,0,0,0.12)"
-        />
-        <!-- body -->
-        <circle r="13" fill="var(--ink-coral)" />
-        <!-- inner ring -->
-        <circle r="9" fill="none"
-          stroke="color-mix(in srgb, var(--on-color-fg) 50%, transparent)"
-          stroke-width="1.5"
-        />
-        <!-- position label -->
-        <text
-          text-anchor="middle"
-          dominant-baseline="central"
-          font-family="var(--font-mono)"
-          font-size="10"
-          font-weight="700"
-          fill="var(--on-color-fg)"
-        >{position}</text>
-      </g>
-    </svg>
-  </div>
-
-  <!-- Readout ──────────────────────────────────────────────────── -->
-  <div class="readout" aria-live="polite">
-    <span class="expr">{expression}</span>
-    {#if stepsApplied > 0}
-      <span class="equals">= {result}</span>
+  <p class="try">
+    {#if walking}
+      Take a step. Drag the orange dot to start somewhere else.
+    {:else if other !== undefined}
+      Drag either dot.
+    {:else}
+      Drag the orange dot.
     {/if}
-    <span class="pos-badge" style="background: color-mix(in srgb, var(--ink-coral) 14%, var(--demo-stage));">
-      position: <strong>{position}</strong>
-    </span>
+  </p>
+
+  <div class="stage" bind:clientWidth={width} style:--height="{above + below}px">
+    <Mafs
+      {width}
+      height={above + below}
+      viewBox={{ x: [lo - PAD, hi + PAD], y: [-below, above] }}
+      preserveAspectRatio={false}
+      label="Number line from {lo} to {hi}"
+    >
+      {@render arrow(0, lo - PAD, 0, AXIS, 1.5)}
+      {@render arrow(0, hi + PAD, 0, AXIS, 1.5)}
+      {#each ticks as t (t)}
+        {@const half = t === 0 ? 10 : 5}
+        <Line.Segment point1={[t, -half]} point2={[t, half]} color={t === 0 ? 'var(--site-fg)' : AXIS} weight={t === 0 ? 2 : 1.25} />
+        {#if t % labelEvery === 0}
+          <Text x={t} y={-31} latex={String(t)} size={14} color={t === 0 ? 'var(--site-fg)' : AXIS} />
+        {/if}
+      {/each}
+
+      {#if walking}
+        {#each taken as _, i (i)}
+          {@render dots(stops[i], i === 0 ? 0 : rowOf(i - 1), rowOf(i))}
+        {/each}
+        {#if taken.length > 0}
+          {@const tip = tipOf(taken.length - 1)}
+          {@render dots(tip, rowOf(taken.length - 1), 0)}
+          <Point x={tip} y={0} color="var(--site-fg)" />
+        {/if}
+        {#each taken as move, i (i)}
+          {@const row = rowOf(i)}
+          {@const color = length(move) > 0 ? 'sea' : 'red'}
+          {@const middle = (stops[i] + stops[i + 1]) / 2}
+          {@const half = (move[1] < 0 ? 21 : 11) * px}
+          <!-- Clears the dotted lines away from behind the label. -->
+          <Polygon points={[[middle - half, row + 3], [middle + half, row + 3], [middle + half, row + 19], [middle - half, row + 19]]} weight={0} fillColor="var(--demo-stage)" fillOpacity={1} />
+          {@render arrow(stops[i], tipOf(i), row, `var(--ink-${color})`, 3)}
+          <Text x={middle} y={row + 11} latex={label(move)} size={14} color="var(--ink-{color}-text)" />
+        {/each}
+      {:else}
+        <Line.Segment point1={[y, 0]} point2={[x, 0]} color="var(--ink-sea)" weight={6} />
+        <Text x={x + lean} y={35} latex={other === undefined ? String(x) : 'x'} size={18} color="var(--ink-orange-text)" />
+      {/if}
+
+      {#if other !== undefined}
+        <Text x={y - lean} y={35} latex="y" size={18} color="var(--ink-orange-text)" />
+        <MovablePoint bind:x={y} y={0} color="var(--ink-orange)" step={1 / stopsPerStep} constrain={constrainY} label="y" />
+      {/if}
+      <MovablePoint
+        bind:x
+        y={0}
+        color="var(--ink-orange)"
+        step={1 / stopsPerStep}
+        constrain={constrainX}
+        label={walking ? 'Where the walk starts' : other === undefined ? 'Your number' : 'x'}
+      />
+    </Mafs>
   </div>
 
-  <!-- Queue chips ─────────────────────────────────────────────── -->
-  <div class="queue-area">
-    <span class="section-label">steps queue</span>
-    <div class="chips">
-      {#if queue.length === 0}
-        <span class="empty-hint">no steps; add some below</span>
-      {/if}
-      {#each queue as s, i}
-        {@const consumed = i < stepsApplied}
-        <span
-          class="chip"
-          class:chip-consumed={consumed}
-          class:chip-pending={!consumed}
-          class:chip-negative={s < 0}
-        >
-          {chipDisplay(s)}
-          {#if !consumed}
-            <button
-              class="chip-remove"
-              type="button"
-              aria-label="Remove step {s}"
-              onclick={() => removeStep(i)}
-            >×</button>
-          {/if}
-        </span>
+  {#if walking}
+    <p class="says sum" aria-live="polite">
+      <span class="orange"><Tex math={String(x)} /></span>
+      {#each taken as move, i (i)}
+        <span class={length(move) > 0 ? 'sea' : 'red'}><Tex math={label(move)} /></span>
+      {/each}
+      {#if taken.length > 0}<strong><Tex math="=\,{landed}" /></strong>{/if}
+    </p>
+    <div class="buttons">
+      {#each moves as move (move.join())}
+        <button type="button" class="button plain" aria-label={sayMove(move)} disabled={isFull || leaves(move)} onclick={() => take(move)}>
+          <Tex math={label(move)} />
+        </button>
       {/each}
     </div>
-  </div>
-
-  <!-- Quick-add buttons ────────────────────────────────────────── -->
-  <div class="controls">
-    <div class="quick-btns">
-      <span class="section-label">quick add</span>
-      <div class="btn-row">
-        {#each [1, -1, 3, -3] as q}
-          <button
-            class="btn-quick"
-            type="button"
-            onclick={() => addStep(q)}
-          >{q >= 0 ? `+${q}` : `−${Math.abs(q)}`}</button>
-        {/each}
-      </div>
+    <div class="undo">
+      <button type="button" class="button quiet" disabled={taken.length === 0} onclick={() => taken.pop()}>Undo</button>
+      <button type="button" class="button quiet" disabled={taken.length === 0 && x === start} onclick={startOver}>Start over</button>
+      <span class="note" role="status">
+        {#if taken.length > 0 && landed === x}You're back where you started.{/if}
+        {#if isFull}
+          That's all the steps this picture has room for.
+        {:else if moves.some(leaves)}
+          The line goes on forever, but this picture stops at {landed < 0 ? `−${-lo}` : hi}.
+        {/if}
+      </span>
     </div>
-
-    <div class="custom-add">
-      <span class="section-label">custom step</span>
-      <div class="btn-row">
-        <input
-          class="step-input"
-          type="number"
-          bind:value={stepInput}
-          aria-label="Custom step value"
-        />
-        <button
-          class="btn-add"
-          type="button"
-          onclick={() => addStep(Number(stepInput))}
-        >add step</button>
-      </div>
+  {:else if other !== undefined}
+    <div class="says" aria-live="polite">
+      {#each [['x - y', x, y], ['y - x', y, x]] as const as [names, a, b] (names)}
+        <p class="sum">
+          <Tex math={bars(names)} />
+          <Tex math="=\,{bars(`${a} - ${inBrackets(b)}`)}" />
+          <Tex math="=\,{bars(a - b)}" />
+          <strong><Tex math="=\,{Math.abs(a - b)}" /></strong>
+        </p>
+      {/each}
     </div>
-  </div>
-
-  <!-- Playback buttons ─────────────────────────────────────────── -->
-  <div class="playback">
-    <button
-      class="btn-action btn-step"
-      type="button"
-      disabled={!canStep}
-      onclick={stepOnce}
-    >Step →</button>
-    <button
-      class="btn-action btn-walk"
-      type="button"
-      disabled={!canStep}
-      onclick={walkAll}
-    >Walk all</button>
-    <button
-      class="btn-action btn-reset"
-      type="button"
-      disabled={!canReset}
-      onclick={reset}
-    >Reset</button>
-    <span class="steps-remain" aria-live="polite">
-      {stepsRemaining} step{stepsRemaining !== 1 ? 's' : ''} left
-    </span>
-  </div>
+  {:else}
+    <p class="says" aria-live="polite">
+      {#if x === 0}
+        This is zero. Every other number is measured from here.
+      {:else}
+        <Tex math={String(x)} /> is <strong>{Math.abs(x)} {steps(x)}</strong> to the <strong>{x < 0 ? 'left' : 'right'}</strong> of zero.
+      {/if}
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(14px, 2vw, 20px);
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-
-  /* ── Stage ── */
+  .widget p {
+    margin: 0;
+  }
   .stage {
+    min-width: 0;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global([data-mafs-root]) {
     width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
-    overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    height: var(--height);
   }
-  .stage svg {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  /* ── Readout ── */
-  .readout {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 8px;
-    font-family: var(--font-mono);
-    font-size: clamp(13px, 2vw, 16px);
-    color: var(--site-fg);
-    padding: 10px 12px;
-    background: var(--demo-stage);
-    border-radius: 10px;
-  }
-  .expr {
-    color: var(--site-fg);
+  .says {
+    min-height: 1.7em;
+    font-size: 1.125rem;
     font-variant-numeric: tabular-nums;
   }
-  .equals {
-    font-weight: 700;
-    color: var(--ink-sea);
-    font-variant-numeric: tabular-nums;
-  }
-  .pos-badge {
-    margin-left: auto;
-    font-size: 12px;
-    padding: 3px 10px;
-    border-radius: 99px;
-    color: var(--site-fg);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .pos-badge strong {
-    color: var(--ink-coral);
-  }
-
-  /* ── Queue ── */
-  .queue-area {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .chips {
+  .sum {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    min-height: 34px;
-    align-items: center;
+    gap: 0 0.3rem;
   }
-  .empty-hint {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg-muted);
-    font-style: italic;
-  }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 4px 10px;
-    border-radius: 8px;
-    font-variant-numeric: tabular-nums;
-  }
-  .chip-consumed {
-    background: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    color: var(--site-fg-muted);
-    text-decoration: line-through;
-    opacity: 0.6;
-  }
-  .chip-pending {
-    background: color-mix(in srgb, var(--ink-sea) 12%, var(--demo-stage));
-    color: var(--ink-sea);
-    border: 1px solid color-mix(in srgb, var(--ink-sea) 30%, transparent);
-  }
-  .chip-pending.chip-negative {
-    background: color-mix(in srgb, var(--ink-coral) 12%, var(--demo-stage));
-    color: var(--ink-coral);
-    border-color: color-mix(in srgb, var(--ink-coral) 30%, transparent);
-  }
-  .chip-remove {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 14px;
-    line-height: 1;
-    padding: 0 2px;
-    color: inherit;
-    opacity: 0.6;
-    min-width: 20px;
-    min-height: 20px;
+  .orange { color: var(--ink-orange-text); }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  .buttons,
+  .undo {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 4px;
-  }
-  .chip-remove:hover { opacity: 1; }
-
-  /* ── Controls ── */
-  .section-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: var(--site-fg-muted);
-  }
-  .controls {
-    display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  .quick-btns,
-  .custom-add {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .btn-row {
-    display: flex;
-    gap: 6px;
     flex-wrap: wrap;
     align-items: center;
+    gap: 0.6rem;
   }
-  .btn-quick {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    font-weight: 600;
-    min-width: 44px;
-    min-height: 36px;
-    padding: 4px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 16%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 100ms ease-out, background 100ms;
+  .buttons .button {
+    min-width: 52px;
+    padding-inline: 0.8rem;
   }
-  .btn-quick:hover {
-    transform: translateY(-1px);
-    background: color-mix(in srgb, var(--ink-sea) 10%, var(--demo-stage));
-  }
-  .step-input {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    width: 72px;
-    min-height: 36px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    text-align: right;
-  }
-  .btn-add {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    min-height: 36px;
-    padding: 4px 14px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--ink-sea) 40%, transparent);
-    background: color-mix(in srgb, var(--ink-sea) 12%, var(--demo-stage));
-    color: var(--ink-sea);
-    cursor: pointer;
-    transition: transform 100ms ease-out;
-  }
-  .btn-add:hover { transform: translateY(-1px); }
-
-  /* ── Playback ── */
-  .playback {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-    padding-top: 12px;
-  }
-  .btn-action {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 600;
-    min-height: 38px;
-    padding: 6px 18px;
-    border-radius: 10px;
-    border: none;
-    cursor: pointer;
-    transition: transform 100ms ease-out, opacity 120ms;
-  }
-  .btn-action:disabled { opacity: 0.38; cursor: default; transform: none; }
-  .btn-action:not(:disabled):hover { transform: translateY(-1px); }
-
-  .btn-step {
-    background: var(--ink-coral);
-    color: var(--on-color-fg);
-  }
-  .btn-walk {
-    background: color-mix(in srgb, var(--ink-coral) 18%, var(--demo-stage));
-    color: var(--ink-coral);
-    border: 1px solid color-mix(in srgb, var(--ink-coral) 35%, transparent);
-  }
-  .btn-reset {
-    background: var(--demo-stage);
+  .undo { gap: 0 1.25rem; }
+  .note {
+    font-size: 0.9rem;
     color: var(--site-fg-muted);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 16%, transparent);
-  }
-  .steps-remain {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* ── Mobile ── */
-  @media (max-width: 640px) {
-    .controls { flex-direction: column; }
-    .btn-quick { min-width: 48px; min-height: 44px; }
-    .step-input { min-height: 44px; }
-    .btn-add { min-height: 44px; }
-    .btn-action { min-height: 44px; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .btn-quick,
-    .btn-add,
-    .btn-action { transition: none; }
   }
 </style>

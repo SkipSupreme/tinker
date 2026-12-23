@@ -1,670 +1,398 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-
-  // ─── Types ──────────────────────────────────────────────────────────────────
+  /**
+   * Draws how an expression groups. The learner works it out one operation at
+   * a time, in any order the tree allows.
+   *   <ExpressionTreeBuilder />                        one expression, bracketed five ways
+   *   <ExpressionTreeBuilder expression="-2^2" />      any other expression
+   */
+  import { Tex } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
 
   interface Props {
-    initial?: string;
+    expression?: string;
   }
+  let { expression }: Props = $props();
 
-  type ASTNode =
-    | { kind: 'num'; value: number }
-    | { kind: 'op'; op: string; left: ASTNode; right: ASTNode }
-    | { kind: 'unary'; op: string; child: ASTNode };
+  type Op = '+' | '-' | '*' | '/' | '^';
+  type Leaf = { value: number };
+  type Branch = { op: Op; left: Tree; right: Tree };
+  /** The minus in −2². It turns its branch over as soon as that is a number. */
+  type Minus = { minus: Tree };
+  type Tree = Leaf | Branch | Minus;
 
-  interface LayoutNode {
-    id: number;
-    node: ASTNode;
-    depth: number;
-    slot: number;    // x-position (leaf ordering)
-    x: number;
-    y: number;
-    value: number | null;
-    parentId: number | null;
-  }
+  const isBranch = (tree: Tree): tree is Branch => 'op' in tree;
 
-  // ─── Props ───────────────────────────────────────────────────────────────────
+  // The same numbers and signs in the same order, bracketed every way there is.
+  const GROUPINGS = ['1 + 3 * 2^2', '(1 + 3) * 2^2', '1 + (3 * 2)^2', '(1 + 3 * 2)^2', '((1 + 3) * 2)^2'];
+  const SAY: Record<Op, string> = { '+': 'plus', '-': 'minus', '*': 'times', '/': 'divided by', '^': 'to the power of' };
+  const SIGN: Record<Op, string> = { '+': '+', '-': '-', '*': '\\times', '/': '\\div', '^': '\\text{\\textasciicircum}' };
+  const MOST = 1e9;
 
-  let { initial = '3 + 4 * 2^2' }: Props = $props();
+  /** Reads an expression, or throws a sentence about what is wrong with it. */
+  function parse(source: string): Tree {
+    const text = source
+      .replaceAll('**', '^')
+      .replace(/[×·]/g, '*')
+      .replaceAll('÷', '/')
+      .replaceAll('−', '-')
+      .replaceAll('²', '^2')
+      .replaceAll('³', '^3');
+    let at = 0;
+    const next = () => {
+      while (text[at] === ' ') at++;
+      return text[at] ?? '';
+    };
+    const take = <T extends string>(...signs: T[]) => (signs.includes(next() as T) ? (text[at++] as T) : null);
 
-  // ─── Parser ──────────────────────────────────────────────────────────────────
-
-  function parse(src: string): ASTNode {
-    const tokens = tokenize(src);
-    let pos = 0;
-
-    function peek(): string { return tokens[pos] ?? ''; }
-    function consume(): string { return tokens[pos++] ?? ''; }
-    function expect(t: string) {
-      if (tokens[pos] !== t) throw new Error(`expected '${t}' got '${tokens[pos]}'`);
-      pos++;
-    }
-
-    function parseExpr(): ASTNode {
-      let left = parseTerm();
-      while (peek() === '+' || peek() === '-') {
-        const op = consume();
-        const right = parseTerm();
-        left = { kind: 'op', op, left, right };
-      }
+    function sum(): Tree {
+      let left = product();
+      for (let op; (op = take('+', '-')); ) left = { op, left, right: product() };
       return left;
     }
-
-    function parseTerm(): ASTNode {
-      let left = parsePower();
-      while (peek() === '*' || peek() === '/') {
-        const op = consume();
-        const right = parsePower();
-        left = { kind: 'op', op, left, right };
-      }
+    function product(): Tree {
+      let left = signed();
+      for (let op; (op = take('*', '/')); ) left = { op, left, right: signed() };
       return left;
     }
-
-    function parsePower(): ASTNode {
-      const base = parseUnary();
-      if (peek() === '^') {
-        consume();
-        const exp = parsePower(); // right-associative
-        return { kind: 'op', op: '^', left: base, right: exp };
+    // Weaker than a power, so −2² is −(2²).
+    function signed(): Tree {
+      if (!take('-')) return power();
+      const minus = signed();
+      return 'value' in minus ? { value: -minus.value } : { minus };
+    }
+    function power(): Tree {
+      const left = atom();
+      return take('^') ? { op: '^', left, right: signed() } : left;
+    }
+    function atom(): Tree {
+      if (take('(')) {
+        const inside = sum();
+        if (!take(')')) throw new Error('One of the brackets never closes.');
+        return inside;
       }
-      return base;
+      const here = next();
+      const from = at;
+      while (/[\d.]/.test(text[at] ?? '')) at++;
+      const digits = text.slice(from, at);
+      if (digits) {
+        const value = Number(digits);
+        if (Number.isNaN(value)) throw new Error(`${digits} isn't a number I know.`);
+        return { value };
+      }
+      if (!here) throw new Error('Something is missing at the end.');
+      if (here === ')') throw new Error('Something is missing before the closing bracket.');
+      if ('+-*/^'.includes(here)) throw new Error(`Something is missing before the ${here} sign.`);
+      throw new Error(`I don't know what to do with ${here}.`);
     }
 
-    function parseUnary(): ASTNode {
-      if (peek() === '-') {
-        consume();
-        const child = parseUnary();
-        return { kind: 'unary', op: '-', child };
-      }
-      return parsePrimary();
-    }
-
-    function parsePrimary(): ASTNode {
-      const t = peek();
-      if (t === '(') {
-        consume();
-        const inner = parseExpr();
-        expect(')');
-        return inner;
-      }
-      if (/^-?\d/.test(t) || /^\d/.test(t)) {
-        consume();
-        return { kind: 'num', value: parseFloat(t) };
-      }
-      throw new Error(`unexpected token '${t}'`);
-    }
-
-    const root = parseExpr();
-    if (pos !== tokens.length) throw new Error(`unexpected token '${tokens[pos]}'`);
-    return root;
+    const tree = sum();
+    const left = next();
+    if (left === ')') throw new Error('There is a closing bracket with nothing to close.');
+    if (/[\d(]/.test(left)) throw new Error(`There is no sign before the ${left}. If you mean times, type *.`);
+    if (left) throw new Error(`I don't know what to do with ${left}.`);
+    return tree;
   }
 
-  function tokenize(src: string): string[] {
-    const toks: string[] = [];
-    let i = 0;
-    while (i < src.length) {
-      if (/\s/.test(src[i])) { i++; continue; }
-      if (/\d/.test(src[i]) || (src[i] === '.' && /\d/.test(src[i+1] ?? ''))) {
-        let num = '';
-        while (i < src.length && /[\d.]/.test(src[i])) num += src[i++];
-        toks.push(num);
-        continue;
-      }
-      if ('+-*/^()'.includes(src[i])) { toks.push(src[i++]); continue; }
-      throw new Error(`unknown char '${src[i]}'`);
-    }
-    return toks;
+  function work(op: Op, l: number, r: number): number {
+    if (op === '+') return l + r;
+    if (op === '-') return l - r;
+    if (op === '*') return l * r;
+    if (op === '/') return l / r;
+    return l ** r;
   }
 
-  function evalNode(node: ASTNode): number {
-    if (node.kind === 'num') return node.value;
-    if (node.kind === 'unary') {
-      const v = evalNode(node.child);
-      return node.op === '-' ? -v : v;
-    }
-    const l = evalNode(node.left);
-    const r = evalNode(node.right);
-    if (node.op === '+') return l + r;
-    if (node.op === '-') return l - r;
-    if (node.op === '*') return l * r;
-    if (node.op === '/') return l / r;
-    if (node.op === '^') return Math.pow(l, r);
-    throw new Error(`unknown op ${node.op}`);
+  /** Why an operation can't be done, or nothing if it can. */
+  function trouble(op: Op, l: number, r: number): string {
+    if (op === '/' && r === 0)
+      return l === 0 ? 'Any number times 0 gives 0, so this has no single answer.' : `Nothing times 0 gives ${spoken(l)}, so this has no answer.`;
+    if (op === '^' && l === 0 && r === 0) return "People don't agree about 0 to the power of 0, so I'll leave that one alone.";
+    if (op === '^' && l === 0 && r < 0) return 'That would mean dividing by 0, so it has no answer.';
+    const value = work(op, l, r);
+    if (Number.isNaN(value)) return "I can't work out a power like that.";
+    return Math.abs(value) > MOST ? 'That comes to more than this picture can hold.' : '';
   }
 
-  // ─── Layout ──────────────────────────────────────────────────────────────────
+  /** Four decimal places, with … when there are more. */
+  function show(value: number): string {
+    const near = Math.round(value * 1e4) / 1e4 + 0;
+    return Math.abs(near - value) < 1e-9 ? String(near) : `${(Math.trunc(value * 1e4) / 1e4).toFixed(4)}\\ldots`;
+  }
+  const spoken = (value: number) => show(value).replace('\\ldots', '…');
 
-  const NODE_W = 44;
-  const NODE_H = 30;
-  const H_GAP = 14;    // horizontal space between slots
-  const V_GAP = 52;    // vertical row height
-
-  function buildLayout(root: ASTNode): LayoutNode[] {
-    const nodes: LayoutNode[] = [];
-    let idCounter = 0;
-    let slotCounter = 0;
-
-    function walk(node: ASTNode, depth: number, parentId: number | null): number {
-      const id = idCounter++;
-      const idx = nodes.length;
-      nodes.push({ id, node, depth, slot: -1, x: 0, y: 0, value: null, parentId });
-
-      if (node.kind === 'num') {
-        nodes[idx].slot = slotCounter++;
-      } else if (node.kind === 'unary') {
-        const childSlot = walk(node.child, depth + 1, id);
-        nodes[idx].slot = childSlot;
-      } else {
-        const leftSlot = walk(node.left, depth + 1, id);
-        const rightSlot = walk(node.right, depth + 1, id);
-        nodes[idx].slot = (leftSlot + rightSlot) / 2;
-      }
-
-      return nodes[idx].slot;
+  /** The expression as it stands, with finished branches written as numbers. */
+  function write(tree: Tree): { tex: string; strength: number; minusFirst: boolean } {
+    const value = valueOf(tree);
+    if (value !== null) return { tex: show(value), strength: value < 0 ? 3 : 9, minusFirst: value < 0 };
+    const bracket = (part: { tex: string }) => `(${part.tex})`;
+    if (!isBranch(tree)) {
+      const inside = write((tree as Minus).minus);
+      return { tex: `-${inside.strength < 4 ? bracket(inside) : inside.tex}`, strength: 3, minusFirst: true };
     }
-
-    walk(root, 0, null);
-
-    // Assign pixel coords
-    for (const n of nodes) {
-      n.x = n.slot * (NODE_W + H_GAP) + NODE_W / 2;
-      n.y = n.depth * V_GAP + NODE_H / 2;
-    }
-
-    return nodes;
+    const left = write(tree.left);
+    const right = write(tree.right);
+    if (tree.op === '^') return { tex: `${left.strength < 9 ? bracket(left) : left.tex}^{${right.tex}}`, strength: 4, minusFirst: false };
+    const strength = tree.op === '+' || tree.op === '-' ? 1 : 2;
+    const first = left.strength < strength ? bracket(left) : left.tex;
+    const second = right.strength <= strength || right.minusFirst ? bracket(right) : right.tex;
+    return { tex: `${first} ${SIGN[tree.op]} ${second}`, strength, minusFirst: left.minusFirst && first === left.tex };
   }
 
-  function postOrder(nodes: LayoutNode[]): number[] {
-    // returns ids in post-order
-    const result: number[] = [];
-    const byId = new Map(nodes.map(n => [n.id, n]));
+  let source = $state(expression ?? GROUPINGS[0]);
+  let done: Map<Tree, number> = $state.raw(new Map());
+  let lines: string[] = $state([]);
+  let note = $state('');
+  /** What each expression came to, once they have worked it out. */
+  let answers: Record<string, string> = $state({});
+  let stage: HTMLDivElement;
 
-    function walk(id: number) {
-      const n = byId.get(id)!;
-      if (n.node.kind === 'num') {
-        result.push(id);
-        return;
-      }
-      if (n.node.kind === 'unary') {
-        walk(nodes.find(c => c.parentId === id)!.id);
-        result.push(id);
-        return;
-      }
-      // op: find left and right children
-      const children = nodes.filter(c => c.parentId === id);
-      // left child is the one corresponding to node.left; we need to identify
-      // them by slot: left child has smaller slot
-      children.sort((a, b) => a.slot - b.slot);
-      walk(children[0].id);
-      walk(children[1].id);
-      result.push(id);
-    }
-
-    const root = nodes.find(n => n.parentId === null)!;
-    if (root) walk(root.id);
-    return result;
-  }
-
-  // ─── State ───────────────────────────────────────────────────────────────────
-
-  let expr = $state(initial);
-  let parseError = $state<string | null>(null);
-
-  let layoutNodes = $state<LayoutNode[]>([]);
-  let postOrderIds = $state<number[]>([]);
-  let stepIdx = $state(-1);         // -1 = not started
-  let evaluatedMap = $state<Map<number, number>>(new Map());
-  let isRunning = $state(false);
-  let runTimer = $state<ReturnType<typeof setTimeout> | null>(null);
-
-  // Compute SVG dimensions
-  const svgWidth = $derived.by(() => {
-    if (layoutNodes.length === 0) return 300;
-    const maxX = Math.max(...layoutNodes.map(n => n.x)) + NODE_W / 2 + 12;
-    return Math.max(maxX, 120);
-  });
-
-  const svgHeight = $derived.by(() => {
-    if (layoutNodes.length === 0) return 120;
-    const maxY = Math.max(...layoutNodes.map(n => n.y)) + NODE_H / 2 + 12;
-    return Math.max(maxY, 80);
-  });
-
-  const activeId = $derived(stepIdx >= 0 && stepIdx < postOrderIds.length
-    ? postOrderIds[stepIdx]
-    : null);
-
-  const finalValue = $derived.by(() => {
-    if (stepIdx < postOrderIds.length - 1) return null;
-    if (postOrderIds.length === 0) return null;
-    const rootId = postOrderIds[postOrderIds.length - 1];
-    return evaluatedMap.get(rootId) ?? null;
-  });
-
-  // ─── Reactive parse on expression change ────────────────────────────────────
-
-  $effect(() => {
-    const raw = expr;
-    resetWalk();
+  const parsed = $derived.by(() => {
     try {
-      const ast = parse(raw.trim());
-      const nodes = buildLayout(ast);
-      layoutNodes = nodes;
-      postOrderIds = postOrder(nodes);
-      parseError = null;
-    } catch (e: unknown) {
-      layoutNodes = [];
-      postOrderIds = [];
-      parseError = e instanceof Error ? e.message : String(e);
+      return { tree: parse(source), problem: '' };
+    } catch (e) {
+      return { tree: null, problem: source.trim() ? (e as Error).message : 'Type an expression to see its tree.' };
     }
   });
+  function valueOf(tree: Tree): number | null {
+    if ('value' in tree) return tree.value + 0;
+    if (isBranch(tree)) return done.get(tree) ?? null;
+    const inside = valueOf(tree.minus);
+    return inside === null ? null : -inside + 0;
+  }
+  const isReady = (tree: Branch) => valueOf(tree) === null && valueOf(tree.left) !== null && valueOf(tree.right) !== null;
 
-  // ─── Walk controls ───────────────────────────────────────────────────────────
-
-  function resetWalk() {
-    stopRun();
-    stepIdx = -1;
-    evaluatedMap = new Map();
+  function load(next: string) {
+    source = next;
+    done = new Map();
+    lines = [];
+    note = '';
   }
 
-  function step() {
-    if (stepIdx >= postOrderIds.length - 1) return;
-    const nextIdx = stepIdx + 1;
-    const id = postOrderIds[nextIdx];
-    const node = layoutNodes.find(n => n.id === id)!;
-
-    // Compute value using already-evaluated children or leaf value
-    let val: number;
-    if (node.node.kind === 'num') {
-      val = node.node.value;
-    } else if (node.node.kind === 'unary') {
-      const child = layoutNodes.find(n => n.parentId === id)!;
-      val = node.node.op === '-' ? -(evaluatedMap.get(child.id) ?? 0) : (evaluatedMap.get(child.id) ?? 0);
-    } else {
-      const children = layoutNodes.filter(n => n.parentId === id).sort((a, b) => a.slot - b.slot);
-      const lv = evaluatedMap.get(children[0].id) ?? 0;
-      const rv = evaluatedMap.get(children[1].id) ?? 0;
-      if (node.node.op === '+') val = lv + rv;
-      else if (node.node.op === '-') val = lv - rv;
-      else if (node.node.op === '*') val = lv * rv;
-      else if (node.node.op === '/') val = lv / rv;
-      else val = Math.pow(lv, rv);
-    }
-
-    const newMap = new Map(evaluatedMap);
-    newMap.set(id, val);
-    evaluatedMap = newMap;
-    stepIdx = nextIdx;
-  }
-
-  function startRun() {
-    if (isRunning) return;
-    if (stepIdx >= postOrderIds.length - 1) resetWalk();
-    isRunning = true;
-    tick();
-  }
-
-  function tick() {
-    if (stepIdx >= postOrderIds.length - 1) {
-      isRunning = false;
+  function press(tree: Branch) {
+    if (valueOf(tree) !== null) return;
+    if (!isReady(tree)) {
+      note = 'Not yet. That one is waiting for a branch below it.';
       return;
     }
-    step();
-    runTimer = setTimeout(tick, 700);
+    const l = valueOf(tree.left)!;
+    const r = valueOf(tree.right)!;
+    note = trouble(tree.op, l, r);
+    if (note) return;
+    done = new Map(done).set(tree, work(tree.op, l, r));
+    lines.push(write(parsed.tree!).tex);
+    const answer = valueOf(parsed.tree!);
+    if (answer === null) return;
+    note = expression ? 'Done.' : 'Done. Now try another grouping.';
+    if (!(source in answers)) celebrateCorrect(stage);
+    answers[source] = show(answer);
   }
 
-  function stopRun() {
-    if (runTimer !== null) { clearTimeout(runTimer); runTimer = null; }
-    isRunning = false;
-  }
-
-  onDestroy(stopRun);
-
-  // ─── Helpers ────────────────────────────────────────────────────────────────
-
-  function nodeLabel(node: ASTNode): string {
-    if (node.kind === 'num') return String(node.value);
-    if (node.kind === 'unary') return node.op;
-    return node.op;
-  }
-
-  function fmt(v: number): string {
-    if (!isFinite(v)) return '?';
-    if (Number.isInteger(v) && Math.abs(v) < 1e9) return String(v);
-    return parseFloat(v.toPrecision(5)).toString();
-  }
-
-  function edgesFor(): Array<{ x1: number; y1: number; x2: number; y2: number }> {
-    return layoutNodes
-      .filter(n => n.parentId !== null)
-      .map(n => {
-        const parent = layoutNodes.find(p => p.id === n.parentId)!;
-        return { x1: parent.x, y1: parent.y + NODE_H / 2, x2: n.x, y2: n.y - NODE_H / 2 };
-      });
-  }
-
-  // Prefers-reduced-motion
-  let prefersReduced = $state(false);
-  $effect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    prefersReduced = mq.matches;
-    const handler = (e: MediaQueryListEvent) => { prefersReduced = e.matches; };
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
+  // Leaves sit side by side, and each operation sits above the middle of its branches.
+  const SIZE = 44;
+  const GAP = 6;
+  const DOWN = 62;
+  type Spot = { tree: Tree; x: number; y: number };
+  const drawing = $derived.by(() => {
+    const spots: Spot[] = [];
+    const twigs: { from: Spot; to: Spot }[] = [];
+    let across = 0;
+    let deepest = 0;
+    function leaf(tree: Tree) {
+      const wide = Math.max(SIZE, 10 * spoken(valueOf(tree) ?? 0).length + 16);
+      across += wide + GAP;
+      return across - GAP - wide / 2;
+    }
+    function place(tree: Tree, depth: number): Spot {
+      deepest = Math.max(deepest, depth);
+      const branches = isBranch(tree) ? [tree.left, tree.right] : 'minus' in tree ? [tree.minus] : [];
+      const below = branches.map((t) => place(t, depth + 1));
+      const x = below.length ? below.reduce((total, s) => total + s.x, 0) / below.length : leaf(tree);
+      const spot = { tree, x, y: SIZE / 2 + DOWN * depth };
+      spots.push(spot);
+      for (const to of below) twigs.push({ from: spot, to });
+      return spot;
+    }
+    if (parsed.tree) place(parsed.tree, 0);
+    return { spots, twigs, width: across - GAP, height: SIZE + DOWN * deepest };
   });
+  const operations = $derived(drawing.spots.filter((s) => isBranch(s.tree)).length);
+  const name = (tree: Tree) => (valueOf(tree) === null ? 'a branch' : spoken(valueOf(tree)!));
 </script>
 
 <div class="widget">
-  <!-- Input row -->
-  <div class="input-row">
-    <label class="field" for="expr-input">
-      <span class="lbl">expression</span>
-      <input
-        id="expr-input"
-        type="text"
-        class="expr-input"
-        bind:value={expr}
-        spellcheck="false"
-        autocomplete="off"
-        aria-label="arithmetic expression"
-        aria-invalid={parseError !== null}
-      />
-    </label>
+  <p role="status">{note || 'Press an orange operation to work it out.'}</p>
+
+  <div class="stage" bind:this={stage}>
+    {#if parsed.tree}
+      <div class="scroll">
+        <div class="tree" style:width="{drawing.width}px" style:height="{drawing.height}px">
+          <svg width={drawing.width} height={drawing.height} aria-hidden="true">
+            {#each drawing.twigs as { from, to } (to)}
+              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
+            {/each}
+          </svg>
+          {#each drawing.spots as { tree, x, y } (tree)}
+            {@const value = valueOf(tree)}
+            {#if isBranch(tree)}
+              <button
+                type="button"
+                class="node op"
+                class:ready={isReady(tree)}
+                class:worked={value !== null}
+                style:left="{x}px"
+                style:top="{y}px"
+                aria-disabled={value !== null}
+                aria-label={value !== null ? `Comes to ${name(tree)}` : `${name(tree.left)} ${SAY[tree.op]} ${name(tree.right)}`}
+                onclick={() => press(tree)}
+              >
+                <span class:caret={value === null && tree.op === '^'}><Tex math={value !== null ? show(value) : SIGN[tree.op]} /></span>
+              </button>
+            {:else}
+              <span class="node" class:op={value === null} class:worked={'minus' in tree && value !== null} style:left="{x}px" style:top="{y}px">
+                <Tex math={value === null ? '-' : show(value)} />
+              </span>
+            {/if}
+          {/each}
+        </div>
+      </div>
+      <div class="working" style:min-height="{operations + 1}lh" aria-live="polite">
+        <!-- Parsed again, because the tree above fills in with answers. -->
+        <span><Tex math={write(parse(source)).tex} /></span>
+        {#each lines as line, i (i)}
+          <span><Tex math="= {line}" /></span>
+        {/each}
+      </div>
+    {:else}
+      <p>{parsed.problem}</p>
+    {/if}
   </div>
 
-  {#if parseError}
-    <p class="error" role="alert">couldn't parse; check your parentheses ({parseError})</p>
-  {/if}
-
-  <!-- SVG stage -->
-  {#if layoutNodes.length > 0}
-    <div class="stage" aria-hidden="true">
-      <svg
-        viewBox="0 0 {svgWidth} {svgHeight}"
-        width={svgWidth}
-        height={svgHeight}
-        style="width:100%;height:auto;display:block;"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <!-- edges -->
-        {#each edgesFor() as e}
-          <line
-            x1={e.x1} y1={e.y1}
-            x2={e.x2} y2={e.y2}
-            stroke="var(--site-fg-muted)"
-            stroke-width="1.5"
-            opacity="0.45"
-          />
-        {/each}
-
-        <!-- nodes -->
-        {#each layoutNodes as n (n.id)}
-          {@const isActive = n.id === activeId}
-          {@const isDone = evaluatedMap.has(n.id)}
-          {@const isRoot = n.parentId === null}
-          {@const val = evaluatedMap.get(n.id)}
-          {@const label = nodeLabel(n.node)}
-          {@const rx = n.x - NODE_W / 2}
-          {@const ry = n.y - NODE_H / 2}
-
-          <!-- background rect -->
-          <rect
-            x={rx} y={ry}
-            width={NODE_W} height={NODE_H}
-            rx="7"
-            fill={isActive
-              ? 'color-mix(in srgb, var(--ink-sun) 22%, var(--demo-stage))'
-              : isDone
-              ? 'color-mix(in srgb, var(--cta) 12%, var(--demo-stage))'
-              : 'var(--demo-stage)'}
-            stroke={isActive
-              ? 'var(--ink-sun)'
-              : isDone
-              ? 'var(--cta)'
-              : 'color-mix(in srgb, var(--site-fg) 18%, transparent)'}
-            stroke-width={isActive ? 2 : 1.25}
-            style={!prefersReduced ? 'transition: fill 220ms ease, stroke 220ms ease' : ''}
-          />
-
-          <!-- main label -->
-          <text
-            x={n.x} y={n.y + 1}
-            text-anchor="middle"
-            dominant-baseline="middle"
-            font-family="var(--font-mono)"
-            font-size={n.node.kind === 'num' ? 13 : 15}
-            font-weight={n.node.kind === 'op' || n.node.kind === 'unary' ? 700 : 500}
-            fill={isActive
-              ? 'var(--ink-sun)'
-              : isDone
-              ? 'var(--cta)'
-              : 'var(--site-fg)'}
-            style={!prefersReduced ? 'transition: fill 220ms ease' : ''}
-          >{label}</text>
-
-          <!-- value badge (shown once evaluated) -->
-          {#if isDone && val !== undefined}
-            <text
-              x={n.x} y={ry - 5}
-              text-anchor="middle"
-              dominant-baseline="auto"
-              font-family="var(--font-mono)"
-              font-size="10"
-              fill={isActive ? 'var(--ink-sun)' : 'color-mix(in srgb, var(--cta) 80%, var(--site-fg))'}
-            >={fmt(val)}</text>
-          {/if}
-
-          <!-- root crown when fully done -->
-          {#if isRoot && finalValue !== null}
-            <rect
-              x={rx - 2} y={ry - 2}
-              width={NODE_W + 4} height={NODE_H + 4}
-              rx="9"
-              fill="none"
-              stroke="var(--cta)"
-              stroke-width="2.5"
-              opacity="0.55"
-            />
-          {/if}
-        {/each}
-      </svg>
-    </div>
-
-    <!-- Controls -->
-    <div class="controls">
-      <button
-        type="button"
-        class="ctrl-btn"
-        onclick={step}
-        disabled={isRunning || stepIdx >= postOrderIds.length - 1}
-        aria-label="advance one step"
-      >Step →</button>
-
-      {#if !isRunning}
-        <button
-          type="button"
-          class="ctrl-btn run"
-          onclick={startRun}
-          disabled={stepIdx >= postOrderIds.length - 1 && finalValue !== null}
-          aria-label="auto-run traversal"
-        >▶ Run</button>
-      {:else}
-        <button
-          type="button"
-          class="ctrl-btn run"
-          onclick={stopRun}
-          aria-label="pause traversal"
-        >⏸ Pause</button>
-      {/if}
-
-      <button
-        type="button"
-        class="ctrl-btn reset"
-        onclick={resetWalk}
-        aria-label="reset traversal"
-      >↺ Reset</button>
-    </div>
-
-    <!-- Readout -->
-    <div class="readout" aria-live="polite">
-      {#if finalValue !== null}
-        <span class="final-value">= {fmt(finalValue)}</span>
-      {:else if activeId !== null}
-        {@const active = layoutNodes.find(n => n.id === activeId)!}
-        {@const val = evaluatedMap.get(activeId)}
-        <span class="step-hint">
-          {#if active.node.kind === 'num'}
-            leaf <code>{nodeLabel(active.node)}</code> → {fmt(active.node.value)}
-          {:else}
-            <code>{nodeLabel(active.node)}</code>
-            {val !== undefined ? `→ ${fmt(val)}` : ''}
-          {/if}
-        </span>
-      {:else}
-        <span class="idle-hint">press Step or Run to walk the tree in post-order</span>
-      {/if}
+  {#if !expression}
+    <p>Same numbers in the same order, grouped five ways:</p>
+    <div class="groupings">
+      {#each GROUPINGS as grouping (grouping)}
+        <button type="button" class="button plain" aria-pressed={source === grouping} onclick={() => load(grouping)}>
+          <Tex math={write(parse(grouping)).tex} />
+          <span class="answer"><Tex math="= {answers[grouping] ?? '{?}'}" /></span>
+        </button>
+      {/each}
     </div>
   {/if}
-
-  <!-- Caption -->
-  <p class="caption">
-    Post-order traversal = the forward pass: leaves first, root last, every node resolved before its parent.
-  </p>
+  <label>
+    <span>Or type your own. Use <code>*</code> for times and <code>^</code> for a power.</span>
+    <input type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" value={source} oninput={(e) => load(e.currentTarget.value)} />
+  </label>
 </div>
 
 <style>
   .widget {
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 18px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-
-  /* ── Input ── */
-  .input-row { display: flex; gap: 12px; flex-wrap: wrap; }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1;
-    min-width: 180px;
-  }
-  .lbl {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .expr-input {
-    font-family: var(--font-mono);
-    font-size: 16px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    width: 100%;
-    box-sizing: border-box;
-  }
-  .expr-input[aria-invalid="true"] {
-    border-color: var(--ink-red);
-  }
-
-  /* ── Error ── */
-  .error {
+  .widget p {
     margin: 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--ink-red);
-    background: color-mix(in srgb, var(--ink-red) 8%, var(--demo-card));
-    border-radius: 6px;
-    padding: 6px 10px;
   }
-
-  /* ── Stage ── */
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    overflow: auto;
-    padding: 12px;
-    min-height: 80px;
     display: flex;
-    align-items: flex-start;
-    justify-content: center;
-  }
-
-  /* ── Controls ── */
-  .controls {
-    display: flex;
-    gap: 8px;
     flex-wrap: wrap;
-  }
-  .ctrl-btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 14px;
-    border-radius: 7px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
+    align-items: center;
+    justify-content: space-around;
+    gap: 1.25rem 2.5rem;
+    min-width: 0;
+    padding: 1.25rem;
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
+  }
+  .scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 6px;
+  }
+  .tree {
+    position: relative;
+  }
+  line {
+    stroke: var(--site-fg-muted);
+    stroke-width: 1.5;
+  }
+  .node {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 0.4rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--demo-card);
     color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 120ms ease-out, opacity 120ms ease-out;
+    font-size: 1.125rem;
+    line-height: 1;
+    transform: translate(-50%, -50%);
   }
-  .ctrl-btn:hover:not(:disabled) { transform: translateY(-1px); }
-  .ctrl-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-  .ctrl-btn.run {
-    background: color-mix(in srgb, var(--ink-coral) 14%, var(--demo-stage));
-    border-color: var(--ink-coral);
-    color: var(--ink-coral);
-    font-weight: 600;
+  .op { border-radius: var(--radius-pill); }
+  button.op { cursor: pointer; }
+  .op.ready {
+    border: 2.5px solid var(--ink-orange);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--ink-orange) 22%, transparent);
   }
-  .ctrl-btn.reset {
-    color: var(--site-fg-muted);
+  .node.worked {
+    border-color: var(--ink-sea);
+    border-radius: var(--radius-md);
+    color: var(--ink-sea-text);
+    cursor: default;
   }
-
-  /* ── Readout ── */
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    min-height: 24px;
+  /* The glyph sits at the top of its line. */
+  .caret {
+    font-size: 1.5rem;
+    transform: translateY(0.2em);
   }
-  .final-value {
-    font-size: 22px;
-    font-weight: 700;
-    color: var(--cta);
-    font-family: var(--font-mono);
+  .working {
+    display: grid;
+    align-content: start;
+    line-height: 2.2rem;
+    font-size: 1.125rem;
   }
-  .step-hint {
+  .groupings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+  .groupings .button {
+    padding-inline: 1rem;
+  }
+  .groupings .button[aria-pressed='true'] {
+    border-color: var(--river);
+  }
+  .answer {
+    min-width: 3.1rem;
+    text-align: left;
+    color: var(--ink-sea-text);
+  }
+  label {
+    display: grid;
+    gap: 0.35rem;
+  }
+  input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 0.9rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
     color: var(--site-fg);
-  }
-  .step-hint code {
-    background: color-mix(in srgb, var(--ink-sun) 16%, transparent);
-    color: var(--ink-sun);
-    border-radius: 4px;
-    padding: 1px 5px;
     font-family: var(--font-mono);
+    font-size: 1.0625rem;
   }
-  .idle-hint {
-    color: var(--site-fg-muted);
-    font-size: 12px;
-  }
-
-  /* ── Caption ── */
-  .caption {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 12px;
-    color: var(--site-fg-muted);
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-    padding-top: 10px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ctrl-btn { transition: none; }
+  @media (max-width: 560px) {
+    .stage { padding: 1rem 0.75rem; }
+    .working { flex-basis: 100%; }
+    .groupings { display: grid; grid-template-columns: 1fr 1fr; }
+    .groupings .button { flex-direction: column; gap: 0; padding: 0.4rem 0.5rem; }
+    .answer { text-align: center; }
   }
 </style>

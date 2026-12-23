@@ -1,102 +1,124 @@
 ---
 title: Quantities live on a line
 module: m1-pre-algebra
-summary: Every number, including the negative ones, is a position on one straight line. Distance from zero has a name, and you'll use it for the rest of the course.
-estimatedMinutes: 18
+summary: Every number has one spot on a line, and that includes the negative ones. You'll find out what a minus sign is telling you, and how to measure the gap between any two numbers.
+estimatedMinutes: 12
 order: 1
 conceptsCovered:
   - number-line-as-positions
   - negative-as-direction
   - absolute-value
+transformer: "At every training step your model gets a list of 206,016 suggestions, one for each of its numbers. Training measures how far that whole list is from zero, the way $\\lvert x \\rvert$ does for one number, and shrinks it if the distance is more than 1."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import NumberLineWalker from '../../components/demos/NumberLineWalker.svelte';
 import SignFlipMirror from '../../components/demos/SignFlipMirror.svelte';
 
-<Step title="You already trust this picture">
-You've drawn it a hundred times without thinking: a straight line, a zero in the middle, numbers marching off in both directions.
+<Step title="Every number has a spot">
+This course starts with a line. By the end you'll have trained a small language model in your own browser, and you'll know what every part of it is for.
 
-We're going to make it official, because this one picture is the whole foundation. Every number in this course is a *position on a line*, and a surprising amount of math turns out to be just two questions: **which way**, and **how far**.
+So, the line. Drag the dot left, past zero, and stop somewhere between two marks.
+
+<NumberLineWalker client:visible start={3} />
+
+Zero is in the middle. Positive numbers go right, negative numbers go left, and every number you'll meet in this course has its own spot, including awkward ones like $-3.4$. The picture stops at 6. The line doesn't.
 </Step>
 
-<Step title="The line has exactly three parts">
-A number line is three decisions. Where **zero** sits (the origin). Which way is **positive** (by convention, right). And how long **one unit** is. Fix those three things and every real number has exactly one home on the line.
+<StepCheck
+  id="quantities-live-on-a-line#four-left-of-zero"
+  title="Name the spot"
+  prompt="It's on"
+  answer={-4}
+  hint="Which numbers live to the left of zero, the positive ones or the negative ones?"
+  why="It's 4 steps out, on the negative side."
+  mistakes={{ 4: "The 4 is right, but 4 itself is on the other side of zero. What goes in front of a number on the left?" }}
+>
+A dot is 4 steps to the left of zero. What number is it on?
+</StepCheck>
 
-Drag the marker. Queue up some steps and watch it walk.
-
-<NumberLineWalker client:visible />
-
-There is no number you can name that doesn't land somewhere on this line: negative, fraction, decimal, all of them. That's the claim the rest of this module rests on.
-</Step>
-
-<Step title="A negative number is not a broken number">
-School taught you negatives as debt: "you owe me three." Fine for money, terrible as a definition. It makes $-3$ sound like a *damaged* $3$, a quantity with something missing.
-
-It isn't. $-3$ is a position, three units left of zero, every bit as real and as locatable as $+3$. The minus sign isn't damage. It's a **direction**.
+<Step title="A mirror at zero">
+Now there's a mirror standing on zero. Drag the dot and watch its reflection.
 
 <SignFlipMirror client:visible />
 
-Press $\times(-1)$. The point doesn't shrink or break; it *reflects* across zero. Same distance out, opposite side.
+$3$ and $-3$ are **opposites**. They're the same distance from zero, on different sides of it.
+
+You may have learned negative numbers as debt, where $-3$ means you owe somebody 3. That works for money, but it makes $-3$ sound like a 3 with something wrong with it. On the line it's a spot like any other. You get there by taking 3 steps left instead of 3 steps right, and the minus sign tells you which.
 </Step>
 
-<Step title="Direction and magnitude are two separate facts">
-Once a number is a position, it carries two independent pieces of information:
+<Step title="How far from zero">
+So a number tells you two things, which side of zero it's on and how far out it is. $-4$ and $4$ disagree about the side and agree about the distance.
 
-- **direction**: which side of zero it's on (that's the sign)
-- **magnitude**: how far from zero it is (a size, never negative)
-
-$-7$ and $+7$ *disagree* on direction and *agree* on magnitude. Pulling those two apart is the move the rest of this lesson is about.
-</Step>
-
-<Step title="Magnitude has a name: absolute value">
-The magnitude of a number, its distance from zero with the sign thrown away, is its **absolute value**, written between two bars:
+Often the distance is all you care about. If a guess is off by 4, it's off by 4, whether it was too high or too low. That distance is called the **absolute value** of the number, and you write it by putting a bar on each side:
 
 $$
-|x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
+\lvert 4 \rvert = 4 \qquad \lvert -4 \rvert = 4
 $$
 
-Read the second line slowly. When $x$ is negative, $-x$ is *positive*: flipping a negative gives a positive. So $|-7| = -(-7) = 7$. Absolute value never hands back a negative. It's a distance, and a distance has no side.
+A positive number comes out unchanged, and a negative one loses its minus sign. The answer is never negative, because nothing can be $-4$ steps away.
 </Step>
 
 <StepCheck
   id="quantities-live-on-a-line#abs-of-negative-seven"
-  title="Strip the sign"
-  prompt="|−7| = "
+  title="Only the distance"
+  prompt="$\lvert -7 \rvert =$"
   answer={7}
-  hint="Absolute value is distance from zero. −7 sits 7 units from zero. The sign is discarded."
+  hint="Put a dot on −7 in your head. How many steps back to zero?"
+  why="−7 is 7 steps from zero, and a distance doesn't have a side."
+  mistakes={{ '-7': "The bars ask how far it is from zero, and a distance can't be negative. How many steps is it?" }}
 >
-Absolute value answers exactly one question: how far from zero, ignoring which way?
-
-**What is $|-7|$?**
+What is $\lvert -7 \rvert$?
 </StepCheck>
 
-<Step title="Distance between any two points">
-Distance from zero is the easy case. The real tool is the distance between *any* two positions $x$ and $y$:
+<StepChoice
+  id="quantities-live-on-a-line#five-steps-from-zero"
+  title="Now backwards"
+  hint="Stand on zero and take 5 steps. How many places could you end up?"
+  why="You can take the 5 steps to the right or to the left, and either way you're 5 from zero."
+>
+Which of these have an absolute value of 5?
+
+<Choice correct>$-5$</Choice>
+<Choice why="Zero is no steps away from zero, so its absolute value is 0.">$0$</Choice>
+<Choice correct>$5$</Choice>
+<Choice why="That one is 10 steps from zero. It's how far −5 and 5 are from each other.">$10$</Choice>
+</StepChoice>
+
+<Step title="The gap between two numbers">
+Two dots this time. Drag them around, and make them swap places at least once.
+
+<NumberLineWalker client:visible start={-2} other={3} />
+
+The letters $x$ and $y$ stand for whatever numbers your two dots are on. To get the gap between them, subtract one from the other. One order gives you a positive answer and the other gives you a negative one, but they always agree about the distance. So put bars around the subtraction and you can stop worrying about the order:
 
 $$
-\text{distance}(x, y) = |x - y|
+\text{gap} = \lvert x - y \rvert
 $$
 
-Subtract them, then take the absolute value. The subtraction might come out negative depending on which number you wrote first; the bars clean that up. Distance doesn't care about order.
+If subtracting across zero looks strange, count steps instead. From $-2$ to $3$ is 2 steps to reach zero and 3 more after it, so 5. The next lesson sorts out the subtracting.
 </Step>
 
 <StepCheck
   id="quantities-live-on-a-line#distance-neg-2-4-to-1-1"
-  title="How far apart"
-  prompt="distance = "
+  title="Across zero"
+  prompt="gap ="
   answer={3.5}
-  tolerance={0.01}
-  hint="Use |x − t|. Compute −2.4 − 1.1 = −3.5, then take the absolute value."
+  hint="Walk from one dot to the other and stop at zero on the way. How long is each part of the walk?"
+  why="It's 2.4 steps to reach zero and 1.1 more after it. In symbols, $\lvert -2.4 - 1.1 \rvert = \lvert -3.5 \rvert = 3.5$."
+  mistakes={{
+    1.3: "That's 2.4 − 1.1, which would work if both dots were on the same side. These two have zero between them.",
+    '-3.5': "The subtraction is right. A gap can't be negative, though, so finish with the absolute value.",
+  }}
 >
-A point sits at $x = -2.4$. A target sits at $t = 1.1$.
-
-**How far apart are they?** Use $|x - t|$.
+One dot is on $-2.4$ and another is on $1.1$. How far apart are they?
 </StepCheck>
 
 <Step title="Where this goes">
-Hold onto $|x|$. In a few modules, numbers stop being single positions and become **vectors**, whole lists of positions at once. The tool that measures a vector's size is the **norm**, written $\|\mathbf{x}\|$. It is absolute value with more dimensions: still "distance from the origin," still never negative.
+The model you'll train keeps its numbers in long lists, and in module 7 you'll ask "how far from zero?" about a whole list at once. The answer is still a single number, and it's still never negative.
 
-And when you train a neural network, the single number you drive toward zero (the *loss*) is a distance. You just met its one-dimensional ancestor.
+First you need to get around. Next lesson, you walk.
 </Step>

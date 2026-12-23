@@ -1,679 +1,249 @@
 <script lang="ts">
   /**
-   * PeelInversesGame: solving a·x + b = c by choosing inverse operations
-   * outside-in on an AST, watching the equation peel down step-by-step.
+   * Solve a·x + b = c by taking layers off x. Every move really happens to
+   * both sides, so a poor choice leaves an equation that is true but worse.
    */
+  import { Tex } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { frac, gcd, sum, term } from './algebra';
 
-  import { onDestroy } from 'svelte';
+  /** Top and bottom, in lowest terms, with any minus sign on top. */
+  type Fraction = [number, number];
+  /** a·x + b = c, where `a` is a whole number or one over a whole number. */
+  type Equation = { a: Fraction; b: Fraction; c: Fraction };
+  type Move = { op: 'Add' | 'Subtract' | 'Multiply by' | 'Divide by'; by: Fraction };
 
-  interface Props {
-    a?: number;
-    b?: number;
-    c?: number;
-  }
-
-  let { a = 3, b = 7, c = 19 }: Props = $props();
-
-  // ── AST node types ─────────────────────────────────────────────
-  type NodeKind = 'add' | 'mul' | 'leaf';
-
-  interface AstNode {
-    kind: NodeKind;
-    operand: number; // b for add, a for mul; ignored for leaf
-  }
-
-  // The equation starts as: add(b, mul(a, x))
-  // We peel add first, then mul, leaving x.
-  // layers[0] = outermost. layers goes from outermost → leaf.
-  const initialLayers: AstNode[] = [
-    { kind: 'add', operand: b },
-    { kind: 'mul', operand: a },
+  const ROUNDS: Equation[] = [
+    { a: [2, 1], b: [5, 1], c: [17, 1] },
+    { a: [4, 1], b: [-5, 1], c: [23, 1] },
+    { a: [1, 2], b: [3, 1], c: [8, 1] },
+    { a: [-3, 1], b: [2, 1], c: [14, 1] },
   ];
+  const MOST = 200;
 
-  // ── Game state ─────────────────────────────────────────────────
-  let layers = $state<AstNode[]>([...initialLayers]);
-  let peeled = $state(0);          // how many layers have been peeled
-  let rhs = $state(c);             // current right-hand side value
-  let feedback = $state<string>('');
-  let feedbackKind = $state<'ok' | 'bad' | ''>('');
-  let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  function lowest(n: number, d: number): Fraction {
+    const shared = gcd(n, d) * Math.sign(d);
+    return [n / shared, d / shared];
+  }
+  const add = ([n, d]: Fraction, [m, e]: Fraction) => lowest(n * e + m * d, d * e);
+  const times = ([n, d]: Fraction, [m, e]: Fraction) => lowest(n * m, d * e);
+  const flip = ([n, d]: Fraction) => lowest(d, n);
+  const size = ([n, d]: Fraction): Fraction => [Math.abs(n), d];
+  const isOne = ([n, d]: Fraction) => n === d;
 
-  // Reduced-motion preference
-  let prefersReducedMotion = $state(false);
-  $effect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    prefersReducedMotion = mq.matches;
-    const handler = (e: MediaQueryListEvent) => { prefersReducedMotion = e.matches; };
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  });
-
-  // ── Derived display values ─────────────────────────────────────
-  const currentOuter = $derived(layers[peeled] as AstNode | undefined);
-  const solved = $derived(peeled >= layers.length);
-
-  // x candidate: once fully peeled rhs IS x; before that, partial
-  // Track the running rhs as we peel
-  const xValue = $derived(solved ? rhs : null);
-
-  // Verification: always substitute into a·x + b vs c
-  const verifyX = $derived.by(() => {
-    const xv = solved ? rhs : null;
-    if (xv === null) return null;
-    return { lhs: a * xv + b, residual: a * xv + b - c };
-  });
-
-  // Human-readable equation at each step
-  const equationDisplay = $derived.by(() => {
-    if (solved) return `x = ${fmt(rhs)}`;
-    const remaining = layers.slice(peeled);
-    // Build left-hand expression string, innermost first
-    let inner = 'x';
-    for (let i = remaining.length - 1; i >= 0; i--) {
-      const node = remaining[i];
-      if (node.kind === 'mul') {
-        inner = `${fmt(node.operand)}·${inner}`;
-      } else {
-        inner = `${inner} + ${fmt(node.operand)}`;
-      }
+  function apply({ a, b, c }: Equation, { op, by }: Move): Equation {
+    if (op === 'Add' || op === 'Subtract') {
+      const change: Fraction = op === 'Add' ? by : [-by[0], by[1]];
+      return { a, b: add(b, change), c: add(c, change) };
     }
-    return `${inner} = ${fmt(rhs)}`;
-  });
-
-  // Choices for the current outer node
-  interface Choice {
-    label: string;
-    isCorrect: boolean;
-    applyRhs: (r: number) => number;
+    const factor = op === 'Multiply by' ? by : flip(by);
+    return { a: times(a, factor), b: times(b, factor), c: times(c, factor) };
   }
 
-  const choices = $derived.by((): Choice[] => {
-    if (!currentOuter) return [];
-    const { kind, operand } = currentOuter;
-    if (kind === 'add') {
-      return [
-        { label: `− ${fmt(operand)}`, isCorrect: true,  applyRhs: r => r - operand },
-        { label: `+ ${fmt(operand)}`, isCorrect: false, applyRhs: r => r + operand },
-        { label: `× ${fmt(operand)}`, isCorrect: false, applyRhs: r => r * operand },
-        { label: `÷ ${fmt(operand)}`, isCorrect: false, applyRhs: r => r / operand },
-      ];
-    } else {
-      // mul
-      return [
-        { label: `÷ ${fmt(operand)}`, isCorrect: true,  applyRhs: r => r / operand },
-        { label: `× ${fmt(operand)}`, isCorrect: false, applyRhs: r => r * operand },
-        { label: `+ ${fmt(operand)}`, isCorrect: false, applyRhs: r => r + operand },
-        { label: `− ${fmt(operand)}`, isCorrect: false, applyRhs: r => r - operand },
-      ];
+  let round = $state(0);
+  let moves: Move[] = $state([]);
+  let stage: HTMLDivElement;
+
+  const equations = $derived(moves.reduce((all, move) => [...all, apply(all[all.length - 1], move)], [ROUNDS[round]]));
+  const now = $derived(equations[equations.length - 1]);
+  const isSolved = ({ a, b }: Equation) => isOne(a) && b[0] === 0;
+  const solved = $derived(isSolved(now));
+
+  /** The number stuck to x, as in 2x or x/2. */
+  const onX = ({ a }: Equation) => (a[1] === 1 ? a : flip(a));
+
+  const offered = $derived.by((): Move[] => {
+    if (solved) return [];
+    const loose = size(now.b[0] === 0 ? onX(now) : now.b);
+    const choices: Move[] = [{ op: 'Add', by: loose }, { op: 'Subtract', by: loose }];
+    if (!isOne(now.a)) choices.push({ op: 'Multiply by', by: onX(now) }, { op: 'Divide by', by: onX(now) });
+    return choices;
+  });
+  const tooBig = ({ a, b, c }: Equation) => [...a, ...b, ...c].some((n) => Math.abs(n) > MOST);
+
+  function choose(move: Move) {
+    const after = apply(now, move);
+    // Going back to an equation they already had drops the detour.
+    const seen = equations.findIndex((e) => left(e) === left(after));
+    moves = seen >= 0 ? moves.slice(0, seen) : [...moves, move];
+    if (isSolved(after)) celebrateCorrect(stage);
+  }
+  function go(to: number) {
+    round = to;
+    moves = [];
+  }
+
+  const left = ({ a, b }: Equation) =>
+    sum(a[1] === 1 ? term(frac(...a), 'x') : `${a[0] < 0 ? '-' : ''}\\tfrac{x}{${a[1]}}`, frac(...b));
+  const bracketed = (n: number) => (n < 0 ? `(${n})` : String(n));
+  const plain = ([n, d]: Fraction) => `${n < 0 ? '−' : ''}${Math.abs(n)}${d === 1 ? '' : `/${d}`}`;
+
+  /** What sits around x, from the inside out. */
+  const layers = $derived.by(() => {
+    const around = [];
+    if (!isOne(now.a)) around.push(`${now.a[1] === 1 ? '\\times' : '\\div'} ${bracketed(onX(now)[0])}`);
+    if (now.b[0] !== 0) around.push(`${now.b[0] < 0 ? '-' : '+'} ${frac(...size(now.b))}`);
+    return around;
+  });
+
+  const says = $derived.by(() => {
+    if (moves.length === 0) return 'Two layers, put on one after the other. Which one comes off first?';
+    const before = equations[equations.length - 2];
+    if (before.b[0] !== 0 && now.b[0] === 0) return 'The outside layer is off. One to go.';
+    if (before.b[0] === 0 && now.b[0] !== 0) {
+      const [did, undoes] = now.a[1] === 1 ? ['multiplying', 'dividing'] : ['dividing', 'multiplying'];
+      return `Still true, but that put a new layer on. The ${plain(onX(now))} got there by ${did}, so ${undoes} is what takes it off.`;
     }
-  });
-
-  // ── Helpers ────────────────────────────────────────────────────
-  function fmt(n: number): string {
-    if (Number.isInteger(n)) return String(n);
-    return n.toFixed(2).replace(/\.?0+$/, '');
-  }
-
-  function showFeedback(msg: string, kind: 'ok' | 'bad') {
-    if (feedbackTimer) clearTimeout(feedbackTimer);
-    feedback = msg;
-    feedbackKind = kind;
-    feedbackTimer = setTimeout(() => {
-      feedback = '';
-      feedbackKind = '';
-    }, kind === 'ok' ? 1600 : 3200);
-  }
-
-  onDestroy(() => {
-    if (feedbackTimer) {
-      clearTimeout(feedbackTimer);
-      feedbackTimer = null;
+    if (isOne(now.a) && !isOne(before.a)) {
+      const scaled = moves[moves.length - 1].op === 'Divide by' ? 'divided' : 'multiplied';
+      return `Still true, and you can finish from here. The ${plain(size(before.b))} got ${scaled} as well, because a move hits everything on that side.`;
     }
+    return 'Still true, but that made a layer thicker. The opposite move takes it off.';
   });
 
-  function choose(choice: Choice) {
-    if (solved) return;
-    if (choice.isCorrect) {
-      rhs = choice.applyRhs(rhs);
-      peeled += 1;
-      if (peeled >= layers.length) {
-        showFeedback('x isolated; check the verification below!', 'ok');
-      } else {
-        showFeedback('', 'ok');
-      }
-    } else {
-      const wrongRhs = choice.applyRhs(rhs);
-      const outer = currentOuter!;
-      const opName = outer.kind === 'add' ? 'adding' : 'multiplying by';
-      showFeedback(
-        `That applies ${opName} ${fmt(outer.operand)} again instead of undoing it; the equation became ${wrongRhs % 1 === 0 ? wrongRhs : wrongRhs.toFixed(2)}. Try the operation that reverses it.`,
-        'bad'
-      );
-    }
-  }
-
-  function reset() {
-    layers = [...initialLayers];
-    peeled = 0;
-    rhs = c;
-    feedback = '';
-    feedbackKind = '';
-    if (feedbackTimer) { clearTimeout(feedbackTimer); feedbackTimer = null; }
-  }
-
-  // ── SVG AST layout ─────────────────────────────────────────────
-  // Nodes: leaf=x at bottom, mul above, add at top.
-  // We hide peeled nodes. Active (outermost) is highlighted.
-  const SVG_W = 280;
-  const SVG_H = 200;
-
-  interface SvgNode {
-    id: string;
-    label: string;
-    x: number;
-    y: number;
-    active: boolean;   // outermost un-peeled
-    peeled: boolean;
-  }
-
-  const svgNodes = $derived.by((): SvgNode[] => {
-    // positions: leaf at bottom-center, mul in middle, add at top
-    const positions: Record<string, { x: number; y: number }> = {
-      add: { x: SVG_W / 2, y: 44 },
-      mul: { x: SVG_W / 2, y: 108 },
-      leaf: { x: SVG_W / 2, y: 172 },
-    };
-    const result: SvgNode[] = [];
-    const isPeeled = (index: number) => index < peeled;
-    // add is layers[0], mul is layers[1], leaf is always present
-    result.push({
-      id: 'add',
-      label: `+ ${fmt(b)}`,
-      x: positions.add.x,
-      y: positions.add.y,
-      active: peeled === 0,
-      peeled: isPeeled(0),
-    });
-    result.push({
-      id: 'mul',
-      label: `× ${fmt(a)}`,
-      x: positions.mul.x,
-      y: positions.mul.y,
-      active: peeled === 1,
-      peeled: isPeeled(1),
-    });
-    result.push({
-      id: 'leaf',
-      label: 'x',
-      x: positions.leaf.x,
-      y: positions.leaf.y,
-      active: solved,
-      peeled: false,
-    });
-    return result;
+  const check = $derived.by(() => {
+    const { a, b, c } = ROUNDS[round];
+    const x = now.c[0];
+    const inside = a[1] === 1 ? `${a[0]} \\times ${bracketed(x)}` : `\\tfrac{${x}}{${a[1]}}`;
+    return `${sum(inside, frac(...b))} = ${frac(...c)}`;
   });
-
-  // Edges: add→mul, mul→leaf
-  const SVG_EDGES: [string, string][] = [['add', 'mul'], ['mul', 'leaf']];
 </script>
 
+{#snippet wrapped(count: number)}
+  {#if count === 0}
+    <span class="x"><Tex math="x" /></span>
+  {:else}
+    <span class="layer" class:inner={count === 1 && !isOne(now.a)}>
+      {@render wrapped(count - 1)}
+      <Tex math={layers[count - 1]} />
+    </span>
+  {/if}
+{/snippet}
+
 <div class="widget">
-  <!-- Header row -->
-  <div class="header">
-    <span class="title">Peel the Equation</span>
-    <button type="button" class="reset-btn" onclick={reset} aria-label="Reset puzzle">
-      Reset
-    </button>
+  <p>Get <Tex math="x" /> on its own. Whatever you pick happens to both sides.</p>
+
+  <div class="stage" bind:this={stage}>
+    {@render wrapped(layers.length)}
+    <Tex math="= {frac(...now.c)}" />
   </div>
 
-  <!-- Equation display -->
-  <div class="equation-bar" aria-live="polite">
-    <span class="equation-text" class:solved>{equationDisplay}</span>
+  {#if solved}
+    <p class="says">Put {plain(now.c)} back where <Tex math="x" /> was: <span class="check"><Tex math={check} />.</span> It works.</p>
+  {:else}
+    <div class="moves">
+      {#each offered as move (move.op)}
+        <button type="button" class="button plain" disabled={tooBig(apply(now, move))} onclick={() => choose(move)}>
+          {move.op} {plain(move.by)}
+        </button>
+      {/each}
+    </div>
+    <p class="says" aria-live="polite">{says}</p>
+  {/if}
+
+  <div class="working">
+    {#each equations as equation, i (i)}
+      <span class="left"><Tex math={left(equation)} /></span>
+      <Tex math="= {frac(...equation.c)}" />
+      <span class="did">{moves[i] ? `${moves[i].op} ${plain(moves[i].by)}` : ''}</span>
+    {/each}
   </div>
 
-  <!-- Main body: AST + controls side by side on desktop -->
-  <div class="body">
-
-    <!-- AST SVG -->
-    <div class="ast-wrap" aria-hidden="true">
-      <svg
-        viewBox="0 0 {SVG_W} {SVG_H}"
-        width={SVG_W}
-        height={SVG_H}
-        class="ast-svg"
-        role="img"
-        aria-label="AST showing equation structure"
-      >
-        <!-- Edges -->
-        {#each SVG_EDGES as [fromId, toId]}
-          {@const fromNode = svgNodes.find(n => n.id === fromId)!}
-          {@const toNode   = svgNodes.find(n => n.id === toId)!}
-          {@const edgePeeled = fromNode.peeled}
-          <line
-            x1={fromNode.x}
-            y1={fromNode.y + 22}
-            x2={toNode.x}
-            y2={toNode.y - 22}
-            class="ast-edge"
-            class:edge-peeled={edgePeeled}
-          />
-        {/each}
-
-        <!-- Nodes -->
-        {#each svgNodes as node}
-          <g class="ast-node-group" class:node-peeled={node.peeled}>
-            <circle
-              cx={node.x}
-              cy={node.y}
-              r={22}
-              class="ast-circle"
-              class:node-active={node.active}
-              class:node-solved={solved && node.id === 'leaf'}
-            />
-            <text
-              x={node.x}
-              y={node.y}
-              text-anchor="middle"
-              dominant-baseline="central"
-              class="ast-label"
-              class:label-active={node.active}
-              class:label-solved={solved && node.id === 'leaf'}
-            >{node.label}</text>
-          </g>
-        {/each}
-      </svg>
-    </div>
-
-    <!-- Right panel: choices + feedback -->
-    <div class="right-panel">
-      {#if !solved}
-        <div class="prompt">
-          <span class="prompt-label">
-            Apply to both sides:
-          </span>
-          <span class="prompt-node">
-            undo the <strong>{currentOuter?.kind === 'add' ? `+ ${fmt(b)}` : `× ${fmt(a)}`}</strong> layer
-          </span>
-        </div>
-        <div class="choices" role="group" aria-label="Inverse operation choices">
-          {#each choices as choice}
-            <button
-              type="button"
-              class="choice-btn"
-              onclick={() => choose(choice)}
-              aria-label="Apply {choice.label} to both sides"
-            >
-              {choice.label}
-            </button>
-          {/each}
-        </div>
-      {:else}
-        <div class="solved-banner" aria-live="polite">
-          <span class="solved-label">x =</span>
-          <span class="solved-value">{fmt(rhs)}</span>
-          <span class="solved-check">✓</span>
-        </div>
-      {/if}
-
-      {#if feedback}
-        <div class="feedback" class:feedback-bad={feedbackKind === 'bad'} aria-live="polite">
-          {feedback}
-        </div>
-      {/if}
-    </div>
-  </div>
-
-  <!-- Verification panel -->
-  <div class="verify-panel" aria-live="polite">
-    <span class="verify-label">Verification</span>
-    <div class="verify-row">
-      <span class="verify-expr">{a}·x + {b}</span>
-      <span class="verify-eq">=</span>
-      {#if xValue !== null && verifyX !== null}
-        <span class="verify-val">{fmt(verifyX.lhs)}</span>
-        <span class="verify-sep">·</span>
-        <span class="verify-expr">residual =</span>
-        <span class="verify-residual" class:residual-zero={verifyX.residual === 0}>
-          {fmt(verifyX.residual)}{verifyX.residual === 0 ? ' ✓' : ''}
-        </span>
-      {:else}
-        <span class="verify-val verify-pending">solve to see</span>
-      {/if}
-    </div>
+  <div class="buttons">
+    {#if !solved}
+      <button type="button" class="button quiet" disabled={moves.length === 0} onclick={() => (moves = moves.slice(0, -1))}>Undo</button>
+    {:else if round < ROUNDS.length - 1}
+      <button type="button" class="button plain" onclick={() => go(round + 1)}>Next equation</button>
+    {:else}
+      <span>That's all of them.</span>
+      <button type="button" class="button quiet" onclick={() => go(0)}>Start again</button>
+    {/if}
+    <span class="count">{round + 1} of {ROUNDS.length}</span>
   </div>
 </div>
 
 <style>
   .widget {
-    background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    font-family: var(--font-body);
-  }
-
-  /* ── Header ─────────────────────────────────────────────────── */
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .title {
-    font-family: var(--font-display);
-    font-size: 1rem;
-    font-weight: 700;
-    color: var(--site-fg);
-    letter-spacing: -0.01em;
-  }
-  .reset-btn {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    padding: 5px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    min-height: 32px;
-    transition: transform 120ms ease-out;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .reset-btn { transition: none; }
-  }
-  .reset-btn:hover { transform: translateY(-1px); }
-  .reset-btn:focus-visible {
-    outline: 2px solid var(--ink-sea);
-    outline-offset: 2px;
-  }
-
-  /* ── Equation bar ────────────────────────────────────────────── */
-  .equation-bar {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 12px 16px;
-    text-align: center;
-  }
-  .equation-text {
-    font-family: var(--font-display);
-    font-size: clamp(1.2rem, 4vw, 1.7rem);
-    font-style: italic;
-    color: var(--site-fg);
-    font-variant-numeric: tabular-nums;
-    transition: color 200ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .equation-text { transition: none; }
-  }
-  .equation-text.solved {
-    color: var(--cta);
-  }
-
-  /* ── Body: AST + right panel ─────────────────────────────────── */
-  .body {
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
-
-  /* ── AST SVG ─────────────────────────────────────────────────── */
-  .ast-wrap {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    flex: 0 0 auto;
-    width: 100%;
-    max-width: 280px;
-    overflow: hidden;
-  }
-  .ast-svg {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  .ast-edge {
-    stroke: color-mix(in srgb, var(--site-fg) 30%, transparent);
-    stroke-width: 2;
-    transition: stroke 250ms ease, opacity 250ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ast-edge { transition: none; }
-  }
-  .ast-edge.edge-peeled {
-    stroke: color-mix(in srgb, var(--site-fg) 10%, transparent);
-    opacity: 0.4;
-  }
-
-  .ast-node-group {
-    transition: opacity 250ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ast-node-group { transition: none; }
-  }
-  .ast-node-group.node-peeled {
-    opacity: 0.2;
-  }
-
-  .ast-circle {
-    fill: color-mix(in srgb, var(--site-fg) 8%, transparent);
-    stroke: color-mix(in srgb, var(--site-fg) 22%, transparent);
-    stroke-width: 1.5;
-    transition: fill 250ms ease, stroke 250ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ast-circle { transition: none; }
-  }
-  .ast-circle.node-active {
-    fill: color-mix(in srgb, var(--ink-sun) 18%, transparent);
-    stroke: var(--ink-sun);
-    stroke-width: 2.5;
-  }
-  .ast-circle.node-solved {
-    fill: color-mix(in srgb, var(--cta) 18%, transparent);
-    stroke: var(--cta);
-    stroke-width: 2.5;
-  }
-
-  .ast-label {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    fill: var(--site-fg);
-    pointer-events: none;
-    transition: fill 250ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ast-label { transition: none; }
-  }
-  .ast-label.label-active {
-    fill: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg));
-    font-weight: 700;
-  }
-  .ast-label.label-solved {
-    fill: var(--cta);
-    font-weight: 700;
-  }
-
-  /* ── Right panel ─────────────────────────────────────────────── */
-  .right-panel {
-    flex: 1 1 180px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .prompt {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .prompt-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .prompt-node {
-    font-size: 0.9rem;
-    color: var(--site-fg);
-  }
-  .prompt-node strong {
-    font-family: var(--font-mono);
-    color: var(--ink-sun);
-  }
-
-  .choices {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 0.75rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-
-  .choice-btn {
-    font-family: var(--font-mono);
-    font-size: 1rem;
-    font-weight: 600;
-    padding: 10px 8px;
-    border-radius: 10px;
-    border: 1.5px solid color-mix(in srgb, var(--ink-coral) 40%, transparent);
-    background: color-mix(in srgb, var(--ink-coral) 6%, var(--demo-stage));
-    color: var(--site-fg);
-    cursor: pointer;
-    min-height: 48px;
-    transition: transform 120ms ease-out, background 120ms ease, border-color 120ms ease;
+  .widget p {
+    margin: 0;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .choice-btn { transition: none; }
-  }
-  .choice-btn:hover {
-    background: color-mix(in srgb, var(--ink-coral) 14%, var(--demo-stage));
-    border-color: var(--ink-coral);
-    transform: translateY(-1px);
-  }
-  .choice-btn:focus-visible {
-    outline: 2px solid var(--ink-sea);
-    outline-offset: 2px;
-  }
-  .choice-btn:active {
-    transform: translateY(0);
-  }
-
-  /* Solved banner */
-  .solved-banner {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 12px 16px;
-    background: color-mix(in srgb, var(--cta) 10%, var(--demo-stage));
-    border: 1.5px solid color-mix(in srgb, var(--cta) 50%, transparent);
-    border-radius: 12px;
-  }
-  .solved-label {
-    font-family: var(--font-display);
-    font-size: 1.1rem;
-    font-style: italic;
-    color: var(--site-fg);
-  }
-  .solved-value {
-    font-family: var(--font-display);
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--cta);
-    line-height: 1;
-  }
-  .solved-check {
-    font-size: 1.3rem;
-    color: var(--cta);
-  }
-
-  /* Feedback */
-  .feedback {
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--site-fg) 5%, transparent);
-    border-left: 3px solid var(--ink-sea);
-    line-height: 1.45;
-  }
-  .feedback.feedback-bad {
-    border-left-color: var(--ink-coral);
-    background: color-mix(in srgb, var(--ink-coral) 6%, transparent);
-    color: var(--site-fg);
-  }
-
-  /* ── Verification panel ──────────────────────────────────────── */
-  .verify-panel {
-    background: var(--demo-stage);
-    border-radius: 12px;
-    padding: 10px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .verify-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .verify-row {
+  .stage {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    gap: 0.75rem;
+    min-width: 0;
+    min-height: 9rem;
+    padding: 1rem 0.5rem;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+    font-size: 1.375rem;
+  }
+  .layer,
+  .x {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .layer {
+    padding: 0.6rem 0.8rem 0.6rem 0.6rem;
+    border: 2px solid var(--ink-teal);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--ink-teal) 12%, transparent);
+  }
+  .layer.inner {
+    border-color: var(--ink-sea);
+    background: color-mix(in srgb, var(--ink-sea) 14%, var(--demo-stage));
+  }
+  .x {
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius-md);
+    background: var(--ink-sun);
+    color: var(--mascot-ink);
+  }
+  .moves {
+    display: flex;
     flex-wrap: wrap;
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
+    gap: 0.6rem;
   }
-  .verify-expr {
+  .says { min-height: 3.4em; }
+  .check { white-space: nowrap; }
+  .working {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+    gap: 0.5rem 0.4rem;
+    font-size: 1.25rem;
+  }
+  .left { justify-self: end; }
+  .did {
+    padding-left: 1rem;
+    font-size: 1rem;
     color: var(--site-fg-muted);
   }
-  .verify-eq {
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    min-height: 3.25rem;
+  }
+  .count {
+    margin-left: auto;
     color: var(--site-fg-muted);
   }
-  .verify-val {
-    color: var(--site-fg);
-    font-weight: 600;
-  }
-  .verify-pending {
-    color: color-mix(in srgb, var(--site-fg-muted) 60%, transparent);
-    font-style: italic;
-  }
-  .verify-sep {
-    color: color-mix(in srgb, var(--site-fg) 30%, transparent);
-    font-size: 0.7rem;
-  }
-  .verify-residual {
-    font-weight: 700;
-    color: var(--ink-coral);
-    transition: color 300ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .verify-residual { transition: none; }
-  }
-  .verify-residual.residual-zero {
-    color: var(--cta);
-  }
-
-  /* ── Mobile ──────────────────────────────────────────────────── */
-  @media (max-width: 640px) {
-    .ast-wrap {
-      max-width: 100%;
-    }
-    .body {
-      flex-direction: column;
-    }
-    .choices {
-      grid-template-columns: 1fr 1fr;
-    }
-    .choice-btn {
-      min-height: 52px;
-      font-size: 1.05rem;
-    }
+  @media (max-width: 560px) {
+    .moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .moves .button { padding-inline: 0.5rem; }
   }
 </style>
