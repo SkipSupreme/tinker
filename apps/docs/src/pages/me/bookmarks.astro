@@ -29,7 +29,7 @@ const bookmarks = await listBookmarks(db, session.user.id);
       <ul>
         {bookmarks.map((b) => (
           <li data-id={b.id}>
-            <a href={`/courses/ml-math/${b.lessonSlug}${b.anchor ?? ''}`}>{b.lessonSlug}{b.anchor ? <span class="anchor">{b.anchor}</span> : null}</a>
+            <a href={`/lessons/${b.lessonSlug}${b.anchor ?? ''}`}>{b.lessonSlug}{b.anchor ? <span class="anchor">{b.anchor}</span> : null}</a>
             <button class="remove" type="button" data-id={b.id}>Remove</button>
           </li>
         ))}

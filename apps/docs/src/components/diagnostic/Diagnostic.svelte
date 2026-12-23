@@ -143,7 +143,7 @@
       you a harder start.
     </p>
     <button type="button" class="primary" onclick={start}>Begin</button>
-    <p class="skip"><a href="/courses/ml-math">Skip — just show me the whole course</a></p>
+    <p class="skip"><a href="/lessons">Skip — just show me the whole course</a></p>
   </div>
 {:else if phase === 'asking' && current}
   <div class="asking">

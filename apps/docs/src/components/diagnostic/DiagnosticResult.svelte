@@ -68,7 +68,7 @@
   <p class="answered">Settled in {result.itemsAnswered} question{result.itemsAnswered === 1 ? '' : 's'}.</p>
 
   <div class="secondary">
-    <a class="link" href={`/courses/ml-math#${entry?.anchor ?? ''}`}>See the full map</a>
+    <a class="link" href={`/lessons#${entry?.anchor ?? ''}`}>See the full map</a>
     {#if result.entryModule !== 'm1-pre-algebra' && firstModule}
       <a class="link" href={`/lessons/${firstModule.firstLessonSlug}`}>Start from the beginning instead</a>
     {/if}

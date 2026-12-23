@@ -43,7 +43,7 @@ if (Astro.request.method === 'POST') {
     .set({ marketingOptIn: optIn, onboardedAt: new Date() })
     .where(eq(userProfile.userId, session.user.id));
   // Both buttons complete onboarding; only the destination differs.
-  return Astro.redirect(form.get('next') === 'course' ? '/courses/ml-math' : '/diagnostic');
+  return Astro.redirect(form.get('next') === 'course' ? '/lessons' : '/diagnostic');
 }
 
 if (existing?.onboardedAt) return Astro.redirect('/');
@@ -53,7 +53,7 @@ if (existing?.onboardedAt) return Astro.redirect('/');
   <section class="welcome">
     <h1>You're in.</h1>
     <p class="lede">
-      One course is live: <a href="/courses/ml-math">Math for Machine Learning</a>.
+      One course is live: <a href="/lessons">Math for Machine Learning</a>.
       Nineteen modules, from arithmetic to a transformer you train yourself in your browser.
     </p>
     <p class="sub">
