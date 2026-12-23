@@ -5,8 +5,9 @@
 // whole curve when one of its points is far enough away, for example.
 //
 // Every shape gets a color of its own, so one picture tells which of them can be
-// seen. A widget is looked at as it opens, with each slider at its lowest, at 0
-// and at its highest, and with each option picked.
+// seen. There are 186 colors, and a widget with more shapes gets more pictures.
+// It is looked at as it opens, with each slider at its lowest, at 0 and at its
+// highest, and with each option picked.
 //
 // Start the bench first with `pnpm bench`.
 //   node scripts/qa/engines.mjs [--only A,B] [--lessons slug,slug] [--workers 1] [--shots DIR]
@@ -16,14 +17,20 @@ import { parseArgs } from 'node:util';
 import { ROOT, targets, urlFor } from './on-bench.mjs';
 import { launch, runAll } from './run.mjs';
 
-/** With fewer pixels than this there is no telling. */
-const ENOUGH = 8;
+/** With fewer pixels than this there is no telling. A shape can be nearly hidden behind another one. */
+const ENOUGH = { word: 8, shape: 24 };
 const OPTIONS_AT_MOST = 12;
+/** A heatmap has thousands of shapes, all alike. */
+const PICTURES_AT_MOST = 4;
 /** Steps of 51 in red, green and blue. Words are black, so nothing dark or gray. */
 const PALETTE = Array.from({ length: 216 }, (_, n) => [n % 6, Math.floor(n / 6) % 6, Math.floor(n / 36)].map((step) => step * 51)).filter((c) => Math.max(...c) > 150 && new Set(c).size > 1);
 
-/** Runs in the page. Gives every shape a color of its own and makes every word black, and says what each of them is. */
-function dressUp(root, palette) {
+/**
+ * Runs in the page. Gives as many shapes as there are colors one of their own, from
+ * the `first` one on, hides the rest, and says what each of them is. The words are
+ * black, and only in the first picture.
+ */
+function dressUp(root, [palette, first]) {
   const css = [
     'html, body { background: #fff !important; }',
     '[data-qa-root] *, [data-qa-root] *::before, [data-qa-root] *::after { background: none !important; color: #000 !important; -webkit-text-fill-color: #000 !important; -webkit-font-smoothing: none !important; border-color: transparent !important; box-shadow: none !important; text-shadow: none !important; outline: 0 !important; filter: none !important; mix-blend-mode: normal !important; opacity: 1 !important; transition: none !important; animation: none !important; }',
@@ -48,7 +55,12 @@ function dressUp(root, palette) {
       hidden.push(el);
       continue;
     }
-    const color = palette[shapes % palette.length];
+    if (shapes < first || shapes >= first + palette.length) {
+      hidden.push(el);
+      shapes += 1;
+      continue;
+    }
+    const color = palette[shapes - first];
     el.dataset.qaShape = shapes;
     // In a stretched chart Chromium blurs a thin line whatever crispEdges says, and then its color is not in the picture.
     const isBlurred = s.vectorEffect === 'non-scaling-stroke' && parseFloat(s.strokeWidth) < 3;
@@ -62,19 +74,19 @@ function dressUp(root, palette) {
   while (words.nextNode()) {
     const node = words.currentNode;
     if (!node.data.trim() || node.parentElement.closest('style, script, .katex-mathml, .sr-only, select, textarea')) continue;
-    if (!isSeen(node.parentElement)) {
+    if (first > 0 || !isSeen(node.parentElement)) {
       hidden.push(node.parentElement);
       continue;
     }
     const range = document.createRange();
     range.selectNodeContents(node);
     const { left, top, width, height } = range.getBoundingClientRect();
-    if (width >= 2 && height >= 2) found.push({ name: `the words "${node.data.trim().replace(/\s+/g, ' ').slice(0, 40)}"`, box: [left - home.left, top - home.top, width, height] });
+    found.push({ name: `the words "${node.data.trim().replace(/\s+/g, ' ').slice(0, 40)}"`, box: [left - home.left, top - home.top, width, height] });
   }
   hidden.forEach((el) => (el.dataset.qaHidden = ''));
   css.push('[data-qa-hidden] { visibility: hidden !important; }');
   document.head.append(Object.assign(document.createElement('style'), { id: 'qa-dress', textContent: css.join('\n') }));
-  return found;
+  return { found, shapes };
 }
 function undress(root) {
   document.getElementById('qa-dress')?.remove();
@@ -123,16 +135,23 @@ async function look(browser, judge, target) {
     await page.goto(target.startsWith('data:') ? target : urlFor(target), { waitUntil: 'load', timeout: 60_000 });
     await page.waitForSelector(`${ROOT}[data-ready]`, { timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
+    // Some of them load a model first.
+    await page.waitForLoadState('networkidle');
     const root = page.locator(ROOT).first();
     const take = async (name) => {
       await page.waitForTimeout(150);
       const plain = args.shots && (await root.screenshot());
-      const found = await root.evaluate(dressUp, PALETTE);
-      const png = (await root.screenshot()).toString('base64');
-      await root.evaluate(undress);
-      const pixels = await judge.evaluate(measure, [png, found]);
-      const all = found.map(({ name: what, box }, i) => ({ name: what, pixels: pixels[i], isWord: !!box }));
-      states.push({ name, all, plain });
+      const all = [];
+      let left = 0;
+      for (let first = 0; first === 0 || (left > 0 && first < PICTURES_AT_MOST * PALETTE.length); first += PALETTE.length) {
+        const { found, shapes } = await root.evaluate(dressUp, [PALETTE, first]);
+        const png = (await root.screenshot()).toString('base64');
+        await root.evaluate(undress);
+        const pixels = await judge.evaluate(measure, [png, found]);
+        found.forEach(({ name: what, box }, i) => all.push({ name: what, pixels: pixels[i], isWord: !!box }));
+        left = shapes - first - PALETTE.length;
+      }
+      states.push({ name, all, plain, left: Math.max(0, left) });
     };
     await take('as it opens');
     const sliders = root.locator('input[type=range]:enabled:visible');
@@ -151,7 +170,11 @@ async function look(browser, judge, target) {
       const option = options.nth(i);
       if ((await option.getAttribute('aria-pressed')) === 'true') continue;
       // innerText depends on where lines break inside a formula, which is not the same in both.
-      const label = (await option.textContent()).trim().replace(/\s+/g, ' ').slice(0, 30) || (await option.getAttribute('aria-label'));
+      const label = await option.evaluate((el) => {
+        const plain = el.cloneNode(true);
+        plain.querySelectorAll('.katex-mathml').forEach((math) => math.remove());
+        return plain.textContent.trim().replace(/\s+/g, ' ').slice(0, 30) || el.getAttribute('aria-label');
+      });
       await option.click({ timeout: 6000 });
       await take(`"${label}" picked`);
     }
@@ -170,10 +193,10 @@ export function differences(chromium, webkit) {
   return chromium.all.flatMap(({ name, pixels, isWord }, i) => {
     const other = webkit.all[i].pixels;
     const [less, more] = [Math.min(pixels, other), Math.max(pixels, other)];
-    if (more < ENOUGH) return [];
-    if (less === 0) return [`only ${pixels ? 'Chromium' : 'Safari'} shows ${name}`];
-    // The edges are a little different everywhere. Half of a shape missing is not that.
-    return !isWord && less < more * 0.6 && more - less > 60 ? [`${pixels > other ? 'Safari paints' : 'Chromium paints'} ${Math.round((100 * less) / more)}% of what ${pixels > other ? 'Chromium' : 'Safari'} does of ${name}`] : [];
+    if (more < ENOUGH[isWord ? 'word' : 'shape']) return [];
+    if (less === 0) return [`only ${pixels ? 'Chromium' : 'Safari'} shows ${name} (${more} px)`];
+    // One rounds a line of 1.5 px down and the other rounds it up, so half of it can be missing without anything being wrong.
+    return !isWord && less < more * 0.4 && more - less > 60 ? [`${pixels > other ? 'Safari paints' : 'Chromium paints'} ${Math.round((100 * less) / more)}% of what ${pixels > other ? 'Chromium' : 'Safari'} does of ${name}`] : [];
   });
 }
 
@@ -194,7 +217,7 @@ export async function compareIn(engines, judge, target) {
       await judge.screenshot({ path: `${args.shots}/${file}.png`, fullPage: true });
     }
   }
-  return { name: target, states: a.length, issues };
+  return { name: target, states: a.length, issues, left: Math.max(0, ...a.map((state) => state.left ?? 0)) };
 }
 
 let args = {};
@@ -215,6 +238,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await Promise.all(engines.map((e) => e.close()));
   const bad = results.filter((r) => r.issues.length).length;
   const states = results.reduce((sum, r) => sum + r.states, 0);
+  for (const { name, left } of results) if (left) console.log(`${name}: ${left} shapes too many, not looked at`);
   console.log(`\n${results.length - bad} of ${results.length} the same in both, ${states} states, ${Math.round((Date.now() - started) / 1000)}s`);
   process.exitCode = bad ? 1 : 0;
 }

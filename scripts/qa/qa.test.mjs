@@ -132,7 +132,10 @@ test('what only one browser paints is found', async () => {
   const line = (d) => `<path d="${d}" fill="none" stroke="#28f" stroke-width="3"/>`;
   assert.deepEqual(await painted(line('M0 50 L390 50')), []);
   // Safari gives up on a curve with a point this far away.
-  assert.deepEqual(await painted(line('M0 50 L200 50 L390 2000000000')), ['only Chromium shows path M0 50 L200 50 L390 2000000000']);
+  assert.match((await painted(line('M0 50 L200 50 L390 2000000000'))).join(), /^only Chromium shows path M0 50 L200 50 L390 2000000000 \(\d+ px\)$/);
+  // There aren't enough colors for a crowd, and the first circle must not vouch for the line.
+  const crowd = Array.from({ length: 185 }, (_, i) => `<rect x="${10 + 4 * (i % 90)}" y="${4 + 4 * Math.floor(i / 90)}" width="3" height="3"/>`).join('');
+  assert.match((await painted(crowd + line('M0 95 L200 95 L390 2000000000'))).join(), /^only Chromium shows path M0 95/);
   const stretched = (d) => `<svg width="400" height="100" viewBox="0 0 30 1" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#28f" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   assert.deepEqual(await painted(stretched('M1 0.3 L29 0.7')), []);
   // And it fills the whole chart with a line that has no length and round ends.

@@ -9,8 +9,9 @@ const { values: args, positionals: [out, ...widgets] } = parseArgs({ allowPositi
 const width = args.phone ? 375 : 860;
 const cols = Math.min(widgets.length, Number(args.cols ?? (args.phone ? 4 : 2)));
 
+// The window is taller than any widget, because what's below it stays blank in a picture.
 const browser = await (args.webkit ? webkit : chromium).launch();
-const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', hasTouch: !!args.phone });
+const context = await browser.newContext({ viewport: { width, height: 2400 }, reducedMotion: 'reduce', hasTouch: !!args.phone });
 const tiles = await Promise.all(widgets.map(async (w) => {
   const at = w.indexOf('@');
   const [name, props] = at === -1 ? [w, ''] : [w.slice(0, at), w.slice(at + 1)];
@@ -19,6 +20,7 @@ const tiles = await Promise.all(widgets.map(async (w) => {
   await page.goto(`http://127.0.0.1:4400/?${new URLSearchParams({ w: name, theme: args.dark ? 'dark' : 'light', ...(props && { props }) })}`);
   await page.waitForSelector('[data-ready]', { timeout: 15_000 }).catch(() => console.log(`${name}: did not start`));
   await page.evaluate(() => document.fonts.ready);
+  await page.waitForLoadState('networkidle');
   await page.waitForTimeout(350);
   const image = await page.locator('#app').screenshot();
   await page.close();

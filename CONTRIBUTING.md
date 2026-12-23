@@ -38,7 +38,7 @@ The site imports the built engine. `pnpm -F docs build` builds it first. Before 
 
 ## Saved pictures
 
-`pnpm test:e2e` compares the charts with the pictures in `packages/svelte-mafs/tests/e2e/__screenshots__`, one set for macOS and one for Linux. When a change is meant to alter them, look at the differences in `playwright-report` first and then run it again with `--update-snapshots`. The Linux set has to come from a CI run.
+`pnpm test:e2e` needs a build. Among other things it compares the charts with the pictures in `packages/svelte-mafs/tests/e2e/__screenshots__`, one set for macOS and one for Linux. When a change is meant to alter them, look at the differences in `playwright-report` first and then run it again with `--update-snapshots`. The Linux set has to come from a CI run.
 
 ## Svelte traps we've hit
 

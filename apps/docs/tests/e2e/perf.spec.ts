@@ -1,59 +1,52 @@
-import { chromium, expect, test } from "@playwright/test";
-import { playAudit } from "playwright-lighthouse";
+import { expect, test } from '@playwright/test';
 
 /**
- * Web Vitals budget gate (P-1 of /plan-eng-review).
+ * What the site is like on a cheap phone with a slow connection. The numbers for
+ * both are the ones Lighthouse uses for its mobile score.
  *
- * Targets, named device baseline = Lighthouse mobile preset (Moto G4 /
- * 4x CPU throttle / Slow 4G):
- *   - LCP < 2.5s  (Largest Contentful Paint — hero painted)
- *   - INP < 200ms (Interaction to Next Paint — hero responsive)
- *   - hero widget interactive < 3.5s (TTI proxy)
+ *   pnpm test:perf                                     the build on this machine
+ *   BASE_URL=https://learntinker.com pnpm test:perf    the real site
  *
- * Variance handling: median of 3 runs in CI to smooth flakiness. Single
- * run locally for fast feedback. Built into the perf-budget assertion
- * thresholds rather than re-running here.
- *
- * To run only this perf suite:
- *   pnpm exec playwright test apps/docs/tests/e2e/perf.spec.ts \
- *     --project=docs-chromium
+ * It only runs when asked, because a busy machine makes any page look slow.
  */
+const PHONE = { processor: 4, connection: { offline: false, latency: 150, downloadThroughput: 1_600_000 / 8, uploadThroughput: 750_000 / 8 } };
+const BUDGET = { painted: 2500, works: 3500, answers: 200 };
 
-// Skip by default unless RUN_PERF=1 — perf runs are slow (~1 min per page)
-// and need a clean isolated browser context. Lighthouse scores vary with
-// CI runner load, so this spec is opt-in everywhere (locally via
-// `pnpm test:perf`, in CI via a manual workflow_dispatch with RUN_PERF=1)
-// rather than gated on PR builds.
-const RUN_PERF = process.env.RUN_PERF === "1";
+const PAGES = [
+  { name: 'home', path: '/', slider: /surfboard/ },
+  { name: 'the first lesson', path: '/lessons/quantities-live-on-a-line/', slider: /./ },
+];
 
-test.describe.configure({ mode: "serial" });
+for (const { name, path, slider } of PAGES) {
+  test(`${name} is quick on a slow phone`, async ({ page }) => {
+    test.skip(!process.env.RUN_PERF, 'pnpm test:perf runs this one');
+    test.setTimeout(60_000);
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send('Network.enable');
+    await devtools.send('Network.emulateNetworkConditions', PHONE.connection);
+    await devtools.send('Emulation.setCPUThrottlingRate', { rate: PHONE.processor });
+    await page.addInitScript(() => {
+      const seen = { painted: 0, answers: 0 };
+      Object.assign(window, { seen });
+      new PerformanceObserver((list) => (seen.painted = list.getEntries().at(-1)!.startTime)).observe({ type: 'largest-contentful-paint', buffered: true });
+      new PerformanceObserver((list) => (seen.answers = Math.max(seen.answers, ...list.getEntries().map((e) => e.duration)))).observe({
+        type: 'event',
+        durationThreshold: 16,
+      } as PerformanceObserverInit);
+    });
 
-test("homepage Web Vitals budget", async () => {
-  test.skip(!RUN_PERF, "Set RUN_PERF=1 to enable");
-
-  const port = 9222;
-  const browser = await chromium.launch({
-    args: [`--remote-debugging-port=${port}`],
+    await page.goto(path);
+    const handle = page.getByRole('slider', { name: slider }).first();
+    await expect(page.locator('astro-island[ssr]', { has: handle })).toHaveCount(0);
+    const works = await page.evaluate(() => performance.now());
+    await handle.focus();
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(250);
+    }
+    const seen = await page.evaluate(() => (window as unknown as { seen: { painted: number; answers: number } }).seen);
+    const took = { ...seen, works };
+    console.log(name, Object.fromEntries(Object.entries(took).map(([what, ms]) => [what, `${Math.round(ms)} ms`])));
+    for (const what of ['painted', 'works', 'answers'] as const) expect.soft(took[what], what).toBeLessThan(BUDGET[what]);
   });
-  const page = await browser.newPage();
-
-  await page.goto("http://localhost:4321/", { waitUntil: "networkidle" });
-
-  await playAudit({
-    page,
-    port,
-    thresholds: {
-      performance: 70,        // Overall perf score
-      accessibility: 90,
-      "best-practices": 85,
-      seo: 80,
-    },
-    reports: {
-      formats: { html: true, json: true },
-      name: "homepage",
-      directory: "playwright-report/lighthouse",
-    },
-  });
-
-  await browser.close();
-});
+}

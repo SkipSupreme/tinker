@@ -110,8 +110,7 @@ jobs:
       # apps/docs imports svelte-mafs through its package.json exports map,
       # which points at dist/. A fresh checkout has no dist/, so the docs
       # typecheck and build below will fail to resolve the package unless we
-      # build the lib first. Same reason the e2e job builds it before
-      # starting the dev server.
+      # build the lib first.
       - name: Build (lib)
         run: pnpm -F svelte-mafs build
 
@@ -165,17 +164,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The dev server reads .dev.vars and not the shell. PUBLIC_SITE_URL has to
-      # match Playwright's BASE_URL letter for letter, or every post is refused as
-      # coming from another site.
-      - name: Seed dev env for Cloudflare Workers
-        run: |
-          cat > apps/docs/.dev.vars <<'DEVVARS'
-          BETTER_AUTH_SECRET=ci_e2e_dummy_secret_not_used_for_real_signing_x_x_x_x
-          PUBLIC_SITE_URL=http://localhost:4321
-          UNSUBSCRIBE_HMAC_SECRET=ci_e2e_dummy_unsub_hmac_x_x_x_x_x_x_x_x_x_x_x_x_x
-          DEVVARS
-
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -190,15 +178,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # apps/docs resolves `svelte-mafs` through its package.json exports map,
-      # which points at dist/. A fresh checkout has no dist/, so the Astro dev
-      # server Playwright boots fails with "Failed to resolve entry for package
-      # svelte-mafs". Build the lib before Playwright starts the server.
-      - name: Build svelte-mafs (required by apps/docs dev server)
-        run: pnpm -F svelte-mafs build
-
-      - name: Apply D1 migrations to local dev DB
-        run: pnpm -F docs exec wrangler d1 migrations apply tinker --local
+      # Everything below runs against this build, the way it would be deployed.
+      - name: Build the site
+        run: pnpm -F docs build
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -223,11 +205,7 @@ jobs:
         run: node --test scripts/qa/qa.test.mjs
 
       # Every widget in every lesson, every question, and an account from
-      # sign-up to deletion, on the build that would be deployed.
-      - name: Build the site
-        if: always()
-        run: pnpm -F docs build
-
+      # sign-up to deletion.
       - name: Walk every lesson and one account
         if: always()
         run: |

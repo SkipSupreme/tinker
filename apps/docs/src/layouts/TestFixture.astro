@@ -57,8 +57,9 @@ const { title } = Astro.props;
         font-size: 12px;
         color: #666;
       }
+      /* As wide as its chart, so a missing curve is more than 2% of the picture. */
       .fixture-body {
-        display: inline-block;
+        align-self: flex-start;
       }
     </style>
   </head>

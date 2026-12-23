@@ -46,7 +46,7 @@ A line goes through (0, 0) and (4, 3). What is its slope?
 pnpm -F docs test                  # unit tests, and the API against SQLite in memory
 pnpm -F docs exec astro check      # types. The build doesn't check them
 pnpm lint                          # CSS: tokens only, no hex
-pnpm test:e2e                      # the main pages, and the charts against saved pictures
+pnpm test:e2e                      # after a build: the main pages, and the charts against saved pictures
 ```
 
 Widgets, one at a time, straight from source:

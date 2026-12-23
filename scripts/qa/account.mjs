@@ -4,7 +4,7 @@
 // The address is on example.com, which can't belong to anyone, and the account
 // is deleted at the end even when a check fails. Against serve.mjs it also skips
 // ahead to the day the first questions come back, and reviews them.
-import { mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -83,6 +83,8 @@ function localDatabase() {
   if (!['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) return null;
   for (const run of readdirSync(tmpdir()).filter((d) => d.startsWith('tinker-qa-'))) {
     const folder = join(tmpdir(), run, 'v3/d1/miniflare-D1DatabaseObject');
+    // Left behind by a server that was killed before it got this far.
+    if (!existsSync(folder)) continue;
     for (const file of readdirSync(folder).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')) {
       const db = new DatabaseSync(join(folder, file));
       if (db.prepare('select id from user where email = ?').get(who.email)) return db;
@@ -200,6 +202,11 @@ const checks = {
     await page.getByText('Saved.', { exact: true }).waitFor();
     await laptop.go('/me');
     expect(await page.getByLabel('Name on certificates').inputValue() === 'Ada Lovelace', 'the name did not stick');
+    // The page can have been open for somebody else, from before this account signed in.
+    await page.locator('[data-settings] [name="account"]').evaluate((field) => (field.value = 'somebody else'));
+    await page.getByLabel('Name on certificates').fill('Grace Hopper');
+    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Save', exact: true }).click()]);
+    expect(await page.getByLabel('Name on certificates').inputValue() === 'Ada Lovelace', 'a page left open by another account changed the settings of this one');
     await laptop.go('/me/certificate/m1-pre-algebra/');
     expect(laptop.at() === '/me', 'there is a certificate for an unfinished module');
   },
