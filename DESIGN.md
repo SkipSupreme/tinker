@@ -30,37 +30,39 @@ Each of these comes with a way to tell when we broke it.
 
 ## The otter
 
-His name is Tinker. He is a river otter in black glasses, standing with his hands on his hips because he is about to try something.
+The otter's name is Tinker. It is a river otter in black glasses, hands on hips, about to try something. On the site we write "the otter" or "Tinker", never "he" or "she".
 
-The artwork is `mascot.png` at the repo root, which git ignores. `scripts/brand/build-otter.py` makes every image the site uses. Never redraw him, recolor him or generate new versions.
+The artwork is `mascot.png` at the repo root, which git ignores. `scripts/brand/build-otter.py` makes every image the site uses. Never redraw the otter, recolor it or generate new versions.
 
-| Component | Where he is |
+| Component | Where the otter is |
 |---|---|
-| `brand/OtterSurf.svelte` | Home page. He surfs a wave, and his board is the tangent line. |
-| `brand/Tinker.svelte` | Pages where nothing else is going on: 404, welcome, empty lists. |
+| `Nav.astro` | A small head beside the name, on every page. |
+| `brand/OtterSurf.svelte` | Home page. It surfs a wave, and the board is the tangent line. |
+| `brand/Tinker.svelte` | Pages where nothing else is going on: 404, welcome, empty lists, certificates. |
 | `celebrate/TinkerHop.svelte` | The end of a lesson. The end of a module adds a graduation cap. |
 | `lesson/StuckHint.svelte` | Looks in with a hint when someone has been stuck for a while. |
 | `brand/OtterFigure.svelte` | The picture itself, plus the blink, the shades and the cap. The others use it. |
 
-He stays out of lesson text and widgets. Once someone is doing math, the math is the only character. He also stays off error, consent and account-deletion screens.
+The otter stays out of lesson text and widgets. Once someone is doing math, the math is the only character. It also stays off error, consent and account-deletion screens.
 
-He can be poked. A tap makes him hop with a burst of math symbols, typing "tinker" makes him bounce, the Konami code darkens his glasses for ten seconds, and every tenth tap gets a bigger burst. These stay undocumented in the product.
+It can be poked. A tap makes it hop with a burst of math symbols, typing "tinker" makes it bounce, the Konami code darkens its glasses for ten seconds, and every tenth tap gets a bigger burst. These stay undocumented in the product.
 
 ## Color
 
-The otter is warm, so everything around him is cool. The page is river water and white, and his orange is the only warm color on the chrome.
+The otter is warm, so everything around it is cool. The page is river water and white, and the otter's orange is the only warm color on the chrome.
 
 ### Brand and page
 
 | Token | Role |
 |---|---|
 | `--river` | Links, active navigation, progress, small accents. |
+| `--water` | The river the otter surfs on. Deep enough in both themes for white foam and white words. |
 | `--band-river` | Pale water behind the hero and closing sections. |
 | `--band-sand`, `--band-mint`, `--band-butter` | Course map, success, and "where this shows up" notes. |
 | `--site-bg`, `--site-surface`, `--demo-card`, `--demo-stage` | Page, quiet panel, widget card, chart area. |
 | `--site-fg`, `--site-fg-muted`, `--site-border` | Text, secondary text, lines. |
 
-Dark mode is the same river at night. It has its own values and is never an automatic inversion.
+Dark mode is the same river at night. It has its own values and is never an automatic inversion. The class `at-night` gives one element those values on any page. The credits at the end of the course use it, because credits roll on black.
 
 ### Green
 
@@ -82,6 +84,7 @@ Every pair passes a color-blindness check at full severity, in both themes. Cora
 - Words on a solid ink fill use the `-text` ink as the background and `--on-ink` for the words.
 - Two things being compared are sea and red, or sea and orange. Color is never the only difference: label them too.
 - No purple.
+- Code uses the same inks: keywords red, names sea, strings teal, numbers sun, comments muted. `global.css` maps them once, for both themes.
 
 ## Type
 
@@ -105,7 +108,7 @@ The unit is 4px: `--space-2xs` (2) through `--space-3xl` (64). Prose is at most 
 
 Corners are `--radius-sm` (4) for code, `--radius-md` (8) for inputs, `--radius-lg` (12) for panels, `--radius-card` (20) for widgets, and a pill for buttons. Widgets share one soft shadow, `--shadow-card`. Shadows are never colored.
 
-**Buttons.** The green button sits on a 4px shelf (`--cta-edge`) and travels down onto it when pressed. Secondary buttons do the same in the card color. Every button is at least 44px tall on a touch screen.
+**Buttons.** There are three, in `global.css`. `button go` is green, sits on a 4px shelf and travels down onto it when pressed. `button plain` does the same in the card color. `button quiet` looks like a link and is for the lesser choice, such as a reset. Every button is at least 44px tall on a touch screen.
 
 ## Motion
 
@@ -135,7 +138,8 @@ Mastery comes first: what you can do now, and what is ready to review. A module 
 - Lessons remember the step you were on.
 - Nothing expires, and there is no streak, league, badge or leaderboard. Adults studying at night do not need another thing to fall behind on.
 - No flames.
-- Finishing something is a moment. Quitting is not: no guilt, no "are you sure", no email.
+- Finishing something is a moment. Leaving is not. Close a lesson halfway, turn off emails or stop for a year, and nothing asks why.
+- Deleting an account is different, because it can't be undone. That screen says exactly what goes and asks once more.
 
 ## Lessons
 
@@ -147,9 +151,21 @@ A lesson runs 15 to 40 minutes and is a stack of short steps. Each step makes on
 
 The last step says where the idea shows up in the transformer they will train.
 
-**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. A wrong answer gets a hint about the likely mistake, written for that question.
+**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. Every question carries three kinds of help:
+
+- `hint` points at the next move. It never gives the answer away.
+- `mistakes`, or `why` on a wrong choice, answers one particular wrong answer. It says what the learner did, then turns them around.
+- `why` comes after the right answer and says what makes it right.
+
+A question keeps its `id` for life, because people's review schedules hang on it. Ask something different and it gets a new one.
+
+**Rows.** A vector is a row and a layer is `x @ W`, because that is how the code stores them. Most textbooks use columns. Say so wherever the two come out different.
+
+**Units.** Logarithms are natural, so losses are in nats. Convert before comparing with anything in bits.
 
 **Colors in text.** If the text says "the orange line", the widget shows an orange line, in both themes.
+
+**Formulas.** One that stands on its own line has to fit a 375px phone. A learner can't tell that it scrolls, and the part they miss is usually the answer. A formula inside a sentence stays on one line with the punctuation touching it, which `lib/keep-together.ts` takes care of.
 
 ## Voice
 
@@ -164,6 +180,7 @@ Write the way a good tutor talks across a table: someone who knows the subject, 
 - Contractions are fine. Em dashes are not. Neither is a colon where a full stop would do.
 - Do not write "it's not X, it's Y", "simply", "just", "obviously", "let's dive in", or three examples where two would do.
 - Do not praise the learner for existing. "Right" is enough. Say what was right about it.
+- Give people credit by name and by what they found out. Write around "he" and "she" unless you know.
 
 ## Widgets
 
@@ -172,11 +189,11 @@ A widget is finished when all of this is true. `node scripts/qa/widgets.mjs` che
 1. **It teaches one thing** that the text around it names, and the learner can tell what to try without reading the text.
 2. **Every control works** by mouse, touch and keyboard, has a name for screen readers, and changes something you can see.
 3. **Handles look the same everywhere:** a dot in the color of the thing it moves, with an orange halo and a 44px touch area. They track the finger exactly.
-4. **The numbers are right,** including at the ends of every slider and in every preset. No `NaN`, no `-0.00`, no "undefined".
+4. **The numbers are right,** including at the ends of every slider and in every preset. No `NaN`, no `-0.00`, no "undefined". A picture of something a model learned comes from a model that learned it, or says that it was arranged by hand.
 5. **Nothing covers anything.** Labels do not collide, get cut off or sit on a line. It fits a 375px phone.
 6. **Charts are not squashed.** Circles look round, and right angles look right, whenever the shape carries meaning.
 7. **Math is typeset** with `<Tex>`, never as raw LaTeX or `a_1`.
-8. **It lets go of the page.** A finger on a handle drags it. A finger anywhere else scrolls.
+8. **It lets go of the page.** A finger on a handle drags it. A finger anywhere else scrolls. `MovablePoint` does this already. A handle you draw yourself needs `touch-action: none` in its `style`.
 9. **It starts somewhere interesting,** with a reset when the learner can wreck it.
 10. **Colors come from tokens** and hold up in both themes.
 
@@ -197,7 +214,9 @@ Safari 26 tints its toolbar from the page and ignores `theme-color`. Keep `.site
 | 2026-04-28 | Sounds are recorded samples. The synthesized ones sounded like an alarm clock. |
 | 2026-05-29 | Safari 26 ignores `theme-color`, so the page itself sets the toolbar color. |
 | 2026-06-11 | Buttons press down physically. |
-| 2026-12-22 | The otter replaces the apple. Brand color moves from raspberry to river, because he brings the warmth. |
+| 2026-12-22 | The otter replaces the apple. Brand color moves from raspberry to river, because the otter brings the warmth. |
 | 2026-12-22 | Orange is reserved for what you can move. Coral, pink and the old light orange are gone. |
 | 2026-12-22 | Uppercase labels removed. They were changing the names of variables. |
 | 2026-12-22 | Streaks, XP totals and badges dropped from this document. Mastery and "what is ready to review" replace them. |
+| 2026-12-22 | Vectors are rows through the whole course. The lessons used to promise rows and teach columns. |
+| 2026-12-22 | The capstone shows what the learner's own model did, and falls back to a run we recorded. Nothing in it is made up. |

@@ -5,7 +5,6 @@ order: 14
 title: "Predicting the next letter"
 summary: "You start by counting which letter follows which, and keep improving the guess until you hit a problem only attention can solve."
 status: shipped
-estimatedMinutes: 390
 prereqs: [m12-backpropagation, m13-training-dynamics]
 conceptsCovered:
   [

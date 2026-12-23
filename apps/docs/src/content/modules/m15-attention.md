@@ -5,7 +5,6 @@ order: 15
 title: "Attention"
 summary: "Every letter gets to look back at the ones before it and decide which of them matter. This is the idea that made modern language models possible."
 status: shipped
-estimatedMinutes: 77
 prereqs: [m13-training-dynamics, m14-sequence-models]
 conceptsCovered:
   [

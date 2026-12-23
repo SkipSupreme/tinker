@@ -29,7 +29,7 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
       saved.length + written.length === 0 && (
         <div class="empty">
           <Tinker client:visible height="220px" />
-          <p>Nothing here yet. Every lesson has a “Save this lesson” button at the bottom and a Notes button in the corner.</p>
+          <p>Nothing here yet. Every lesson has a "Save this lesson" button at the bottom and a Notes button in the corner.</p>
         </div>
       )
     }

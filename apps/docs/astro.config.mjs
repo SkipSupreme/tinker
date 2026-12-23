@@ -8,14 +8,18 @@ import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import { keepTogether } from './src/lib/keep-together.ts';
 
 // Markdown and MDX have separate processor pipelines. Keep both configured so
 // LaTeX braces are consumed by remark-math before MDX treats them as JSX
 // expressions. This is the non-deprecated Astro 7-compatible configuration.
+// Text stays as typed: the questions and page headers never pass through here,
+// so changing quotes and dashes would give one page two styles.
 const mathProcessor = () =>
   unified({
+    smartypants: false,
     remarkPlugins: [remarkMath],
-    rehypePlugins: [rehypeKatex],
+    rehypePlugins: [rehypeKatex, keepTogether],
   });
 
 // https://astro.build/config
@@ -77,7 +81,8 @@ export default defineConfig({
   markdown: {
     processor: mathProcessor(),
     shikiConfig: {
-      themes: { light: 'github-light', dark: 'github-dark' },
+      // Colors come from --astro-code-* in global.css, so they follow the theme.
+      theme: 'css-variables',
       wrap: true,
     },
   },

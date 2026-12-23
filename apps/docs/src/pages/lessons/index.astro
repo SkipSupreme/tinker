@@ -19,7 +19,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
       {lessons.length} lessons in {modules.length} modules, about {hours} hours if you do all of them.
       Nothing is locked, so start wherever you like.
     </p>
-    <StartHere course={course} note={`Not sure where to start? “Find your level” asks a few questions and picks a module.`} />
+    <StartHere course={course} note={`Not sure where to start? "Find your level" asks a few questions and picks a module.`} />
     <p class="review" data-review hidden><a href="/review"></a></p>
   </header>
 

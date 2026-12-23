@@ -46,7 +46,6 @@ const modules = defineCollection({
     title: z.string(),
     summary: z.string(),
     status: z.enum(['planned', 'drafting', 'shipped']).default('planned'),
-    estimatedMinutes: z.number().int().positive().optional(),
     prereqs: z.array(z.string()).default([]),
     conceptsCovered: z.array(z.string()).default([]),
     /** The "where this shows up in the transformer" callback shown at the

@@ -359,7 +359,7 @@
     cursor: pointer;
     min-width: 2.2rem;
   }
-  .controls button:hover { border-color: var(--ink-red); color: var(--ink-red); }
+  .controls button:hover { border-color: var(--river); color: var(--river); }
 
   .canvas {
     position: relative;
@@ -388,7 +388,7 @@
     opacity: 0.75;
   }
   .edge-active {
-    stroke: var(--ink-red);
+    stroke: var(--river);
     stroke-width: 2.25;
     opacity: 1;
   }
@@ -455,7 +455,7 @@
   }
   .node-keystone-label {
     font-family: var(--font-mono);
-    font-size: 9px;
+    font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.18em;
     fill: var(--arc-color);
@@ -479,7 +479,7 @@
     font-weight: 500;
   }
   .node.hovered .node-short-title {
-    fill: var(--ink-red);
+    fill: var(--river);
   }
 
   .tooltip {
@@ -506,19 +506,17 @@
   .tt-index {
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    color: var(--ink-red);
+    color: var(--river);
     font-weight: 700;
     letter-spacing: 0.08em;
   }
   .tt-status {
-    font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+    font-size: 0.75rem;
     font-weight: 700;
     padding: 0.15rem 0.5rem;
     border-radius: 999px;
   }
-  .tt-status.status-shipped  { background: color-mix(in srgb, var(--cta) 20%, transparent); color: var(--cta-hover); }
+  .tt-status.status-shipped  { background: color-mix(in srgb, var(--cta) 20%, transparent); color: var(--ok-text); }
   .tt-status.status-drafting { background: color-mix(in srgb, var(--ink-sun) 20%, transparent); color: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg)); }
   .tt-status.status-planned  { background: color-mix(in srgb, var(--site-fg) 10%, transparent); color: var(--site-fg-muted); }
   .tt-title {
@@ -551,7 +549,7 @@
     gap: 0.4rem;
     flex-wrap: wrap;
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     color: var(--site-fg-muted);
   }
 

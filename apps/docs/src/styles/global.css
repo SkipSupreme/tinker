@@ -110,7 +110,9 @@
   --radius-pill: 999px;
 }
 
-:root[data-theme="dark"] {
+/* .at-night gives one element the dark values on any page. */
+:root[data-theme="dark"],
+.at-night {
   --site-bg: #0b1418;
   --site-fg: #eaf0f1;
   --site-fg-muted: #9fb0b6;
@@ -187,6 +189,10 @@
   --mafs-pink: var(--ink-orange);
   --mafs-purple: var(--ink-sea);
 }
+
+/* Chrome ignores touch-action on inline boxes, and svg shapes are inline, so a
+   widget that drags its own shapes would lose the finger after a few pixels. */
+svg [style*="touch-action"] { display: block; }
 
 /* One slider for the whole site. The thumb is drawn like the handles in charts:
    an orange dot with a pale ring, so anything that moves looks the same. */
@@ -440,6 +446,12 @@ pre {
 
 pre code { background: transparent; border: 0; padding: 0; }
 
+/* A formula or a few words of code stay on one line, together with the
+   punctuation touching them. inline-block, because a formula wider than the
+   column still has to wrap. */
+.one-piece,
+.katex { display: inline-block; }
+
 /* Long display equations (matrices, multi-term gradients, Jacobians) would
    overflow the prose column on a phone. Let them scroll horizontally instead
    of clipping. overflow-y stays hidden so the horizontal scrollbar never crops
@@ -453,15 +465,19 @@ pre code { background: transparent; border: 0; padding: 0; }
   padding-block: 0.25rem;
 }
 
-/* Shiki emits both light + dark inline styles using --shiki-dark / --shiki-dark-bg
-   custom props. We flip to them on [data-theme="dark"]. */
-:root[data-theme="dark"] .astro-code,
-:root[data-theme="dark"] .astro-code span {
-  color: var(--shiki-dark) !important;
-  background-color: var(--shiki-dark-bg) !important;
-  font-style: var(--shiki-dark-font-style) !important;
-  font-weight: var(--shiki-dark-font-weight) !important;
-  text-decoration: var(--shiki-dark-text-decoration) !important;
+/* Astro's highlighter colors code with these names. */
+.astro-code {
+  --astro-code-background: var(--site-code-bg);
+  --astro-code-foreground: var(--site-code-fg);
+  --astro-code-token-comment: var(--site-fg-muted);
+  --astro-code-token-keyword: var(--ink-red-text);
+  --astro-code-token-function: var(--ink-sea-text);
+  --astro-code-token-string: var(--ink-teal-text);
+  --astro-code-token-string-expression: var(--ink-teal-text);
+  --astro-code-token-constant: var(--ink-sun-text);
+  --astro-code-token-link: var(--ink-sea-text);
+  --astro-code-token-parameter: var(--site-code-fg);
+  --astro-code-token-punctuation: var(--site-code-fg);
 }
 
 /* Buttons sit on a shelf and press down onto it. A page has one .go button. */

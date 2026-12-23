@@ -4,6 +4,7 @@
  * Runs at build time only, so KaTeX never ships to the browser for this.
  */
 import katex from 'katex';
+import { SHORT_CODE } from './keep-together.ts';
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ENTITIES[c]);
@@ -33,9 +34,21 @@ export function renderInline(source: string): string {
     }
     const from = at + span.mark.length;
     const to = source.indexOf(span.mark, from + 1);
-    out += escape(plain) + span.html(source.slice(from, to));
-    plain = '';
+    let html = span.html(source.slice(from, to));
     at = to + span.mark.length;
+    const isMath = span.mark === '$';
+    const isShortCode = span.mark === '`' && to - from <= SHORT_CODE;
+    if (isMath || isShortCode) {
+      // Whatever touches it, like a full stop or a bracket, stays on its line.
+      // keep-together.ts does the same for the text of a lesson.
+      const [head] = /\S*$/.exec(plain)!;
+      const [tail] = /^[^\s$*`]*/.exec(source.slice(at))!;
+      plain = plain.slice(0, plain.length - head.length);
+      at += tail.length;
+      if (head || tail || isShortCode) html = `<span class="one-piece">${escape(head)}${html}${escape(tail)}</span>`;
+    }
+    out += escape(plain) + html;
+    plain = '';
   }
   return out + escape(plain);
 }

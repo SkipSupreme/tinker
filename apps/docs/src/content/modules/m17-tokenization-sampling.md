@@ -5,7 +5,6 @@ order: 17
 title: "Text in, text out"
 summary: "How text becomes numbers, how the training loop runs, and how a trained model writes one piece at a time."
 status: shipped
-estimatedMinutes: 84
 prereqs: [m13-training-dynamics, m16-transformer-block]
 conceptsCovered:
   [
