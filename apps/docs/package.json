@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "prebuild": "node scripts/gen-step-prompts.mjs",
+    "prebuild": "pnpm -F svelte-mafs build && node scripts/gen-step-prompts.mjs && node scripts/copy-python.mjs",
     "build": "astro build && node scripts/finish-build.mjs",
     "typecheck": "astro check",
     "questions": "node scripts/gen-step-prompts.mjs",
@@ -30,6 +30,7 @@
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.2",
     "katex": "0.18.10",
+    "pyodide": "314.0.8",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
     "svelte": "^5.63.0",

@@ -16,7 +16,8 @@ const CSP = {
   'font-src': "'self' data:",
   // Astro starts its islands with inline scripts, and code samples carry their colors inline.
   'style-src': "'self' 'unsafe-inline'",
-  'script-src': "'self' 'unsafe-inline' https://static.cloudflareinsights.com",
+  // The wasm part is for the lesson that runs Python. It doesn't allow eval.
+  'script-src': "'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com",
   'connect-src': "'self' https://cloudflareinsights.com",
   'manifest-src': "'self'",
 };

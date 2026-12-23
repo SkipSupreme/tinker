@@ -1,5 +1,7 @@
 # build output
 dist/
+# copied from node_modules by scripts/copy-python.mjs
+public/python/
 # generated types
 .astro/
 

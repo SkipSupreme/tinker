@@ -3,12 +3,12 @@
   "private": true,
   "packageManager": "pnpm@9.12.0",
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "pnpm -F docs build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm lint:css",
     "lint:css": "stylelint \"apps/docs/src/**/*.{css,svelte,astro}\" --allow-empty-input",
-    "bench": "pnpm -F svelte-mafs exec vite --config ../../scripts/qa/bench/vite.config.mjs",
+    "bench": "node apps/docs/scripts/copy-python.mjs && pnpm -F svelte-mafs exec vite --config ../../scripts/qa/bench/vite.config.mjs",
     "test:e2e": "playwright test",
     "test:perf": "RUN_PERF=1 playwright test apps/docs/tests/e2e/perf.spec.ts --project=docs-chromium"
   },
