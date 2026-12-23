@@ -13,6 +13,7 @@
     width?: number;
     height?: number;
     viewBox?: UserViewBox;
+    preserveAspectRatio?: boolean;
   };
 
   const {
@@ -24,9 +25,10 @@
     width = 400,
     height = 300,
     viewBox = { x: [-5, 5], y: [-5, 5] },
+    preserveAspectRatio,
   }: Props = $props();
 </script>
 
-<Mafs {width} {height} {viewBox}>
+<Mafs {width} {height} {viewBox} {preserveAspectRatio}>
   <Vector {tail} {tip} {color} {opacity} {weight} />
 </Mafs>

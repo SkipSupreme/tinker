@@ -1,11 +1,3 @@
-<script module lang="ts">
-  // Monotonic counter for unique arrowhead marker IDs. Shared across all
-  // <Vector> instances in the page; first render gets -1, next -2, etc.
-  // Not cryptographically unique, just collision-free within a process.
-  let counter = 0;
-  const nextId = () => `svelte-mafs-arrow-${++counter}`;
-</script>
-
 <script lang="ts">
   import { getCoordContext, legiblePx } from "../context/coordinate-context.js";
   import type { Vec2 } from "../vec.js";
@@ -16,6 +8,7 @@
     color?: string;
     opacity?: number;
     weight?: number;
+    /** Extra attributes for the shaft. */
     svg?: Record<string, string | number>;
   }
 
@@ -30,39 +23,38 @@
 
   const ctx = getCoordContext();
 
-  const ARROW_PX = 10;
-  const MIN_ARROW_PX = 8;
-  const arrowPx = $derived(legiblePx(ARROW_PX, ctx.renderScale, MIN_ARROW_PX));
+  const HEAD_PX = 10;
+  const MIN_HEAD_PX = 8;
 
-  const markerId = nextId();
-  const degenerate = $derived(tail[0] === tip[0] && tail[1] === tip[1]);
+  // Shaped in screen px, so it stays an arrowhead when x and y are scaled
+  // differently. An svg marker would be sheared.
+  const arrow = $derived.by(() => {
+    const [ux, uy] = ctx.unitsPerPx;
+    const dx = (tip[0] - tail[0]) / ux;
+    const dy = (tip[1] - tail[1]) / uy;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return null;
+    const size = Math.min(legiblePx(HEAD_PX, ctx.renderScale, MIN_HEAD_PX), length);
+    /** So many px back from the tip, and so many to the side of the shaft. */
+    const at = (back: number, side: number): Vec2 => [
+      tip[0] - ((back * dx + side * dy) / length) * ux,
+      tip[1] - ((back * dy - side * dx) / length) * uy,
+    ];
+    return { shaftEnd: at(size - 0.5, 0), head: [tip, at(size, size / 2), at(size, -size / 2)] };
+  });
 </script>
 
-{#if !degenerate}
-  <defs>
-    <marker
-      id={markerId}
-      viewBox="0 0 10 10"
-      refX="10"
-      refY="5"
-      markerWidth={arrowPx * ctx.unitsPerPx[0]}
-      markerHeight={arrowPx * ctx.unitsPerPx[1]}
-      markerUnits="userSpaceOnUse"
-      orient="auto"
-    >
-      <path d="M 0 0 L 10 5 L 0 10 z" fill={color} />
-    </marker>
-  </defs>
+{#if arrow}
   <line
     x1={tail[0]}
     y1={tail[1]}
-    x2={tip[0]}
-    y2={tip[1]}
+    x2={arrow.shaftEnd[0]}
+    y2={arrow.shaftEnd[1]}
     stroke={color}
     stroke-opacity={opacity}
     stroke-width={weight}
     vector-effect="non-scaling-stroke"
-    marker-end="url(#{markerId})"
     {...svg}
   />
+  <polygon points={arrow.head.map((p) => p.join(",")).join(" ")} fill={color} fill-opacity={opacity} />
 {/if}

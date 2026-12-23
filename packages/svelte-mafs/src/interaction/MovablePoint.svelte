@@ -113,8 +113,10 @@
     fill: transparent;
     cursor: grab;
     outline: none;
-    /* A finger on the point drags the point; anywhere else scrolls the page. */
+    /* A finger on the point drags the point; anywhere else scrolls the page.
+       Chrome ignores touch-action on inline boxes, and svg shapes are inline. */
     touch-action: none;
+    display: block;
   }
   .mafs-movable-point:active {
     cursor: grabbing;
