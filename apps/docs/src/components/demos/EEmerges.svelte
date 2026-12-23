@@ -30,7 +30,7 @@
     <p class="try">Slide <Tex math="n" /> up and see where the dot settles.</p>
     <label>
       <Tex math={`n = ${grouped}`} />
-      <input type="range" min="0" max={STOPS.length - 1} step="1" bind:value={stop} aria-valuetext={String(n)} />
+      <input type="range" min="0" max={STOPS.length - 1} step="1" bind:value={stop} aria-label="Value of n" aria-valuetext={String(n)} />
     </label>
     <div class="stage line">
       <Mafs width={460} height={96} viewBox={{ x: [1.93, 3.07], y: [-0.65, 1.15] }} preserveAspectRatio={false} label="A number line from 2 to 3 with e marked">
@@ -60,7 +60,7 @@
     <div class="controls">
       <label>
         <Tex math={`b = ${b.toFixed(3)}`} />
-        <input type="range" min="1" max="5" step="0.01" bind:value={dragged} aria-valuetext={b.toFixed(3)} />
+        <input type="range" min="1" max="5" step="0.01" bind:value={dragged} aria-label="Base b" aria-valuetext={b.toFixed(3)} />
       </label>
       {#if show === 'itself'}
         <ul>

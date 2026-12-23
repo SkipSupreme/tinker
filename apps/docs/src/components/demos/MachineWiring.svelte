@@ -32,8 +32,8 @@
   ];
   /** Every x on the slider. */
   const XS = Array.from({ length: 11 }, (_, i) => i - 5);
-  /** How far along the pipe, in percent, each machine starts and ends. The columns in the CSS match. */
-  const [IN_1, OUT_1, IN_2, OUT_2] = [13, 44, 56, 87];
+  /** How far along its way, in percent, the ball goes in and out of each machine. The columns in the CSS add up to these. */
+  const [IN_1, OUT_1, IN_2, OUT_2] = [8, 43, 57, 92];
 
   type Name = 'f' | 'g';
   let x = $state(3);
@@ -52,6 +52,12 @@
   const gThenF = $derived(both('g', 'f', x));
   const alwaysSame = $derived(XS.every((at) => both('f', 'g', at) === both('g', 'f', at)));
 
+  /** Once they've seen where both answers come from, the two menus are enough to hunt with. */
+  function change() {
+    ball = 0;
+    if (!(done.f && done.g)) done = { f: false, g: false };
+  }
+
   $effect(() => {
     if (ball >= OUT_2) done[first] = true;
   });
@@ -59,30 +65,34 @@
   // --- undo
   interface Attempt {
     tex: string;
+    /** The same in words, because a screen reader gets no name out of a formula. */
+    says: string;
     run: (y: number) => number;
     /** The answer, written exactly. Only needed when its decimals go on. */
     exact?: (y: number) => string;
     note: string;
   }
-  const reciprocal = { tex: '\\tfrac{1}{x}', run: (y: number) => 1 / y, exact: (y: number) => frac(1, y) };
-  const UNDO: { first: string; run: (x: number) => number; attempts: Attempt[] } = $derived(
+  const reciprocal = { tex: '\\tfrac{1}{x}', says: '1 over x', run: (y: number) => 1 / y, exact: (y: number) => frac(1, y) };
+  const UNDO: { first: string; says: string; run: (x: number) => number; attempts: Attempt[] } = $derived(
     mode === 'undo'
       ? {
           first: '2x + 1',
+          says: '2x plus 1',
           run: (n) => 2 * n + 1,
           attempts: [
-            { tex: '\\tfrac{x}{2} - 1', run: (n) => n / 2 - 1, note: 'Right moves, wrong order. Adding 1 happened last, so it has to come off first.' },
+            { tex: '\\tfrac{x}{2} - 1', says: 'x over 2, minus 1', run: (n) => n / 2 - 1, note: 'Right moves, wrong order. Adding 1 happened last, so it has to come off first.' },
             { ...reciprocal, note: 'That divides 1 by the output, which undoes nothing. Only −1 came back, and that was luck.' },
-            { tex: '\\tfrac{x - 1}{2}', run: (n) => (n - 1) / 2, note: 'Every number came back. This one is the inverse.' },
+            { tex: '\\tfrac{x - 1}{2}', says: 'x minus 1, all over 2', run: (n) => (n - 1) / 2, note: 'Every number came back. This one is the inverse.' },
           ],
         }
       : {
           first: 'x^2',
+          says: 'x squared',
           run: (n) => n * n,
           attempts: [
-            { tex: '\\tfrac{x}{2}', run: (n) => n / 2, note: 'Squaring multiplies a number by itself, and halving does not undo that. 0 and 2 came back by luck.' },
+            { tex: '\\tfrac{x}{2}', says: 'x over 2', run: (n) => n / 2, note: "Squaring multiplies a number by itself, and halving doesn't undo that. 0 and 2 came back by luck." },
             { ...reciprocal, note: 'Only 1 came back, by luck, and 1 divided by 0 is no number at all.' },
-            { tex: '\\sqrt{x}', run: Math.sqrt, note: '3 and −3 both turned into 9. The 9 does not say which one it came from, and √ picks 3 every time.' },
+            { tex: '\\sqrt{x}', says: 'square root of x', run: Math.sqrt, note: "3 and −3 both turned into 9. The 9 doesn't say which one it came from, and √ picks 3 every time." },
           ],
         },
   );
@@ -113,7 +123,7 @@
       {#if mode === 'run'}
         <Tex math={rule(name).name.replace('²', '^2')} />
       {:else}
-        <select bind:value={choice[name]} onchange={() => ((ball = 0), (done = { f: false, g: false }))} aria-label={`Rule for ${name}`}>
+        <select bind:value={choice[name]} onchange={change} aria-label={`Rule for ${name}`}>
           {#each RULES as { name: text }, i}<option value={i}>{text}</option>{/each}
         </select>
       {/if}
@@ -129,7 +139,7 @@
     {:else if mode === 'swap'}
       Take the ball through, swap the order, and compare. Can you find two rules where the order makes no difference?
     {:else if mode === 'undo'}
-      Pick a <Tex math="g" /> that undoes <Tex math="f" />, so every number comes back.
+      Pick a <Tex math="g" /> that undoes <span class="one-piece"><Tex math="f" />,</span> so every number comes back.
     {:else}
       Same job, harder machine. Can any <Tex math="g" /> bring them all back?
     {/if}
@@ -159,28 +169,34 @@
         <input type="range" min="-5" max="5" step="1" bind:value={x} aria-label="The number that goes in" />
       </label>
       {#if mode === 'swap'}
-        <button type="button" onclick={() => ((order = [second, first]), (ball = 0))}>Swap the order</button>
+        <button type="button" class="button plain" onclick={() => ((order = [second, first]), (ball = 0))}>Swap the order</button>
       {/if}
     </div>
 
     {#if mode === 'run'}
-      <p class="chain" aria-live="polite">
+      <p class="chain" role="status">
         <Tex math={`g(f(${x}))${ball >= OUT_1 ? ` = g(${middle})` : ''}${ball >= OUT_2 ? ` = ${end}` : ''}`} />
       </p>
     {:else}
       <dl>
-        <dt><b class="f">f</b> first, then <b class="g">g</b></dt>
-        <dd><Tex math={`g(f(${x})) = ${done.f ? fThenG : '\\;?'}`} /></dd>
-        <dt><b class="g">g</b> first, then <b class="f">f</b></dt>
-        <dd><Tex math={`f(g(${x})) = ${done.g ? gThenF : '\\;?'}`} /></dd>
+        <div>
+          <dt><b class="f">f</b> first, then <b class="g">g</b></dt>
+          <dd><Tex math={`g(f(${x})) = ${done.f ? fThenG : '\\;?'}`} /></dd>
+        </div>
+        <div>
+          <dt><b class="g">g</b> first, then <b class="f">f</b></dt>
+          <dd><Tex math={`f(g(${x})) = ${done.g ? gThenF : '\\;?'}`} /></dd>
+        </div>
       </dl>
       <p class="verdict" role="status">
         {#if !(done.f && done.g)}
           Run both orders to fill these in.
+        {:else if choice.f === choice.g}
+          That's the same machine twice. Try two different ones.
         {:else if alwaysSame}
           The same both ways, and for every <Tex math="x" /> on the slider. These two don't care who goes first.
         {:else if fThenG === gThenF}
-          The same at <Tex math={`x = ${x}`} />, but that is luck. Try another <Tex math="x" />.
+          The same at <span class="one-piece"><Tex math={`x = ${x}`} />,</span> but that's luck. Try another <span class="one-piece"><Tex math="x" />.</span>
         {:else}
           Same two machines, two different answers.
         {/if}
@@ -189,23 +205,23 @@
   {:else}
     <div class="picks" role="group" aria-label="Rule for g">
       <Tex math="g(x) =" />
-      {#each UNDO.attempts as { tex }, i}
-        <button type="button" class="pick" aria-pressed={picked === i} onclick={() => (picked = i)}><Tex math={tex} /></button>
+      {#each UNDO.attempts as { tex, says }, i}
+        <button type="button" class="pill" aria-label={says} aria-pressed={picked === i} onclick={() => (picked = i)}><Tex math={tex} /></button>
       {/each}
     </div>
 
     <table>
       <tbody>
         <tr>
-          <th scope="row"><Tex math="x" /></th>
+          <th scope="row" aria-label="x"><Tex math="x" /></th>
           {#each trips as { n, kept }}<td class={{ out: !kept }}>{plain(n)}</td>{/each}
         </tr>
         <tr class="f">
-          <th scope="row"><Tex math={UNDO.first} /></th>
+          <th scope="row" aria-label={UNDO.says}><Tex math={UNDO.first} /></th>
           {#each trips as { out, kept }}<td class={{ out: !kept }}>{kept ? plain(out) : ''}</td>{/each}
         </tr>
         <tr class="g">
-          <th scope="row">{#if attempt}<Tex math="g" /> of that{:else}<Tex math="g" />{/if}</th>
+          <th scope="row" aria-label="g of that"><Tex math="g" /> of that</th>
           {#each trips as { out, back, kept }}
             <td class={{ out: !kept }}>
               {#if !kept || !attempt}{''}{:else if !Number.isFinite(back)}none{:else if attempt.exact}<Tex math={attempt.exact(out)} />{:else}{plain(back)}{/if}
@@ -241,6 +257,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.9rem;
+    container-type: inline-size;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
     border-radius: var(--radius-card);
@@ -252,13 +269,17 @@
   }
   .try {
     font-weight: 600;
+    line-height: 1.5;
   }
 
   .pipe {
+    /* The middle of the ball stops this far from either end. */
+    --stop: calc(0.6rem + 10px);
     display: grid;
-    grid-template-columns: 1fr 2.4fr 1fr 2.4fr 1fr;
+    /* Hundredths of the ball's way, to match IN_1 to OUT_2. */
+    grid-template-columns: 8fr 35fr 14fr 35fr 8fr;
     grid-template-rows: minmax(4.2rem, auto) 2.75rem 2.6rem;
-    padding: 1rem 0;
+    padding: 1rem var(--stop);
     background: var(--demo-stage);
     border-radius: var(--radius-lg);
   }
@@ -293,13 +314,15 @@
   .work {
     grid-row: 3;
     align-self: center;
+    white-space: nowrap;
   }
   .ball {
     grid-row: 2;
     grid-column: 1 / -1;
     align-self: center;
     z-index: 1;
-    margin: 0 0.6rem;
+    /* Half a ball past the columns on either side, so its middle goes from one end of them to the other. */
+    margin: 0 -10px;
   }
   .number {
     grid-row: 3;
@@ -311,12 +334,14 @@
   }
   .at-start {
     grid-column: 1;
+    margin-left: calc(-1 * var(--stop));
   }
   .at-middle {
     grid-column: 3;
   }
   .at-end {
     grid-column: 5;
+    margin-right: calc(-1 * var(--stop));
   }
 
   .controls,
@@ -328,6 +353,7 @@
   }
   .slider {
     flex: 1 1 14rem;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -337,40 +363,35 @@
     flex: 1;
     min-width: 0;
   }
-  button,
   select {
+    padding: 0.2rem 0.45rem;
     border: 1.5px solid var(--input-border);
     border-radius: var(--radius-md);
-    background: var(--demo-card);
+    background-color: var(--demo-card);
     color: var(--site-fg);
-    padding: 0.35rem 0.7rem;
-    font-size: 0.95rem;
     cursor: pointer;
   }
-  /* Safari ignores the height of a menu that keeps its own look, which leaves
-     24px to tap. So the arrow is drawn here, from two triangles. */
-  select {
-    appearance: none;
-    padding: 0.2rem 1.45rem 0.2rem 0.45rem;
-    background-image:
-      linear-gradient(45deg, transparent 50%, currentColor 50%),
-      linear-gradient(-45deg, transparent 50%, currentColor 50%);
-    background-position:
-      right 0.72rem center,
-      right 0.4rem center;
-    background-size: 0.33rem 0.33rem;
-    background-repeat: no-repeat;
-  }
-  button:hover,
   select:hover {
     border-color: var(--ink-orange);
   }
-  .pick {
-    border-radius: var(--radius-pill);
-    padding: 0.35rem 0.95rem;
-    font-size: 1.05rem;
+  /* On the smallest phones, and where someone has made their text bigger, what's in the pipe is sized to the pipe. */
+  @container (max-width: 17rem) {
+    .rule,
+    .work {
+      font-size: 5.2cqw;
+    }
+    .number {
+      font-size: 6cqw;
+    }
+    .pipe .rule select {
+      padding: 0.2em 1.15em 0.2em 0.35em;
+      background-position: right 0.6em center, right 0.35em center;
+      background-size: 0.3em 0.3em;
+      font-size: 1em;
+    }
   }
-  .pick[aria-pressed='true'] {
+  /* These choose the rule of the red machine. */
+  .pill[aria-pressed='true'] {
     border-color: transparent;
     background: var(--ink-red-text);
     color: var(--on-ink);
@@ -381,9 +402,16 @@
   }
   dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.3rem 1.25rem;
+    gap: 0.3rem;
     margin: 0;
+  }
+  dl div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+  }
+  dt {
+    min-width: 7.6rem;
   }
   dd {
     margin: 0;
@@ -394,8 +422,26 @@
   b.g {
     color: var(--ink-red-text);
   }
+  /* Room for the longest message. */
   .verdict {
     min-height: 3.4em;
+  }
+  @container (max-width: 25rem) {
+    .verdict {
+      min-height: 5.3em;
+    }
+  }
+  /* Here an answer only fits next to its words if they stand closer. */
+  @container (max-width: 17rem) {
+    dl div {
+      column-gap: 0.5rem;
+    }
+    dt {
+      min-width: 0;
+    }
+    .verdict {
+      min-height: 6.8em;
+    }
   }
 
   .widget table {
@@ -403,16 +449,24 @@
     width: 100%;
     margin: 0;
     table-layout: fixed;
-    font-size: clamp(0.82rem, 3.4vw, 0.95rem);
+    /* Seven numbers in a row, however narrow it gets. */
+    font-size: clamp(12px, 4.4cqw, 0.95rem);
   }
   .widget :is(th, td) {
-    padding: 0.35rem 0;
+    height: 3.2em;
+    padding: 0;
     text-align: center;
+    line-height: 1.25;
   }
   .widget th {
-    width: 4.3em;
+    width: 3.4em;
     text-align: left;
     font-weight: 600;
+  }
+  @container (min-width: 25rem) {
+    .widget th {
+      width: 6em;
+    }
   }
   .widget tr.f :is(th, td) {
     color: var(--ink-sea-text);
@@ -445,6 +499,6 @@
   .gate input {
     width: 1.25rem;
     height: 1.25rem;
-    accent-color: var(--ink-orange);
+    accent-color: var(--river);
   }
 </style>

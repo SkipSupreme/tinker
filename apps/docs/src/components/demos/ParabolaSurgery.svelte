@@ -15,7 +15,7 @@
   const view: { x: Vec2; y: Vec2 } = $derived({ x: [-6, 6], y: mode === 'roots' ? [-7, 3] : [-5, 5] });
 
   // --- forms and discriminant
-  let turn = $state<Vec2>(untrack(() => (mode === 'discriminant' ? [1, -4] : [1, -2])));
+  let turn = $state<Vec2>(untrack(() => (mode === 'discriminant' ? [3, -4] : [1, -2])));
   let steepness = $state(0.5);
   const a = $derived(mode === 'forms' ? steepness : 1);
   const [h, k] = $derived(turn);
@@ -43,8 +43,8 @@
   };
 
   const factor = (r: number) => (r === 0 ? 'x' : `(${sum('x', tidy(-r))})`);
-  /** One factor for each crossing. An x on its own goes in front. */
-  const factors = (rs: number[]) => rs.map(factor).sort((p, q) => Number(q === 'x') - Number(p === 'x')).join('');
+  /** One factor for each crossing. An x on its own goes in front. If the line has to break, it breaks between the two and not inside a bracket. */
+  const factors = (rs: number[]) => rs.map(factor).sort((p, q) => Number(q === 'x') - Number(p === 'x')).map((f) => `{${f}}`).join('\\allowbreak ');
   const square = $derived(term(tidy(a), `${factor(h)}^2`));
   const factored = $derived(crossings.length === 1 ? square : term(tidy(a), factors(crossings)));
   const standard = $derived(sum(term(tidy(a), 'x^2'), term(tidy(b), 'x'), tidy(c)));
@@ -55,33 +55,40 @@
   const onAxis: Constraint = ([x]) => [clamp(Math.round(x), -5, 5), 0];
   const total = $derived(left + right);
   const product = $derived(left * right);
-  /** A piece from the middle of a sum. A 0 stays in, because here you are looking for it. */
+  /** A piece from the middle of a sum. A 0 stays in, because here you're looking for it. */
   const later = (n: number, letter = '') => `{} ${n < 0 ? '-' : '+'} ${letter && Math.abs(n) === 1 ? '' : Math.abs(n)}${letter}`;
   const inBrackets = (n: number) => (n < 0 ? `(${n})` : String(n));
+
+  /** What the equations say, for someone who listens. */
+  const heard = $derived.by(() => {
+    if (mode === 'roots') return `The sum is ${plain(total)} and the product is ${plain(product)}.`;
+    const where = crossings.length === 0 ? "It doesn't cross the x axis" : crossings.length === 1 ? `It touches the x axis at ${plain(h)}` : `It crosses the x axis at ${crossings.map(plain).join(' and ')}`;
+    return `The curve is ${a > 0 ? 'lowest' : 'highest'} at ${plain(h)}, ${plain(k)}. ${where}, and the y axis at ${plain(c)}.`;
+  });
 </script>
 
 <div class="widget">
   <p class="try">
     {#if mode === 'forms'}
-      Drag the turning point, then the point beside it. Which numbers move in each equation?
+      Drag the turning point, then the point beside it. What moves in each equation?
     {:else if mode === 'roots'}
       Drag the two crossings. Where do their sum and their product show up?
     {:else}
-      Lift the curve until it lets go of the <Tex math="x" /> axis. Watch <Tex math="b^2 - 4ac" />.
+      Lift the curve until it lets go of the <Tex math="x" /> axis. Watch <span class="one-piece"><Tex math="b^2 - 4ac" />.</span>
     {/if}
   </p>
 
   <div class="body">
     <div class="stage">
-      <Mafs width={480} height={400} viewBox={view} label="Chart of a parabola">
+      <Mafs width={312} height={260} viewBox={view} label="Chart of a parabola">
         {#each wholeGrid(view) as line}
           <Line.Segment {...line} color="var(--mafs-grid-color)" weight={1} />
         {/each}
         {#if mode === 'roots'}
           <Plot.OfX y={(x) => (x - left) * (x - right)} color="var(--ink-sea)" weight={2.5} />
           <Coordinates.Cartesian grid={false} />
-          <MovablePoint bind:x={left} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="First crossing" />
-          <MovablePoint bind:x={right} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="Second crossing" />
+          <MovablePoint bind:x={left} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="First crossing" says={plain(left)} />
+          <MovablePoint bind:x={right} y={0} color="var(--ink-orange)" step={1} constrain={onAxis} label="Second crossing" says={plain(right)} />
         {:else}
           <Plot.OfX y={(x) => a * (x - h) ** 2 + k} color="var(--ink-sea)" weight={2.5} />
           <Coordinates.Cartesian grid={false} />
@@ -108,6 +115,7 @@
               step={0.25}
               constrain={steepen}
               label="Steepness"
+              says={plain(a)}
             />
           {/if}
         {/if}
@@ -115,11 +123,12 @@
     </div>
 
     <div class="side">
+      {#if mode !== 'discriminant'}<p class="sr-only" role="status">{heard}</p>{/if}
       {#if mode === 'forms'}
         <div class="form orange">
           <Tex math={`y = ${sum(square, tidy(k))}`} />
           <span>
-            {a > 0 ? 'lowest' : 'highest'} at ({plain(h)}, {plain(k)}), and one step right of that it is {tidy(Math.abs(a))} {a > 0 ? 'higher' : 'lower'}
+            {a > 0 ? 'lowest' : 'highest'} at ({plain(h)}, {plain(k)}), and one step right of that it's {tidy(Math.abs(a))} {a > 0 ? 'higher' : 'lower'}
           </span>
         </div>
         <div class="form teal">
@@ -154,9 +163,10 @@
         <p><Tex math={`y = ${standard}`} /></p>
         <dl>
           <dt><Tex math="b^2 - 4ac" /></dt>
-          <dd><Tex math={`${b < 0 ? `(${tidy(b)})` : tidy(b)}^2 - 4(1)(${tidy(c)})`} /></dd>
-          <dt></dt>
-          <dd class={['result', { none: under < 0 }]}><Tex math={`= ${tidy(under)}`} /></dd>
+          <dd>
+            <Tex math={`${b < 0 ? `(${tidy(b)})` : tidy(b)}^2 - 4(1)(${tidy(c)})`} />
+            <span class={['result', { none: under < 0 }]}><Tex math={`= ${tidy(under)}`} /></span>
+          </dd>
         </dl>
         <p class="verdict" role="status">
           {#if under > 0}
@@ -164,7 +174,7 @@
           {:else if under === 0}
             Exactly 0, so both crossings are at the middle. The curve touches the axis once.
           {:else}
-            Less than 0. Nothing squares to {plain(under)}, so there is no crossing to find.
+            Less than 0. Nothing squares to {plain(under)}, so there's no crossing to find.
           {/if}
         </p>
       {/if}
@@ -177,6 +187,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
+    container-type: inline-size;
     background: var(--demo-card);
     border: 1px solid var(--demo-card-border);
     border-radius: var(--radius-card);
@@ -188,6 +199,7 @@
   }
   .try {
     font-weight: 600;
+    line-height: 1.5;
   }
   .body {
     display: grid;
@@ -224,13 +236,27 @@
     flex-direction: column;
     gap: 0.1rem;
     min-height: 3.4rem;
-    padding-left: 0.85rem;
+    padding-left: min(0.85rem, 5.5cqw);
     border-left: 4px solid var(--ink);
+  }
+  /* Never two lines, or the equations under it jump while you drag. */
+  .form > :global(.mafs-tex) {
+    font-size: min(1.1rem, 6.6cqw);
+  }
+  /* But that's too small for someone who has made their text a lot bigger. */
+  @container (max-width: 12rem) {
+    .form > :global(.mafs-tex) {
+      font-size: 9.5cqw;
+    }
   }
   .form span {
     font-size: 0.95rem;
     font-weight: 600;
     color: var(--words);
+  }
+  /* The crossings take one line or two, and what's under them stays where it is. */
+  .teal span {
+    min-height: 3.4em;
   }
   .orange {
     --ink: var(--ink-orange);
@@ -248,9 +274,15 @@
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    align-items: center;
+    align-items: baseline;
     gap: 0.4rem 1rem;
     margin: 0;
+  }
+  /* Only when someone has made their text a lot bigger. */
+  @container (max-width: 15rem) {
+    dl {
+      grid-template-columns: 1fr;
+    }
   }
   dt {
     font-size: 0.95rem;
@@ -266,6 +298,8 @@
     color: var(--ink-teal-text);
   }
   .result {
+    display: block;
+    margin-top: 0.4rem;
     color: var(--ink-teal-text);
   }
   .result.none {

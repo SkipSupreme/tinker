@@ -205,7 +205,8 @@
   }
   .card {
     display: grid;
-    grid-template-columns: 5.2rem 1fr;
+    /* On the narrowest phones the shape gives way, and its name doesn't. */
+    grid-template-columns: minmax(0, 5.2rem) minmax(max-content, 1fr);
     align-items: center;
     padding: 0.25rem;
     border: 1.5px solid var(--input-border);

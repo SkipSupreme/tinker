@@ -8,6 +8,7 @@
   import { cubicOut } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { Line, Mafs, MovablePoint, Point, Polygon, Tex, Text } from 'svelte-mafs';
+  import { inBrackets, plain, spoken } from './algebra';
 
   /** ['-', -3] is "take away −3". */
   type Move = ['+' | '-', number];
@@ -28,27 +29,32 @@
   let x = $state(start);
   let y = $state(other ?? 0);
   let taken: Move[] = $state([]);
-  let width = $state(640);
+  /** 0 until the page has measured it. */
+  let measured = $state(0);
+  const width = $derived(measured || 640);
 
   const walking = $derived(moves.length > 0);
   const [lo, hi] = $derived(domain);
 
   // Up and down is in screen px, so handles, arrows and labels keep their
   // distance from the line at any width.
-  const above = $derived(walking ? 146 : 56);
+  const above = $derived(walking ? 152 : 56);
   const below = 44;
-  const rowOf = (step: number) => 34 + 26 * step;
+  const rowOf = (step: number) => 34 + 30 * step;
 
-  const PAD = 0.9;
+  // Room for half of the number at the end, down to the narrowest phone.
+  const pad = $derived(0.07 * (hi - lo));
   const ticks = $derived(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i));
   /** How much of the number line one screen px covers. */
-  const px = $derived((hi - lo + 2 * PAD) / width);
-  const labelEvery = $derived(1 / px >= 26 ? 1 : 1 / px >= 20 ? 2 : 5);
+  const px = $derived((hi - lo + 2 * pad) / width);
+  // The picture in the page's HTML can end up on any screen, so it's labelled for a phone.
+  const labelGap = $derived((measured || 320) / (hi - lo + 2 * pad));
+  const labelEvery = $derived(labelGap >= 26 ? 1 : labelGap >= 20 ? 2 : 5);
 
   /** Places the dot can stop, for each whole step. */
   const stopsPerStep = $derived(walking ? 1 : other === undefined ? 10 : 2);
   // Adding 0 turns −0 into 0.
-  const tidy = (v: number) => Math.round(v * stopsPerStep) / stopsPerStep + 0;
+  const snap = (v: number) => Math.round(v * stopsPerStep) / stopsPerStep + 0;
   const between = (min: number, v: number, max: number) => Math.min(max, Math.max(min, v));
 
   const length = ([op, n]: Move) => (op === '+' ? n : -n);
@@ -60,32 +66,49 @@
   const tipOf = (step: number) =>
     step === taken.length - 1 ? stops[step] + (stops[step + 1] - stops[step]) * drawn.current : stops[step + 1];
 
-  const leaves = (move: Move) => landed + length(move) < lo || landed + length(move) > hi;
   const isFull = $derived(taken.length >= MOST_STEPS);
+  const goesLeft = (move: Move) => landed + length(move) < lo;
+  const goesRight = (move: Move) => landed + length(move) > hi;
+  /** The end of the picture that one of the buttons would walk past. */
+  const edge = $derived(moves.some(goesLeft) ? lo : moves.some(goesRight) ? hi : null);
+  // A button that can't do anything now keeps the focus, so it's never really disabled.
+  const isStuck = (move: Move) => isFull || goesLeft(move) || goesRight(move);
 
   function take(move: Move) {
+    if (isStuck(move)) return;
     taken.push(move);
     if (prefersReducedMotion.current) return;
     drawn.set(0, { duration: 0 });
     drawn.set(1);
   }
+  /** Drops the arrows after this many. The ones that stay have been drawn already. */
+  function goBack(to: number) {
+    taken = taken.slice(0, to);
+    drawn.set(1, { duration: 0 });
+  }
   function startOver() {
-    taken = [];
+    goBack(0);
     x = start;
   }
 
   // Dragging the start carries the whole walk along, so keep all of it in view.
   const constrainX = ([to]: readonly [number, number]): [number, number] => {
     const reach = stops.map((s) => s - x);
-    return [between(lo - Math.min(...reach), tidy(to), hi - Math.max(...reach)), 0];
+    return [between(lo - Math.min(...reach), snap(to), hi - Math.max(...reach)), 0];
   };
-  const constrainY = ([to]: readonly [number, number]): [number, number] => [between(lo, tidy(to), hi), 0];
+  const constrainY = ([to]: readonly [number, number]): [number, number] => [between(lo, snap(to), hi), 0];
 
-  const inBrackets = (n: number) => (n < 0 ? `(${n})` : `${n}`);
   const bars = (inside: string | number) => `\\lvert ${inside} \\rvert`;
   const label = ([op, n]: Move) => `${op}\\,${inBrackets(n)}`;
   const steps = (n: number) => (Math.abs(n) === 1 ? 'step' : 'steps');
-  const sayMove = ([op, n]: Move) => `${op === '+' ? 'Add' : 'Subtract'} ${n < 0 ? 'negative ' : ''}${Math.abs(n)}`;
+  const side = (n: number) => (n < 0 ? 'left' : 'right');
+  const sayMove = ([op, n]: Move) => `${op === '+' ? 'Add' : 'Subtract'} ${spoken(n)}`;
+  /** What the dot says to a screen reader, which hears the sentence below the line this way. */
+  const says = $derived.by(() => {
+    if (walking) return spoken(x);
+    if (other !== undefined) return `${spoken(x)}, which is ${Math.abs(x - y)} from y`;
+    return x === 0 ? 'zero, where counting starts' : `${spoken(x)}, ${Math.abs(x)} ${steps(x)} to the ${side(x)} of zero`;
+  });
 
   // Side by side, the letters would read as x times y, so they stay 22px apart.
   const lean = $derived(other === undefined ? 0 : (Math.max(0, 22 * px - Math.abs(x - y)) / 2) * (x <= y ? -1 : 1));
@@ -104,7 +127,7 @@
 <div class="widget">
   <p class="try">
     {#if walking}
-      Take a step. Drag the orange dot to start somewhere else.
+      Press a button to walk. Drag the orange dot to start somewhere else.
     {:else if other !== undefined}
       Drag either dot.
     {:else}
@@ -112,16 +135,16 @@
     {/if}
   </p>
 
-  <div class="stage" bind:clientWidth={width} style:--height="{above + below}px">
+  <div class="stage" bind:clientWidth={measured} style:--height="{above + below}px">
     <Mafs
       {width}
       height={above + below}
-      viewBox={{ x: [lo - PAD, hi + PAD], y: [-below, above] }}
+      viewBox={{ x: [lo - pad, hi + pad], y: [-below, above] }}
       preserveAspectRatio={false}
       label="Number line from {lo} to {hi}"
     >
-      {@render arrow(0, lo - PAD, 0, AXIS, 1.5)}
-      {@render arrow(0, hi + PAD, 0, AXIS, 1.5)}
+      {@render arrow(0, lo - pad, 0, AXIS, 1.5)}
+      {@render arrow(0, hi + pad, 0, AXIS, 1.5)}
       {#each ticks as t (t)}
         {@const half = t === 0 ? 10 : 5}
         <Line.Segment point1={[t, -half]} point2={[t, half]} color={t === 0 ? 'var(--site-fg)' : AXIS} weight={t === 0 ? 2 : 1.25} />
@@ -143,11 +166,11 @@
           {@const row = rowOf(i)}
           {@const color = length(move) > 0 ? 'sea' : 'red'}
           {@const middle = (stops[i] + stops[i + 1]) / 2}
-          {@const half = (move[1] < 0 ? 21 : 11) * px}
+          {@const half = (move[1] < 0 ? 25 : 12) * px}
           <!-- Clears the dotted lines away from behind the label. -->
-          <Polygon points={[[middle - half, row + 3], [middle + half, row + 3], [middle + half, row + 19], [middle - half, row + 19]]} weight={0} fillColor="var(--demo-stage)" fillOpacity={1} />
+          <Polygon points={[[middle - half, row + 6], [middle + half, row + 6], [middle + half, row + 24], [middle - half, row + 24]]} weight={0} fillColor="var(--demo-stage)" fillOpacity={1} />
           {@render arrow(stops[i], tipOf(i), row, `var(--ink-${color})`, 3)}
-          <Text x={middle} y={row + 11} latex={label(move)} size={14} color="var(--ink-{color}-text)" />
+          <Text x={middle} y={row + 15} latex={label(move)} size={14} color="var(--ink-{color}-text)" />
         {/each}
       {:else}
         <Line.Segment point1={[y, 0]} point2={[x, 0]} color="var(--ink-sea)" weight={6} />
@@ -156,7 +179,7 @@
 
       {#if other !== undefined}
         <Text x={y - lean} y={35} latex="y" size={18} color="var(--ink-orange-text)" />
-        <MovablePoint bind:x={y} y={0} color="var(--ink-orange)" step={1 / stopsPerStep} constrain={constrainY} label="y" />
+        <MovablePoint bind:x={y} y={0} color="var(--ink-orange)" step={1 / stopsPerStep} constrain={constrainY} label="y" says="{spoken(y)}, which is {Math.abs(x - y)} from x" />
       {/if}
       <MovablePoint
         bind:x
@@ -165,6 +188,7 @@
         step={1 / stopsPerStep}
         constrain={constrainX}
         label={walking ? 'Where the walk starts' : other === undefined ? 'Your number' : 'x'}
+        {says}
       />
     </Mafs>
   </div>
@@ -179,40 +203,39 @@
     </p>
     <div class="buttons">
       {#each moves as move (move.join())}
-        <button type="button" class="button plain" aria-label={sayMove(move)} disabled={isFull || leaves(move)} onclick={() => take(move)}>
+        <button type="button" class="button plain" aria-label={sayMove(move)} aria-disabled={isStuck(move)} onclick={() => take(move)}>
           <Tex math={label(move)} />
         </button>
       {/each}
     </div>
     <div class="undo">
-      <button type="button" class="button quiet" disabled={taken.length === 0} onclick={() => taken.pop()}>Undo</button>
-      <button type="button" class="button quiet" disabled={taken.length === 0 && x === start} onclick={startOver}>Start over</button>
-      <span class="note" role="status">
+      <button type="button" class="button quiet" aria-disabled={taken.length === 0} onclick={() => goBack(taken.length - 1)}>Undo</button>
+      <button type="button" class="button quiet" aria-disabled={taken.length === 0 && x === start} onclick={startOver}>Start over</button>
+      <p class="note" role="status">
         {#if taken.length > 0 && landed === x}You're back where you started.{/if}
         {#if isFull}
-          That's all the steps this picture has room for.
-        {:else if moves.some(leaves)}
-          The line goes on forever, but this picture stops at {landed < 0 ? `−${-lo}` : hi}.
+          That's all the arrows this picture has room for.
+        {:else if edge !== null}
+          The line goes on forever, but this picture stops at {plain(edge)}.
         {/if}
-      </span>
+      </p>
     </div>
   {:else if other !== undefined}
-    <div class="says" aria-live="polite">
+    <div class="says gaps">
       {#each [['x - y', x, y], ['y - x', y, x]] as const as [names, a, b] (names)}
         <p class="sum">
           <Tex math={bars(names)} />
           <Tex math="=\,{bars(`${a} - ${inBrackets(b)}`)}" />
-          <Tex math="=\,{bars(a - b)}" />
-          <strong><Tex math="=\,{Math.abs(a - b)}" /></strong>
+          <span class="sum"><Tex math="=\,{bars(a - b)}" /> <strong><Tex math="=\,{Math.abs(a - b)}" /></strong></span>
         </p>
       {/each}
     </div>
   {:else}
-    <p class="says" aria-live="polite">
+    <p class="says">
       {#if x === 0}
-        This is zero. Every other number is measured from here.
+        This is zero, where counting starts.
       {:else}
-        <Tex math={String(x)} /> is <strong>{Math.abs(x)} {steps(x)}</strong> to the <strong>{x < 0 ? 'left' : 'right'}</strong> of zero.
+        <Tex math={String(x)} /> is <strong><span class="number">{Math.abs(x)}</span> {steps(x)}</strong> to the <strong>{side(x)}</strong> of zero.
       {/if}
     </p>
   {/if}
@@ -220,6 +243,7 @@
 
 <style>
   .widget {
+    container-type: inline-size;
     display: grid;
     gap: 0.75rem;
     padding: clamp(1rem, 3vw, 1.5rem);
@@ -231,6 +255,7 @@
   .widget p {
     margin: 0;
   }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
     min-width: 0;
     border-radius: var(--radius-lg);
@@ -243,8 +268,8 @@
   .says {
     min-height: 1.7em;
     font-size: 1.125rem;
-    font-variant-numeric: tabular-nums;
   }
+  .number { font-variant-numeric: tabular-nums; }
   .sum {
     display: flex;
     flex-wrap: wrap;
@@ -265,8 +290,25 @@
     padding-inline: 0.8rem;
   }
   .undo { gap: 0 1.25rem; }
+  /* Room for the longest note, so that nothing moves when one comes or goes. */
   .note {
-    font-size: 0.9rem;
+    flex: 1 1 14rem;
+    align-content: center;
+    min-height: 2lh;
     color: var(--site-fg-muted);
+  }
+  /* On a phone always two lines each, so nothing below moves when a number gets longer. With large type there's no room for that. */
+  @container (min-width: 14rem) and (max-width: 25rem) {
+    .gaps { display: grid; gap: 0.5rem; }
+    .gaps p { display: grid; grid-template-columns: auto 1fr; }
+    .gaps span { grid-column: 2; }
+  }
+  @media (max-width: 560px) {
+    .note { flex-basis: 100%; align-content: start; }
+  }
+  @media (max-width: 374px) {
+    .says { min-height: 2lh; }
+    .gaps { font-size: 1rem; }
+    .note { min-height: 3lh; }
   }
 </style>

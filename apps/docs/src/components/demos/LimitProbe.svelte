@@ -9,6 +9,7 @@
   import { untrack } from 'svelte';
   import { Coordinates, inferLabels, Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { speak } from '../../lib/speak';
 
   type Mode = 'hole' | 'value' | 'jump' | 'wild';
   const { mode = 'hole' }: { mode?: Mode } = $props();
@@ -142,7 +143,7 @@
   {#if mode === 'wild'}
     <div class="picker" role="group" aria-label="Function">
       {#each ['blowup', 'swing'] as const as name (name)}
-        <button type="button" aria-pressed={picked === name} onclick={() => { picked = name; zoom = 0; }}><Tex math={FNS[name].math} /></button>
+        <button type="button" aria-pressed={picked === name} aria-label={speak(FNS[name].math)} onclick={() => { picked = name; zoom = 0; }}><Tex math={FNS[name].math} /></button>
       {/each}
     </div>
   {/if}

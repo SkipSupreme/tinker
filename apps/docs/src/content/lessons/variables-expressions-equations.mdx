@@ -11,7 +11,7 @@ conceptsCovered:
   - equation-as-balance
   - solve-linear-by-inverse-peel
   - verify-by-substitution
-transformer: "The model's error is one expression with 206,016 variables in it. No amount of peeling will solve that, so training starts from a random guess and improves it 2,000 times, a little each time."
+transformer: "The model's error is one expression with 206,016 variables in it. Training starts from a guess, nearly all of it random, and improves it 2,000 times, a little each time."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -22,7 +22,7 @@ import BalanceSolver from '../../components/demos/BalanceSolver.svelte';
 import PeelInversesGame from '../../components/demos/PeelInversesGame.svelte';
 
 <Step title="What does a box weigh?">
-On the left are three boxes that all weigh the same, plus some small weights. On the right are more small weights. Each small one weighs 1, and the scales are level. Take weights off until you can tell what one box weighs.
+The three boxes all weigh the same, the small weights are 1 each, and the scales are level. What does one box weigh?
 
 <BalanceSolver client:visible />
 
@@ -77,8 +77,8 @@ This is called **substituting**. When the number is negative, put brackets aroun
   hint="Write it out with the numbers in place, and brackets around the −3. Which operation goes first?"
   why="$2 \times (-3)$ is −6, and $-6 + 10$ is 4."
   mistakes={{
-    16: "That's 2 × 3 + 10. The minus sign on the 3 went missing.",
-    14: "That adds −3 + 10 first. The + has to wait for the ×.",
+    16: "16 is 2 × 3 + 10. The minus sign on the 3 went missing.",
+    14: "You added −3 + 10 first. The + has to wait for the ×.",
   }}
 >
 What does $a \times b + c$ come to when $a = 2$, $b = -3$ and $c = 10$?
@@ -91,7 +91,7 @@ Here are four equations to solve, and you choose the moves. Some of the choices 
 
 In the first one, somebody took $x$, multiplied it by 2, and then added 5. The 5 went on last, so it comes off first. You do the same with shoes and socks every night.
 
-Each layer comes off with its inverse, from lesson 2. Subtracting takes off an adding, and dividing takes off a multiplying.
+Each layer comes off with its inverse, from lesson 2. If 5 was added, subtract 5. If it was multiplied by 2, divide by 2.
 
 A bad move never made the equation false, because it happened to both sides. It only made it messier. So if you're stuck, try something. The worst that can happen is the long way round. (Multiplying both sides by 0 is the exception. It leaves you with $0 = 0$, which is true and useless.)
 </Step>
@@ -104,9 +104,9 @@ A bad move never made the equation false, because it happened to both sides. It 
   hint="What was done to $x$ last? Undo that one first, on both sides."
   why="Add 4 to both sides and you have $5x = 25$. Then divide both sides by 5."
   mistakes={{
-    3.4: "That takes 4 away from 21. The equation already subtracts 4, so undo it by adding.",
-    8.2: "That divides the 21 by 5 first, but not the 4. A move hits everything on both sides, which is why the outside layer goes first.",
-    25: "That's $5x$. There's one more layer to take off.",
+    3.4: "You took 4 away from 21. The equation already subtracts 4, so undo it by adding.",
+    8.2: "You divided the 21 by 5, but not the 4. A move hits everything on both sides, which is why the outside layer goes first.",
+    25: "25 is what $5x$ comes to. There's one more layer to take off.",
   }}
 >
 Solve $5x - 4 = 21$.
@@ -129,14 +129,14 @@ Always go back to the equation you started with. If you check against a line hal
   why="Subtract 9 and you have $-2x = -6$, then divide by −2. It checks out: $-2 \times 3 + 9 = 3$."
   mistakes={{
     '-3': "Put it back in. $-2 \\times (-3) + 9$ is 15, and you need 3. What's $-6 \\div (-2)$?",
-    '-6': "Put it back in. $-2 \\times (-6) + 9$ is 21, and you need 3.",
+    '-6': "Put it back in. $-2 \\times (-6) + 9$ is 21, and you need 3. If you got as far as $-2x = -6$, there's one more layer to take off.",
     6: "Put it back in. $-2 \\times 6 + 9$ is −3, and you need 3.",
   }}
 >
 Solve $-2x + 9 = 3$, then put your answer back in to check it.
 </StepCheck>
 
-<Step title="Where this goes">
+<Step title="When peeling isn't enough">
 Peeling works when $x$ sits in one place with a few layers around it. Tangle thousands of unknowns together and there may be no outside layer to start with. Then you make a guess, see how far off it is, and improve it. Most of this course is about doing that well.
 
 The route you just took comes back in module 12. You'll go through an expression from the outside in again, measuring each layer instead of taking it off, to find out how to improve the guess.

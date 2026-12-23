@@ -7,6 +7,7 @@
   import { cubicOut } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { Line, Mafs, MovablePoint, Point, Tex, Text } from 'svelte-mafs';
+  import { inBrackets, spoken } from './algebra';
 
   interface Props {
     start?: number;
@@ -26,10 +27,13 @@
   /** The number they started from, before any flips. */
   let first = $state(start);
   let count = $state(0);
-  let width = $state(640);
+  /** 0 until the page has measured it. */
+  let measured = $state(0);
+  const width = $derived(measured || 640);
   /** How much of the number line one screen px covers. */
   const px = $derived((2 * REACH + 2 * PAD) / width);
-  const labelEvery = $derived(1 / px >= 26 ? 1 : 2);
+  // The picture in the page's HTML can end up on any screen, so it's labelled for a phone.
+  const labelEvery = $derived((measured || 320) / (2 * REACH + 2 * PAD) >= 26 ? 1 : 2);
 
   // Adding 0 turns −0 into 0.
   const value = $derived((count % 2 === 0 ? first : -first) + 0);
@@ -56,19 +60,16 @@
   const labelAt = (x: number) => Math.sign(x) * Math.max(Math.abs(x), 32 * px);
 
   const MOST_FACTORS = 3;
-  const factors = $derived(
-    count <= MOST_FACTORS
-      ? '(-1) \\times '.repeat(count)
-      : `\\underbrace{(-1) \\times \\cdots \\times (-1)}_{${count}\\text{ flips}} \\times `,
-  );
-  const inBrackets = (n: number) => (n < 0 ? `(${n})` : `${n}`);
+  const factors = $derived(count <= MOST_FACTORS ? '(-1) \\times '.repeat(count) : '(-1) \\times \\cdots \\times (-1) \\times ');
   const steps = (n: number) => `${Math.abs(n)} ${Math.abs(n) === 1 ? 'step' : 'steps'}`;
+  /** What the dot says to a screen reader, which hears about the mirror this way. */
+  const says = $derived(flips ? spoken(value) : value === 0 ? 'zero, its own opposite' : `${spoken(value)}, and its opposite is ${spoken(-value)}`);
 </script>
 
 <div class="widget">
-  <p>{flips ? 'Press the button a few times and keep an eye on which side you land.' : 'Drag the orange dot across zero.'}</p>
+  <p class="try">{flips ? 'Press the button a few times and keep an eye on which side you land.' : 'Drag the orange dot across zero.'}</p>
 
-  <div class="stage" bind:clientWidth={width}>
+  <div class="stage" bind:clientWidth={measured}>
     <Mafs
       {width}
       height={ABOVE + BELOW}
@@ -100,6 +101,7 @@
         step={1 / stopsPerStep}
         {constrain}
         label="Your number"
+        {says}
       />
     </Mafs>
   </div>
@@ -108,9 +110,9 @@
     <button type="button" class="button plain" aria-label="Multiply by negative 1" onclick={flip}><Tex math="\times\,(-1)" /></button>
     <div aria-live="polite">
       <p class="product"><Tex math="{factors}{count === 0 ? value : inBrackets(first)}{count === 0 ? '' : ` = ${value}`}" /></p>
-      <p>
+      <p class="count">
         {#if count === 0}
-          No flips yet.
+          That's your number. No flips yet.
         {:else if first === 0}
           Zero stays where it is, however many times you flip it.
         {:else if count % 2 === 0}
@@ -121,7 +123,7 @@
       </p>
     </div>
   {:else}
-    <p class="says" aria-live="polite">
+    <p class="says">
       {#if value === 0}
         Zero is right on the mirror, so it's its own opposite.
       {:else}
@@ -145,6 +147,7 @@
   .widget p {
     margin: 0;
   }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
     justify-self: stretch;
     min-width: 0;
@@ -158,5 +161,11 @@
   .says,
   .product {
     font-size: 1.125rem;
+  }
+  @media (max-width: 560px) {
+    .says, .count { min-height: 2lh; }
+  }
+  @media (max-width: 374px) {
+    .says, .count { min-height: 3lh; }
   }
 </style>

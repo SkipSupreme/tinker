@@ -214,6 +214,9 @@
     .push .row { grid-template-columns: minmax(0, 1fr) 3.5rem 1.5rem 4rem; }
     .slot { grid-row: 2; grid-column: 1 / -1; }
     .head .slot, .total .slot { display: none; }
+  }
+  @media (max-width: 340px) {
+    th, td { padding: 0 0.2rem; }
     .row .bar i { display: none; }
     .row .bar span { width: auto; }
   }

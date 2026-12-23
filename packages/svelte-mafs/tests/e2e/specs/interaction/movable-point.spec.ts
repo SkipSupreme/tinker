@@ -62,6 +62,28 @@ test.describe("MovablePoint interaction", () => {
     await expect(readout).toHaveAttribute("data-x", left!);
   });
 
+  test("a press between two of them belongs to the nearest one", async ({ page }) => {
+    await page.goto(`${FIXTURE}?two`);
+    await expect(page.locator(".mafs-movable-point")).toHaveCount(2);
+    const box = (await page.locator("[data-mafs-root]").boundingBox())!;
+    const drag = async (from: number, to: number) => {
+      const { pageX, pageY } = userToPage(box, from, 2);
+      await page.mouse.move(pageX, pageY);
+      await page.mouse.down();
+      await page.mouse.move(userToPage(box, to, 2).pageX, pageY, { steps: 5 });
+      await page.mouse.up();
+    };
+    const readout = page.getByTestId("movable-point-readout");
+    const otherX = async () => Number(await readout.getAttribute("data-other-x"));
+
+    await drag(1.1, -1.9);
+    await expect.poll(async () => (await readoutXY(page)).x).toBeCloseTo(-2, 1);
+    expect(await otherX()).toBe(1.5);
+    await drag(1.5, 3.5);
+    await expect.poll(otherX).toBeCloseTo(3.5, 1);
+    expect((await readoutXY(page)).x).toBeCloseTo(-2, 1);
+  });
+
   test("a tap picks it up, and the next tap on the chart puts it down", async ({ page }) => {
     await page.goto(FIXTURE);
     await page.waitForFunction(() => "__fixtureHydrated" in window);

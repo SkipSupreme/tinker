@@ -2,13 +2,13 @@
 title: There are only two operations
 module: m1-pre-algebra
 summary: Subtracting turns out to be a kind of adding, and dividing a kind of multiplying. That leaves two operations to understand where you may remember four.
-estimatedMinutes: 14
+estimatedMinutes: 17
 order: 2
 conceptsCovered:
   - signed-addition-as-motion
   - product-of-signs
   - four-operations-and-inverses
-transformer: "Each of the 4 blocks in your model works by adding to a character's 64 numbers, and it does that twice. That makes 8 additions from bottom to top, with no subtraction among them, because adding a negative number already does that job."
+transformer: "Your model turns every character into 64 numbers. On the way to its guess it updates them 8 times, twice in each of its 4 blocks, and every update is an addition. None of the 8 is a subtraction, because adding a negative number already does that job."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -19,17 +19,17 @@ import NumberLineWalker from '../../components/demos/NumberLineWalker.svelte';
 import SignFlipMirror from '../../components/demos/SignFlipMirror.svelte';
 
 <Step title="Adding is walking">
-Press the buttons to take a few steps. Each arrow is one thing you've added.
+Each arrow is one thing you've added. Press a few and see where they take you. Can you land on 0? Three will do it.
 
 <NumberLineWalker client:visible start={-1} moves={[['+', 2], ['+', 5], ['+', -2], ['+', -5]]} domain={[-10, 10]} />
 
 $-1 + 5$ means start at $-1$ and walk 5 steps to the right, which gets you to $4$. Adding a negative number walks you left instead, so $-1 + (-5)$ gets you to $-6$.
 
-Nothing special happens when you cross zero. A step is a step.
+Nothing special happens when you cross zero. You keep walking.
 </Step>
 
 <Step title="Which ones match?">
-Here are four buttons that only make two different moves between them. Find the pairs that match.
+Four buttons, but only two different moves. Find the pairs that match.
 
 <NumberLineWalker client:visible start={1} moves={[['+', 3], ['-', 3], ['+', -3], ['-', -3]]} domain={[-10, 10]} />
 
@@ -44,7 +44,7 @@ $$
 
 The second one trips up nearly everybody. Maybe someone told you that two minuses make a plus and left it there. Here's the reason. $-3$ faces left, and subtracting turns it around, so you end up walking right.
 
-That's one operation fewer to worry about. When you see a subtraction, you can always rewrite it as adding the opposite.
+That's one operation fewer to worry about.
 </Step>
 
 <StepCheck
@@ -55,9 +55,9 @@ That's one operation fewer to worry about. When you see a subtraction, you can a
   hint="Start with $-7 - (-3)$. Subtracting −3 is the same as adding what?"
   why="It turns into $-7 + 3 + (-4)$. Three steps right takes you to −4, and four steps left takes you to −8."
   mistakes={{
-    '-14': "That walks left both times. Subtracting −3 turns it around, so the first walk goes right.",
-    0: "The first walk is right. The second one adds −4, and adding a negative number walks left.",
-    '-4': "That's where you are after the first walk. There's one more to go, 4 steps to the left.",
+    '-14': "You walked left both times. Subtracting −3 turns it around, so the first walk goes right.",
+    0: "You got the first walk. The second one adds −4, and adding a negative number walks you left.",
+    '-4': "The first walk does end there. There's one more to go, 4 steps to the left.",
   }}
 >
 Turn the subtraction into an addition, then walk it.
@@ -70,13 +70,15 @@ Where do you land?
 </StepCheck>
 
 <Step title="The mirror gets a button">
-This is the mirror from the last lesson. Press the button a few times.
+This is the mirror from the last lesson, with a button on it. Where will the orange dot be after 7 presses? Decide first, then press.
 
 <SignFlipMirror client:visible flips />
 
-Multiplying by $-1$ sends a number to its opposite. Do it twice and you're back where you started, so $(-1) \times (-1) = 1$. That's the whole reason a negative times a negative is positive. You've been through the mirror twice.
+Multiplying by $-1$ sends a number to its opposite. With $3$ you can count it out, because three lots of $-1$ is $-3$. With $-3$ there's nothing to count, but only one answer fits. $3$ and $-3$ add up to 0, and 0 times $-1$ is still 0, so $3 \times (-1)$ and $(-3) \times (-1)$ have to add up to 0 as well. The first one is $-3$. That leaves $3$ for the second.
 
-So when you multiply, do the sizes first and the signs after. Multiply as if nothing were negative, then count the minus signs. An even number of them cancels out. An odd number leaves one behind:
+So $(-1) \times (-1) = 1$, and a negative times a negative is positive. You've been through the mirror twice.
+
+When you multiply, do the sizes first and the signs after. Multiply as if nothing were negative, then count the minus signs. An even number of them cancels out. An odd number leaves one behind:
 
 $$
 \begin{aligned}
@@ -95,7 +97,7 @@ $$
   why="The sizes give 30. Two of the three minus signs cancel, and the third one is left over."
   mistakes={{
     30: "The size is right. Now count the minus signs, and pair them off.",
-    '-10': "That's what you get by adding them. The × signs mean multiply.",
+    '-10': "You added them. The × signs mean multiply.",
   }}
 >
 $$
@@ -124,8 +126,8 @@ Dividing hides the same trick as subtracting. Subtracting $5$ is adding its oppo
 >
 Dividing by 8 is the same as multiplying by which of these?
 
-<Choice why="Multiplying by 8 gives you 8 of the number. Dividing by 8 gives you an eighth of it.">$8$</Choice>
-<Choice why="That's the opposite of 8, which is the one you want for subtracting.">$-8$</Choice>
+<Choice why="Multiplying by 8 makes a number 8 times as big. Dividing by 8 leaves an eighth of it.">$8$</Choice>
+<Choice why="−8 is the opposite of 8. You'd use that one to subtract.">$-8$</Choice>
 <Choice correct>$\tfrac{1}{8}$</Choice>
 </StepChoice>
 
@@ -137,9 +139,9 @@ Dividing by 8 is the same as multiplying by which of these?
   hint="Divide as if nothing were negative. Then count the minus signs, the way you did for multiplying."
   why="12 ÷ 4 is 3, and there's one minus sign with nothing to cancel it."
   mistakes={{
-    3: "That's the right size. There's one minus sign in the question, and nothing for it to cancel with.",
-    8: "That's 12 with −4 added. Here you're cutting 12 into 4 parts, then dealing with the sign.",
-    '-48': "That's 12 × (−4). Dividing by 4 cuts it into 4 parts, so the size has to get smaller.",
+    3: "Right size. Now the sign. There's one minus sign in the question, and nothing for it to cancel with.",
+    8: "8 is 12 with 4 taken off. This one cuts 12 into 4 parts, and then deals with the sign.",
+    '-48': "You multiplied. Dividing by 4 cuts 12 into 4 parts, so the size has to get smaller.",
   }}
 >
 Dividing is multiplying, so the minus signs follow the same rule. What is $12 \div (-4)$?
@@ -152,7 +154,7 @@ Now try $12 \div 0$. You'd need a number that gives 12 when you multiply it by 0
 
 $0 \div 0$ breaks the other way. Any number times 0 gives 0, so every number would be a right answer, which is no help to anyone.
 
-If you write code, you may know a language that answers with infinity here. That's an agreement that lets the program carry on. It still isn't a number you can find on the line.
+If you write code, you may know a language that says `12 / 0` is `Infinity` and `0 / 0` is `NaN`. That's an agreement that lets the program carry on. Neither one is a number you can find on the line. `NaN` even says so, because it's short for "not a number".
 </Step>
 
 <StepChoice
@@ -166,13 +168,17 @@ What is $0 \div 5$?
 
 <Choice correct>$0$</Choice>
 <Choice why="Multiply back to check. 5 × 5 is 25, and you wanted 0.">$5$</Choice>
-<Choice why="That's $5 \div 0$. Here it's the 0 that gets cut into parts, and that's allowed.">It has no answer</Choice>
+<Choice why="$5 \div 0$ is the one with no answer. Here it's the 0 that gets cut into parts, and that's allowed.">It has no answer</Choice>
 </StepChoice>
 
-<Step title="Everything has a way back">
-Add 3, then subtract 3, and you're back where you were. Multiply by 5, then divide by 5, and you're back again. Moves that cancel each other out like this are called **inverses**.
+<Step title="Nearly everything has a way back">
+Press two of these, then get back to where you started with the two presses you have left.
+
+<NumberLineWalker client:visible start={-1} moves={[['+', 5], ['-', 5], ['+', 3], ['-', 3]]} domain={[-10, 10]} />
+
+Subtracting 3 undoes adding 3, and dividing by 5 undoes multiplying by 5. Moves that cancel each other out like this are called **inverses**.
 
 One move has no way back. Multiply by 0 and every number lands on 0, with no clue left about where it came from. Dividing by 0 would have to undo that, which is another way to see why it can't be done.
 
-Nearly everything inside the model you'll train is multiplying and adding. Before that, in lesson 5, inverses are how you'll solve an equation.
+You'll need inverses in lesson 5, to solve an equation. You'll need multiplying and adding for the rest of the course, because nearly everything inside the model you'll train is one or the other.
 </Step>

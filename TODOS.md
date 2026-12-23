@@ -1,72 +1,56 @@
 # TODOS
 
-## QA deep-dive backlog (2026-06-11 /qa run)
+## Under way: the last pass through the lessons
 
-Full machine-readable findings: `.gstack/qa-reports/all-finder-findings.json` (102 raw findings from the code-review fan-out) and `.gstack/qa-reports/qa-report-learntinker-com-2026-06-11.md`. The fan-out's adversarial-verification stage was killed by the session usage limit, so everything below except the P0 is **unverified finder output** — one critical claim (BpeMergeStepper "no separator deadlock") was already refuted live (invisible `\x01` separator; widget is healthy). Verify each item before fixing.
+Every module had three reviews by Claude. One checked the math, one took the lessons as a learner would, and one tried the widgets. Modules 1, 2 and 18 have been through their fixes, and so has everything around the lessons (accounts, the quiz, reviews, the player, the chart engine, the capstone's engine). Modules 3 to 17 haven't. Their reviews hold about 200 findings that somebody can run into today, 35 that wait for a change to set them off, and 890 small ones. Most of the 200 are a claim that goes too far, a label cut off at 320 px, or a control that a screen reader can't name.
 
-### P0 — svelte-mafs drag mapping ignores CSS scale and letterboxing (VERIFIED mechanism)
+The reviews, the briefs and the scripts of this pass are in `.context/finish/` on the machine where it was made. Git doesn't have them.
 
-**What:** `packages/svelte-mafs/src/gestures/drag.ts` `toUser()` measures pointer offsets in rendered CSS pixels (`getBoundingClientRect`), but `coordinate-context.ts` `pxToUser()` divides by the **attribute** `widthPx`/`heightPx`. Any widget whose CSS rescales the Mafs `<svg>` (e.g. `width: 100%`, mobile max-width) gets drag motion scaled wrong; `preserveAspectRatio` letterboxing adds an offset error.
+When a module is done, its lessons and widgets have to come out clean, the way all of them do today:
 
-**Evidence:** Mechanism confirmed by reading both files; five independent finder reports describe the symptom (GradientCompass, ForwardPassTrace, LossLandscapeNavigator, LogScope, MleClimber-adjacent). Engine unit tests pass because jsdom reports zero-sized rects — they can't catch this.
+```sh
+node scripts/qa/lessons.mjs --only the-gradient --base http://localhost:4330
+node scripts/qa/widgets.mjs --only GradientCompass
+```
 
-**Fix direction:** Map client coords through `svg.getScreenCTM().inverse()` (or compute the viewBox transform incl. letterbox) instead of raw rect offsets. Then re-test every MovablePoint widget at desktop + 375px widths.
+After that:
 
-### P1 — unverified critical finder claims (verify live first)
+- Another review of everything since `aa64981`, by somebody who didn't write it.
+- Read all lessons in order, for repeated phrases and for promises that a later lesson doesn't keep.
+- Move the text sizes in widgets onto the sizes in DESIGN.md, and let Stylelint keep them there.
+- One list of every question id that has ever been online, and a check that none of them comes back for a different question.
 
-- `BnTrainEvalToggle.svelte:59` — batch-size-1 "collapse to zero" demo allegedly computes x̂ → ±800 instead of 0; warning never fires.
-- `ExpressionRewriter.svelte:386` — all three presets allegedly dead-end while declaring "Fully simplified"; preset 3 unplayable from load.
-- `DerivativeTracer.svelte:101` — swept f′(x) trace allegedly almost never renders (NaN-window masking defeats the adaptive sampler).
+## For the owner
 
-### P2 — unverified high/medium finder claims (22 high, 43 medium)
+- **Newsletters.** Nobody proves that an address is theirs when they sign up. Decide what to do about that before the first newsletter goes out.
+- **Password reset.** The link shows up by itself as soon as Resend has learntinker.com as a domain. `apps/docs/README.md` has the steps.
+- **A way to report a mistake**, and a page that says who makes this. Both need an address that somebody reads.
+- **How long people stay signed in.** It's 30 days now, and a course like this is taken in bits.
+- **www.** `www.learntinker.com` shows the same site as `learntinker.com`. A redirect is a setting at Cloudflare.
 
-See `all-finder-findings.json`. Recurring themes worth batch-fixing after verification: (1) MovablePoints draggable off-canvas with no constrain/reset (BasisTranslator, ActivationZoo, CriticalPointHunt, ForwardPassTrace); (2) `role="slider"` + `tabindex=0` with no keyboard handler (BayesGrid, GaussianForge, CrossEntropyDuel, PerplexityDial); (3) react-mafs prop names passed to svelte-mafs components and silently dropped (`strokeOpacity`, `strokeStyle` — AngleAdditionProof, PriorPenaltyEquivalence, PolarSketcher); (4) M18 canvas charts hardcode light-mode colors (dark-mode token violation).
+## Small things
 
-### Observations (no action required)
+- In a browser without WebGPU, the page stands still while the capstone's model writes.
+- With text twice as big on a 375 px phone, three widgets of module 18 are wider than the page: RunnerPanel, WeightsFile and SamplerKnobsPlayground.
+- `og.png` has to be made again when the hero changes: `node scripts/brand/og.mjs`.
+- Node 22.23.4 or newer is what the newest Astro needs. It also clears the three low advisories that `pnpm audit` still lists.
+- `.changeset/`, `scripts/release-check.mjs` and `@changesets/cli` are from when the engine was going to be on npm. Nothing uses them.
+- Four sounds in `apps/docs/public/` are never played.
+- `SlopeOfLine.svelte` is in the widget lab and in no lesson.
+- `Plot.Inequality` fills the whole width above and below its range when a chart is taller than that. No lesson uses it.
 
-- `/api/auth/get-session` returns 429 under bot-speed navigation; client degrades gracefully to anonymous (auth-state.ts handles non-OK). Only symptom: console noise + signed-in UI briefly reading signed-out under absurdly fast paging.
-- M18/CreditsRoll WebGPU widgets fail loud and clean ("No WebGPU adapter.", error status + re-run) in browsers without WebGPU — by design.
+## Worth trying
 
-## Tinker Premium Polish Plan — Phase-1-conditional follow-ups
+- Reviews ten at a time, with what is coming up and "That was a slip" after one wrong try.
+- A "Module 9" in a lesson that is a link, and a quoted lesson title that is one too.
+- Copying a formula gives its LaTeX, and code has a copy button.
+- "I know this. Just ask me." A lesson as only its questions.
+- One line of micrograd or nanoGPT at the end of each module, next to the lesson that explains it.
+- A card with your own loss curve on it, to share.
+- Training the capstone on your own text.
+- An earlier step in a panel beside the one you're on.
+- Lessons that work without a connection.
 
-### Bounding-box label-collision detection in Playwright
+## Reviews so far
 
-**What:** Add bounding-box label-collision detection to the visual regression suite as a stronger enforcement of the "no covered numbers" Quality Bar invariant.
-
-**Why:** Visual regression catches "pixels changed" but may miss subtle 3-px label overlaps that fall under the snapshot fuzz threshold. If Phase 1 baselines surface this gap, this is the fix.
-
-**Pros:**
-- Stronger guarantee that `no covered numbers` actually holds across all 86+ widgets.
-- Independent of pixel-diff sensitivity — works at the DOM level.
-
-**Cons:**
-- Real implementation cost (bounding-box logic for SVG + DOM, exception handling for legitimate adjacency).
-- May be unnecessary if Phase 1's plain visual regression turns out to catch enough.
-
-**Context:** Surfaced during /plan-eng-review on 2026-04-30 (TODO-1). The Quality Bar invariant: numbers never overlap data marks, gridlines, or other labels. Phase 1 enforces via Playwright snapshots; this TODO is the belt-and-suspenders version that gets evaluated AFTER Phase 1 produces real evidence.
-
-**Depends on / blocked by:** Phase 1 baselines complete. Cannot be evaluated until we see what plain visual regression actually catches in the wild.
-
-**Decision criterion:** Re-open after Phase 1 ships. If audit found ≥3 subtle overlap bugs that visual regression missed, build this. If 0-1, close with note "regression suite caught everything."
-
-### ✅ DONE — Stylelint Phase 3 hex cleanup
-
-All `color-no-hex` violations resolved (2026-04-30):
-- 22 components: `#fdfdfc` → `var(--on-color-fg)` (bulk sweep)
-- `index.astro`: `#fff` → `var(--on-color-fg)`, `#e8e8e3` → `var(--site-border)`
-- `me.astro`: `#b91c1c` → `var(--site-error)`
-- `ShiftByOneBatch.svelte`: `#1a1402` → `var(--cta-fg)`
-- `TestFixture.astro`: `stylelint-disable color-no-hex` with rationale (Playwright fixtures need theme-stable colors)
-
-`pnpm lint:css` now exits 0. New token added to global.css: `--on-color-fg: #fdfdfc;` (theme-stable foreground for white text on saturated backgrounds).
-
-## Design-review deferrals (2026-07-06 /design-review run)
-
-Full report: `~/.gstack/projects/SkipSupreme-tinker/designs/design-audit-20260706/design-audit-learntinker-com.md`. 17 findings fixed and verified live (scores B+ → A-, slop A- → A); these remain:
-
-- **[medium/color]** Recolor `components/fixtures/*.svelte` off-palette hex (incl. purple `#9333ea`) to tokens **and regenerate the linux Playwright pixel baselines in the same PR** — colors are pinned test data, so this can't be patched piecemeal. Public exposure already cut (sitemap excludes `/examples/`).
-- **[medium/spacing]** Systemic magic-number spacing (~223 raw px values) + ad-hoc breakpoints across components. Assign to the design-system redo, not piecemeal patches.
-- **[medium/interaction]** `UserMenu.svelte` `role="menu"` needs Escape-to-close + arrow-key focus movement (JS change; write a regression test with it).
-- **[medium/color]** `ChainRuleComposition.svelte` pill text is `--ink-red` on an 18% tint (≈3.5:1). Same class of bug as the fixed /lessons status chips — do a contrast sweep of lesson-demo chips/pills and apply the `color-mix(45% accent, --site-fg)` pattern.
-- **[polish/motion]** Raw animation durations (140–720ms) outside widgets; tokenize during the redo.
-- Note: the "M18 canvas charts hardcode light-mode colors" theme in the QA P2 list above is now partially addressed — `M18TrainSmoke.svelte`'s run curve reads `--ink-sea` via a tokenColor bridge (2026-07-06); its axis/reference-curve rgba values and the other M18 canvases still need the same treatment.
+Claude and Codex took turns reviewing the code around the lessons, up to `aa64981`. The rounds are in the commit messages that start with "Review round". What was left the way it is on purpose is in the Decisions table of DESIGN.md and in `scripts/m18/README.md`.

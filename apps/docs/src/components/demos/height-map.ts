@@ -71,7 +71,7 @@ export const edgeMarks = (x: string, y: string): Mark[] => [
   ...[-1, 0, 1].map((n): Mark => ({ at: [n, -1.2], latex: String(n) })),
   ...[-1, 0, 1].map((n): Mark => ({ at: [-1.94, n], latex: String(n) })),
   { at: [1.8, -1.2], latex: `${x}\\rightarrow` },
-  { at: [-1.92, 1.2], latex: `\\uparrow ${y}` },
+  { at: [-1.82, 1.2], latex: `\\uparrow ${y}` },
 ];
 
 export interface Contour {

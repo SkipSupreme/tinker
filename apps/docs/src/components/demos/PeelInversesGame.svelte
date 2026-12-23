@@ -5,11 +5,10 @@
    */
   import { Tex } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
-  import { frac, gcd, sum, term } from './algebra';
+  import { frac, inBrackets, lowest, plain, sum, term, type Fraction } from './algebra';
+  import { keepFocus } from './keep-focus';
 
-  /** Top and bottom, in lowest terms, with any minus sign on top. */
-  type Fraction = [number, number];
-  /** a·x + b = c, where `a` is a whole number or one over a whole number. */
+  /** a·x + b = c, all in lowest terms. `a` is a whole number or one over a whole number, so it's one layer. */
   type Equation = { a: Fraction; b: Fraction; c: Fraction };
   type Move = { op: 'Add' | 'Subtract' | 'Multiply by' | 'Divide by'; by: Fraction };
 
@@ -21,10 +20,6 @@
   ];
   const MOST = 200;
 
-  function lowest(n: number, d: number): Fraction {
-    const shared = gcd(n, d) * Math.sign(d);
-    return [n / shared, d / shared];
-  }
   const add = ([n, d]: Fraction, [m, e]: Fraction) => lowest(n * e + m * d, d * e);
   const times = ([n, d]: Fraction, [m, e]: Fraction) => lowest(n * m, d * e);
   const flip = ([n, d]: Fraction) => lowest(d, n);
@@ -42,6 +37,7 @@
 
   let round = $state(0);
   let moves: Move[] = $state([]);
+  let widget: HTMLDivElement;
   let stage: HTMLDivElement;
 
   const equations = $derived(moves.reduce((all, move) => [...all, apply(all[all.length - 1], move)], [ROUNDS[round]]));
@@ -59,29 +55,35 @@
     if (!isOne(now.a)) choices.push({ op: 'Multiply by', by: onX(now) }, { op: 'Divide by', by: onX(now) });
     return choices;
   });
-  const tooBig = ({ a, b, c }: Equation) => [...a, ...b, ...c].some((n) => Math.abs(n) > MOST);
+  // A button that would go too far keeps the focus, so it's never really disabled.
+  const tooBig = (move: Move) => Object.values(apply(now, move)).flat().some((n) => Math.abs(n) > MOST);
 
   function choose(move: Move) {
+    if (tooBig(move)) return;
     const after = apply(now, move);
     // Going back to an equation they already had drops the detour.
     const seen = equations.findIndex((e) => left(e) === left(after));
+    void keepFocus(widget, '.button');
     moves = seen >= 0 ? moves.slice(0, seen) : [...moves, move];
     if (isSolved(after)) celebrateCorrect(stage);
   }
   function go(to: number) {
+    void keepFocus(widget, '.button');
     round = to;
     moves = [];
   }
 
-  const left = ({ a, b }: Equation) =>
-    sum(a[1] === 1 ? term(frac(...a), 'x') : `${a[0] < 0 ? '-' : ''}\\tfrac{x}{${a[1]}}`, frac(...b));
-  const bracketed = (n: number) => (n < 0 ? `(${n})` : String(n));
-  const plain = ([n, d]: Fraction) => `${n < 0 ? '−' : ''}${Math.abs(n)}${d === 1 ? '' : `/${d}`}`;
+  const left = ({ a, b }: Equation) => {
+    const x = term(String(Math.abs(a[0])), 'x');
+    return sum(`${a[0] < 0 ? '-' : ''}${a[1] === 1 ? x : `\\tfrac{${x}}{${a[1]}}`}`, frac(...b));
+  };
+  /** For ordinary text. */
+  const written = ([n, d]: Fraction) => `${plain(n)}${d === 1 ? '' : `/${d}`}`;
 
   /** What sits around x, from the inside out. */
   const layers = $derived.by(() => {
     const around = [];
-    if (!isOne(now.a)) around.push(`${now.a[1] === 1 ? '\\times' : '\\div'} ${bracketed(onX(now)[0])}`);
+    if (!isOne(now.a)) around.push(`${now.a[1] === 1 ? '\\times' : '\\div'} ${inBrackets(onX(now)[0])}`);
     if (now.b[0] !== 0) around.push(`${now.b[0] < 0 ? '-' : '+'} ${frac(...size(now.b))}`);
     return around;
   });
@@ -91,20 +93,22 @@
     const before = equations[equations.length - 2];
     if (before.b[0] !== 0 && now.b[0] === 0) return 'The outside layer is off. One to go.';
     if (before.b[0] === 0 && now.b[0] !== 0) {
-      const [did, undoes] = now.a[1] === 1 ? ['multiplying', 'dividing'] : ['dividing', 'multiplying'];
-      return `Still true, but that put a new layer on. The ${plain(onX(now))} got there by ${did}, so ${undoes} is what takes it off.`;
+      const [sign, undoes] = now.a[1] === 1 ? ['×', 'dividing'] : ['÷', 'multiplying'];
+      const inner = `${sign}${inBrackets(written(onX(now)))}`;
+      const outer = `${now.b[0] < 0 ? '−' : '+'}${written(size(now.b))}`;
+      return `Still true, but now there's a ${outer} around the ${inner}. Take the ${outer} off again, and then undo the ${inner} by ${undoes}.`;
     }
     if (isOne(now.a) && !isOne(before.a)) {
       const scaled = moves[moves.length - 1].op === 'Divide by' ? 'divided' : 'multiplied';
-      return `Still true, and you can finish from here. The ${plain(size(before.b))} got ${scaled} as well, because a move hits everything on that side.`;
+      return `Still true, and you can finish from here. The ${written(size(before.b))} got ${scaled} as well, because a move hits everything on that side.`;
     }
     return 'Still true, but that made a layer thicker. The opposite move takes it off.';
   });
 
   const check = $derived.by(() => {
     const { a, b, c } = ROUNDS[round];
-    const x = now.c[0];
-    const inside = a[1] === 1 ? `${a[0]} \\times ${bracketed(x)}` : `\\tfrac{${x}}{${a[1]}}`;
+    const x = frac(...now.c);
+    const inside = a[1] === 1 ? `${a[0]} \\times ${inBrackets(x)}` : `\\tfrac{${x}}{${a[1]}}`;
     return `${sum(inside, frac(...b))} = ${frac(...c)}`;
   });
 </script>
@@ -113,50 +117,54 @@
   {#if count === 0}
     <span class="x"><Tex math="x" /></span>
   {:else}
-    <span class="layer" class:inner={count === 1 && !isOne(now.a)}>
+    <span class={['layer', { inner: count === 1 && !isOne(now.a) }]}>
       {@render wrapped(count - 1)}
       <Tex math={layers[count - 1]} />
     </span>
   {/if}
 {/snippet}
 
-<div class="widget">
-  <p>Get <Tex math="x" /> on its own. Whatever you pick happens to both sides.</p>
+<div class="widget" bind:this={widget}>
+  <p class="try">Get <Tex math="x" /> on its own. Whatever you pick happens to both sides.</p>
 
   <div class="stage" bind:this={stage}>
     {@render wrapped(layers.length)}
-    <Tex math="= {frac(...now.c)}" />
+    <span class="right"><Tex math="= {frac(...now.c)}" /></span>
   </div>
 
-  {#if solved}
-    <p class="says">Put {plain(now.c)} back where <Tex math="x" /> was: <span class="check"><Tex math={check} />.</span> It works.</p>
-  {:else}
+  {#if !solved}
     <div class="moves">
       {#each offered as move (move.op)}
-        <button type="button" class="button plain" disabled={tooBig(apply(now, move))} onclick={() => choose(move)}>
-          {move.op} {plain(move.by)}
+        <button type="button" class="button plain" aria-disabled={tooBig(move)} onclick={() => choose(move)}>
+          {move.op} {written(move.by)}
         </button>
       {/each}
     </div>
-    <p class="says" aria-live="polite">{says}</p>
   {/if}
+  <p class="says" aria-live="polite">
+    {#if solved}
+      Put {written(now.c)} back where <Tex math="x" /> was. <span class="check"><Tex math={check} />,</span> so it works.
+    {:else}
+      {says}
+    {/if}
+  </p>
 
   <div class="working">
     {#each equations as equation, i (i)}
       <span class="left"><Tex math={left(equation)} /></span>
       <Tex math="= {frac(...equation.c)}" />
-      <span class="did">{moves[i] ? `${moves[i].op} ${plain(moves[i].by)}` : ''}</span>
+      <span class="did">{moves[i] ? `${moves[i].op} ${written(moves[i].by)}` : ''}</span>
     {/each}
   </div>
 
   <div class="buttons">
     {#if !solved}
-      <button type="button" class="button quiet" disabled={moves.length === 0} onclick={() => (moves = moves.slice(0, -1))}>Undo</button>
+      <button type="button" class="button quiet" aria-disabled={moves.length === 0} onclick={() => (moves = moves.slice(0, -1))}>Undo</button>
     {:else if round < ROUNDS.length - 1}
       <button type="button" class="button plain" onclick={() => go(round + 1)}>Next equation</button>
     {:else}
       <span>That's all of them.</span>
-      <button type="button" class="button quiet" onclick={() => go(0)}>Start again</button>
+      <button type="button" class="button quiet" onclick={() => go(0)}>Start over</button>
     {/if}
     <span class="count">{round + 1} of {ROUNDS.length}</span>
   </div>
@@ -164,6 +172,7 @@
 
 <style>
   .widget {
+    container-type: inline-size;
     display: grid;
     gap: 0.75rem;
     padding: clamp(1rem, 3vw, 1.5rem);
@@ -175,8 +184,10 @@
   .widget p {
     margin: 0;
   }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 0.75rem;
@@ -194,6 +205,8 @@
     gap: 0.6rem;
   }
   .layer {
+    flex-wrap: wrap;
+    justify-content: center;
     padding: 0.6rem 0.8rem 0.6rem 0.6rem;
     border: 2px solid var(--ink-teal);
     border-radius: var(--radius-lg);
@@ -216,8 +229,8 @@
     flex-wrap: wrap;
     gap: 0.6rem;
   }
-  .says { min-height: 3.4em; }
-  .check { white-space: nowrap; }
+  .right, .check { white-space: nowrap; }
+  .says { min-height: 2lh; }
   .working {
     display: grid;
     grid-template-columns: auto auto 1fr;
@@ -242,8 +255,24 @@
     margin-left: auto;
     color: var(--site-fg-muted);
   }
+  /* On a small phone with large type, what was done goes below the equation. */
+  @container (max-width: 12rem) {
+    .working { grid-template-columns: auto 1fr; }
+    .did { grid-column: 1 / -1; padding: 0; }
+    .did:empty { display: none; }
+  }
+  @container (max-width: 8rem) {
+    .working { grid-template-columns: 1fr; }
+    .left { justify-self: start; }
+  }
   @media (max-width: 560px) {
-    .moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* Two to a row, or one when the type is large. */
+    .moves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 34%)), 1fr)); }
     .moves .button { padding-inline: 0.5rem; }
+    .says { min-height: 3lh; }
+  }
+  @media (max-width: 374px) {
+    .stage { gap: 0.5rem; padding-inline: 0.25rem; }
+    .says { min-height: 4lh; }
   }
 </style>

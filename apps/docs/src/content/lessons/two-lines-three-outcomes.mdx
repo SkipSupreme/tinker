@@ -20,17 +20,17 @@ import Choice from '../../components/lesson/Choice.astro';
 import EliminateOrSubstitute from '../../components/demos/EliminateOrSubstitute.svelte';
 
 <Step title="Both at once">
-An equation with an $x$ and a $y$ in it gives you a line, as you saw in the last lesson. Here are two of them.
+In the last lesson an equation with an $x$ and a $y$ gave you a line. Here are two more.
 
 <EliminateOrSubstitute client:visible mode="point" />
 
 Any point on the blue line makes the blue equation true, and any point on the red line makes the red one true. Only the crossing does both. Equations that have to be true together are called a **system**, and solving a system means finding that spot.
 
-You could always do it by looking. That stops working when the lines cross at $(2.37, -0.81)$, so here are two ways that don't need a picture.
+You can do it by looking, until the lines cross at $(2.37, -0.81)$. So here are two ways that don't need a picture.
 </Step>
 
 <Step title="Ride along one line">
-This time the point can't leave the red line. Find the crossing again.
+The red equation says $x - y = 2$. Get $y$ alone and it's $y = x - 2$, the same line.
 
 <EliminateOrSubstitute client:visible mode="rail" />
 
@@ -58,7 +58,7 @@ Keep the brackets when you put $x - 2$ in. The 2 in front has to multiply both t
   why="$3x + 2x - 1 = 14$, so $5x = 15$. Then $y$ is $2 \times 3 - 1 = 5$, and $9 + 5$ is 14."
   mistakes={{
     5: "That's $y$. The question asks for $x$.",
-    2.6: "That comes from $5x = 13$. The $-1$ is on the left, so you add 1 to both sides.",
+    2.6: "You got to $5x = 13$. The $-1$ is on the left, so you add 1 to both sides.",
   }}
 >
 $$
@@ -69,7 +69,7 @@ What is $x$?
 </StepCheck>
 
 <Step title="Add one equation to the other">
-Here's the second way. The orange line is what you get when you add some of the red equation to the blue one.
+The second way starts with something odd. You add some of the red equation to the blue one, and the orange line is what comes out.
 
 <EliminateOrSubstitute client:visible mode="mix" />
 
@@ -77,7 +77,7 @@ There are two stops worth finding. With 2 times red, the $y$'s cancel. The orang
 
 This is called **elimination**. You multiply one equation by something and add it to the other, and you choose the something so that a letter disappears.
 
-You're allowed to add equations because each one says that two things are equal, and adding equal things to equal things keeps them equal. It works because of the teal dot. That point makes blue true and red true, so it makes any mix of them true as well. Every orange line has to go through it, and all you do is turn the line until it's easy to read.
+You're allowed to add equations because each one says that two things are equal, and adding equal things to equal things keeps them equal. What makes it useful is the teal dot. Blue and red are both true there, so any mix of them is true there as well. Every orange line has to go through it, and all you do is turn the line until it's easy to read.
 </Step>
 
 <StepCheck
@@ -88,7 +88,7 @@ You're allowed to add equations because each one says that two things are equal,
   hint="What happens to the $y$'s if you add the two equations as they are?"
   why="The $y$'s cancel and you get $2x = 6$. Then $y$ has to be 2, and $3 - 2$ is 1."
   mistakes={{
-    6: "That's $2x$. There's one more step.",
+    6: "6 is $2x$. There's one more step.",
     2: "That's $y$. The question asks for $x$.",
   }}
 >
@@ -132,7 +132,7 @@ What is $y$?
 </StepCheck>
 
 <Step title="When there's no single crossing">
-Here are two more pairs of lines. The red equation comes in two versions, and only the number on the right is different.
+The red equation comes in two versions. Only the number on the right is different.
 
 <EliminateOrSubstitute client:visible mode="outcomes" />
 
@@ -153,8 +153,8 @@ Or they can be the same line, written two ways. Then every point on it is an ans
   hint="Doubling the first equation doubles its right side as well. Then subtract."
   why="Twice the first is $2x + 4y = 6$, and $10 - 6$ is 4. No $x$ and $y$ can make $0 = 4$ true, so these lines never meet."
   mistakes={{
-    7: "That's $10 - 3$. The 3 has to be doubled too.",
-    16: "That adds the 6. To get rid of the letters you have to subtract.",
+    7: "You took 3 from the 10. The 3 has to be doubled too.",
+    16: "You added the 6. To get rid of the letters you have to subtract.",
   }}
 >
 $$

@@ -232,7 +232,7 @@
       {#if show === 'balance'}
         {@render line('value × chance', chances.map((p, i) => fmt(p * VALUES[i], 2)))}
       {:else if show === 'spread'}
-        {@render line('distance', VALUES.map((x) => fmt(x - middle, 2)), 'red')}
+        {@render line('off by', VALUES.map((x) => fmt(x - middle, 2)), 'red')}
         {@render line('squared', VALUES.map((x) => fmt((x - middle) ** 2, 2)))}
       {:else}
         {#if show === 'stairs'}{@render line('total', runningTotals(chances).map((t) => fmt(t, 2)))}{/if}

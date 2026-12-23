@@ -208,7 +208,7 @@
 
   .body table { display: table; width: 100%; margin: 0; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .body :is(th, td) { width: 4rem; padding: 0.35rem 0; border: 0; font-weight: 400; text-align: right; }
-  .body th[scope='row'] { width: auto; text-align: left; }
+  .body th[scope='row'] { width: auto; text-align: left; white-space: normal; }
   thead th { color: var(--site-fg-muted); }
   .body td { font-weight: 600; }
   .body .ratio :is(th, td) { border-top: 1.5px solid var(--site-fg-muted); }

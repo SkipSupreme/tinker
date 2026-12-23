@@ -2,7 +2,7 @@
 title: The one identity we live by
 module: m2-algebra
 summary: "A logarithm turns multiplying into adding. You'll see it happen on a ruler, work out why it has to, and use it to save a number that a computer would round down to zero."
-estimatedMinutes: 20
+estimatedMinutes: 23
 order: 6
 conceptsCovered:
   - exponent-laws
@@ -18,6 +18,7 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import LogScope from '../../components/demos/LogScope.svelte';
+import AddOrDouble from '../../components/demos/AddOrDouble.svelte';
 
 <Step title="A ruler that multiplies">
 This is an odd sort of ruler. Look at how the numbers are spaced.
@@ -58,7 +59,7 @@ What could $2^{-3}$ mean, or $9^{1/2}$? You can't multiply minus three copies of
 
 **Negative numbers.** $2^{-3} \times 2^3$ has to be $2^0$, which is 1. So $2^{-3}$ is $\frac{1}{2^3}$, one eighth.
 
-**Fractions.** $9^{1/2} \times 9^{1/2}$ has to be $9^1$. So $9^{1/2}$ squares to 9, and that makes it $\sqrt{9}$, or 3. (It can't be $-3$. It's also $9^{1/4} \times 9^{1/4}$, and a number times itself is never negative.) In the same way, three copies of $8^{1/3}$ multiply to 8. So it's 2, and that's called the **cube root** of 8.
+**Fractions.** $9^{1/2} \times 9^{1/2}$ has to be $9^1$. So $9^{1/2}$ squares to 9, and that makes it $\sqrt{9}$, or 3. (Why not $-3$? Because $9^{1/2}$ is also $9^{1/4} \times 9^{1/4}$, and a number times itself is never negative.) In the same way, three copies of $8^{1/3}$ multiply to 8. So it's 2, and that's called the **cube root** of 8.
 
 $$
 a^0 = 1 \quad a^{-n} = \frac{1}{a^n} \quad a^{1/2} = \sqrt{a}
@@ -75,8 +76,8 @@ Nobody got to choose these. They're the only values that don't break the rule.
   hint="Start inside the brackets. What do the exponents 3 and $-1$ add up to?"
   why="Inside, $3 + (-1)$ is 2, so it's $2^2$. Squaring that doubles the exponent, and $2^4$ is 16."
   mistakes={{
-    4: "That's the inside, $2^2$. It still has to be squared.",
-    256: "That makes the inside $2^4$. The second exponent is $-1$, so adding it takes one away.",
+    4: "You stopped at the inside, $2^2$. It still has to be squared.",
+    256: "You made the inside $2^4$. The second exponent is $-1$, so adding it takes one away.",
     '1/64': "That multiplies 3 by $-1$. When you multiply powers, the exponents add.",
   }}
 >
@@ -91,7 +92,7 @@ What does $\left(2^3 \times 2^{-1}\right)^2$ come to?
   hint="$\frac{2}{3}$ is $\frac{1}{3} \times 2$. So what is $27^{1/3}$, and what do you do with it next?"
   why="$3 \times 3 \times 3$ is 27, so $27^{1/3}$ is 3. Then $3^2$ is 9."
   mistakes={{
-    18: "That's two thirds of 27. An exponent doesn't multiply the number.",
+    18: "Two thirds of 27 is 18, but an exponent doesn't multiply the number.",
     3: "That's $27^{1/3}$. There's still a 2 on top of that fraction.",
     140.29612: "That's $27^{3/2}$, with the exponent upside down.",
   }}
@@ -100,13 +101,13 @@ What is $27^{2/3}$?
 </StepCheck>
 
 <Step title="Let the exponent move">
-Put $x$ in the exponent and you get $2^x$, an **exponential function**. Compare it with a line. A line adds the same amount for every step to the right. An exponential multiplies by the same amount. This one doubles.
+Put $x$ in the exponent and you get $2^x$. On paper that looks a lot like $2x$.
 
-$$
-1, \quad 2, \quad 4, \quad 8, \quad 16, \quad \ldots
-$$
+<AddOrDouble client:visible />
 
-That gets big in a hurry. $2^{10}$ is about a thousand, and $2^{20}$ is about a million. Going left it halves instead, to $\frac{1}{2}$, $\frac{1}{4}$, $\frac{1}{8}$, and it can go on halving forever without ever reaching 0.
+At 1 and at 2 you can't tell them apart. Then the curve runs off. The line adds 2 for every step to the right, and the curve doubles. A function with $x$ in the exponent is called an **exponential function**, and that's what they all do. One step to the right always multiplies by the same number.
+
+Doubling gets big in a hurry. $2^{10}$ is about a thousand, and $2^{20}$ is about a million. Going left it halves instead, to $\frac{1}{2}$, $\frac{1}{4}$, $\frac{1}{8}$, and it can go on halving forever without ever reaching 0.
 </Step>
 
 <Step title="A log asks for the exponent">
@@ -118,7 +119,7 @@ $$
 
 The small 2 is called the **base**. Read $\log_2 8$ as a question: *2 to the power of what is 8?*
 
-In base 10, $\log_{10} 100$ is 2. The log of $0.01$ is $-2$, because $10^{-2}$ is a hundredth, so numbers between 0 and 1 have negative logs. And the log of 1 is 0 in any base, because anything to the power of 0 is 1.
+In base 10, $\log_{10} 100$ is 2. The log of $0.01$ is $-2$, because $10^{-2}$ is a hundredth, so numbers between 0 and 1 have negative logs. And the log of 1 is 0 in any base, because any base to the power of 0 is 1.
 
 You met the word for this two lessons ago. A log is the **inverse** of an exponential, and like $\sqrt{x}$ it's strict about what goes in. An exponential never comes out as 0 or less, so 0 and the negative numbers have no log.
 </Step>
@@ -131,7 +132,7 @@ You met the word for this two lessons ago. A log is the **inverse** of an expone
   hint="2 to the power of what is 32? Start at 2 and keep doubling."
   why="$2 \times 2 \times 2 \times 2 \times 2$ is 32, so it takes five of them."
   mistakes={{
-    16: "That's half of 32. You want to know how many 2s you multiply to get there.",
+    16: "16 is half of 32. The question is how many 2s you multiply to get there.",
     1.50515: "That's the log in base 10, the one on a calculator's log button. The small 2 asks for powers of 2.",
   }}
 >
@@ -139,11 +140,11 @@ What is $\log_2 32$?
 </StepCheck>
 
 <Step title="The identity">
-Back to the ruler. Each number now has its log written underneath, in base 10. (From here on, $\log$ with no small number means base 10.)
+Back to the ruler. Each number now has its log written underneath, in base 10. (In this lesson, $\log$ with no small number means base 10.)
 
 <LogScope client:visible mode="logs" />
 
-There are four pairs: 1 and 10, 2 and 5, 5 and 2, and 10 and 1. Each one multiplies to 10, and $\log 10$ is 1.
+There are two pairs, 1 with 10 and 2 with 5, and it doesn't matter which bar gets which. Both multiply to 10, and $\log 10$ is 1.
 
 So now you know where the ruler puts its numbers. Every number sits as far along as its log. When you lay two lengths end to end you're adding two logs, and you land on the log of the product.
 
@@ -159,7 +160,7 @@ $$
 \log(ab) = \log a + \log b
 $$
 
-Say it out loud once. **The log of a product is the sum of the logs.** An equation that's true whatever numbers you put in is called an **identity**, and this one works in every base and for as many numbers as you like. If you only keep one line from this module, keep this one.
+Say it out loud once. **The log of a product is the sum of the logs.** An equation that's true whatever numbers you put in is called an **identity**, and this one works for any numbers above 0, in every base, and for as many of them as you like. If you only keep one line from this module, keep this one.
 </Step>
 
 <StepCheck
@@ -170,7 +171,7 @@ Say it out loud once. **The log of a product is the sum of the logs.** An equati
   hint="Which two numbers multiply to 300, when you already know the log of both?"
   why="300 is $3 \times 100$, so its log is $\log 3 + \log 100$, and that's $0.477 + 2$."
   mistakes={{
-    0.954: "That multiplies the two logs. You multiply the numbers, and you add their logs.",
+    0.954: "You multiplied the two logs. Multiply the numbers, and add their logs.",
     47.7: "That multiplies the log by 100. 300 is 100 times as big as 3, so you *add* the log of 100.",
   }}
 >
@@ -202,8 +203,9 @@ There's no rule like that for $\log(a + b)$. People make one up all the time, bu
   hint="$2^{10}$ is ten 2s multiplied. So how many times do you add $\log 2$?"
   why="$10 \times 0.301$ is 3.01. That fits, because $2^{10}$ is 1024, a little over $10^3$."
   mistakes={{
+    3: "3 is the log of 1000, and $2^{10}$ is 1024. Work out $10 \\times 0.301$ and keep the decimals.",
     10: "That's the log in base 2. This one is in base 10, so it asks for a power of 10.",
-    10.301: "That adds 10 to the log. There are ten 2s, so $\\log 2$ gets added ten times.",
+    10.301: "You added 10 to the log. There are ten 2s, so $\\log 2$ gets added ten times.",
   }}
 >
 $\log 2$ is about $0.301$. What is $\log 2^{10}$?
@@ -224,17 +226,17 @@ Which of these is always equal to $\log a + \log b$?
 </StepChoice>
 
 <Step title="The base you'll see from now on">
-Any number above 1 can be the base of a log. The one you'll see most in this course is called $e$. It's about 2.718, and its log is written $\ln$.
+Any number above 1 can be the base of a log. The one you'll see most in this course is called $e$. It's about 2.718, and a log with that base is written $\ln$.
 
 That's a strange number to pick, and the reason has to wait for module 4. Until then you only need two things. Every rule in this lesson works for $\ln$ exactly as it does for $\log$. And changing the base only changes the units, the way inches turn into centimeters. $\ln x$ is about 2.303 times $\log x$, whatever $x$ is.
 </Step>
 
 <Step title="Multiply enough small numbers">
-Here's what all of this is for. A language model reads some text, and for each character it says how likely it thought that character was. Multiply those probabilities together and you have the probability of the whole text.
+A language model reads some text, and for each character it says how likely it thought that character was. Multiply those probabilities together and you have the probability of the whole text, the way two coins both come up heads one time in four.
 
 <LogScope client:visible mode="underflow" />
 
-At 46 characters the product breaks. Your model stores its numbers in 32 bits each, and the smallest number that fits is about $1.4 \times 10^{-45}$. Anything much smaller gets rounded to 0. That's called **underflow**, and you can't get back from it, because 0 has no log.
+At 46 characters the product breaks. Your model stores its numbers in 32 bits each, and the smallest number above 0 that fits is about $1.4 \times 10^{-45}$. Anything much smaller gets rounded to 0. That's called **underflow**, and you can't get back from it, because 0 has no log.
 
 It doesn't take much text to get there. This whole sentence is sixty-four characters long, dot included.
 
@@ -246,14 +248,12 @@ $$
 = \log p_1 + \log p_2 + \cdots + \log p_n
 \end{gathered}
 $$
-
-A product of a million small numbers is hopeless. A sum of a million logs is an ordinary number.
 </Step>
 
 <Step title="The number that training pushes down">
 A probability is never more than 1, so its log is never more than 0. A score made of negative numbers is awkward to read, so people flip the sign and use $-\log p$.
 
-That's 0 when the model was certain and right. The more surprised the model was by what really came next, the bigger it gets. It's called the **negative log-likelihood**. When you train a model at the end of this course, you'll watch the average of it go down.
+That's 0 when the model was certain and right. The more surprised the model was by what really came next, the bigger it gets. It's called the **negative log-likelihood**. Your model uses $-\ln p$, which is the same score in different units. When you train it at the end of this course, you'll watch the average go down.
 </Step>
 
 <StepCheck
@@ -264,7 +264,7 @@ That's 0 when the model was certain and right. The more surprised the model was 
   hint="10 to the power of what is 0.001?"
   why="$10^{-3}$ is 0.001, so the log is $-3$, and the minus sign in front turns it into 3."
   mistakes={{
-    '-3': "That's the log. There's a minus sign in front of it.",
+    '-3': "$-3$ is the log. There's a minus sign in front of it.",
     6.90776: "That's $-\\ln 0.001$. This one uses base 10.",
   }}
 >
@@ -279,7 +279,7 @@ A model gave the right character a probability of $0.001$. What is $-\log 0.001$
   hint="Take the log of each one first. $0.5$ is $2^{-1}$, and $0.25$ is $2^{-2}$."
   why="The logs are $-1$, $-2$, $-1$ and $-3$, and they add up to $-7$. So the product is $2^{-7}$."
   mistakes={{
-    1.375: "That adds the probabilities. Take the log of each one, and add those.",
+    1.375: "You added the probabilities. Take the log of each one, and add those.",
     '1/128': "That's the product, and it's right. Now, 2 to the power of what is that?",
     6: "That multiplies the four logs. The log of a product is the *sum* of the logs.",
   }}

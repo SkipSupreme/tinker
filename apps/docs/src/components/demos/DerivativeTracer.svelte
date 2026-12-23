@@ -5,6 +5,7 @@
    */
   import { untrack } from 'svelte';
   import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { speak } from '../../lib/speak';
 
   type Name = 'square' | 'sine' | 'corner' | 'root';
   interface Props {
@@ -165,7 +166,7 @@
   {#if fns.length > 1}
     <div class="picker" role="group" aria-label="Curve">
       {#each fns as fn (fn)}
-        <button type="button" aria-pressed={name === fn} onclick={() => pick(fn)}><Tex math={CURVES[fn].math} /></button>
+        <button type="button" aria-pressed={name === fn} aria-label={speak(CURVES[fn].math)} onclick={() => pick(fn)}><Tex math={CURVES[fn].math} /></button>
       {/each}
     </div>
   {/if}

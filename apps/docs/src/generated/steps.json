@@ -14,7 +14,7 @@
   {"id":"three-eighths-as-percent","title":"Spell it as a percent","terms":[],"code":[]},
   {"id":"scale-the-whole-recipe","title":"Scale the whole recipe","terms":["ratio"],"code":[]},
   {"id":"scale-recipe-to-fifteen","title":"Fifteen for dinner","terms":[],"code":[]},
-  {"id":"where-this-goes","title":"Where this goes","terms":[],"code":[]}
+  {"id":"the-recipe-comes-back","title":"The recipe comes back","terms":[],"code":[]}
 ],
 "backward-pass-jvp": [
   {"id":"fill-the-table","title":"Fill the table","terms":[],"code":[]},
@@ -175,7 +175,7 @@
   {"id":"two-to-the-zero","title":"One step further down","terms":[],"code":[]},
   {"id":"zero-copies-make-1","title":"Zero copies make 1","terms":[],"code":[]},
   {"id":"zero-exponent-five-plus-two-cubed","title":"Put them together","terms":[],"code":[]},
-  {"id":"where-this-goes","title":"Where this goes","terms":["forward pass"],"code":[]}
+  {"id":"the-tree-youll-train","title":"The tree you'll train","terms":["forward pass"],"code":[]}
 ],
 "forward-pass-end-to-end": [
   {"id":"follow-the-numbers-through","title":"Follow the numbers through","terms":["forward pass","multilayer perceptron","MLP"],"code":[]},
@@ -496,13 +496,15 @@
   {"id":"quotient-x2-plus-1-over-x-minus-3","title":"Low d-high","terms":[],"code":[]}
 ],
 "quadratics-and-the-parabola": [
-  {"id":"three-equations-for-one-curve","title":"Three equations for one curve","terms":["parabola","polynomial","degree","quadratic","roots"],"code":[]},
+  {"id":"three-equations-for-one-curve","title":"Three equations for one curve","terms":["parabola","quadratic","roots"],"code":[]},
+  {"id":"the-one-youll-usually-be-given","title":"The one you'll usually be given","terms":["polynomial"],"code":[]},
   {"id":"where-does-it-turn","title":"Where does it turn?","terms":[],"code":[]},
   {"id":"vertex-x-of-x2-minus-6x-plus-5","title":"Find the turning point","terms":[],"code":[]},
   {"id":"a-sum-and-a-product","title":"A sum and a product","terms":[],"code":[]},
   {"id":"factor-roots-2-and-3","title":"Play the game","terms":[],"code":[]},
   {"id":"when-guessing-doesnt-work","title":"When guessing doesn't work","terms":["completing the square"],"code":[]},
   {"id":"complete-x2-plus-6x","title":"Complete this one","terms":[],"code":[]},
+  {"id":"three-short-of-a-square","title":"Three short of a square","terms":[],"code":[]},
   {"id":"do-it-once-with-letters","title":"Do it once, with letters","terms":["quadratic formula"],"code":[]},
   {"id":"formula-2x2-minus-3x-minus-2","title":"Use the formula","terms":[],"code":[]},
   {"id":"does-it-cross-at-all","title":"Does it cross at all?","terms":["discriminant"],"code":[]},
@@ -517,7 +519,7 @@
   {"id":"five-steps-from-zero","title":"Now backwards","terms":[],"code":[]},
   {"id":"the-gap-between-two-numbers","title":"The gap between two numbers","terms":[],"code":[]},
   {"id":"distance-neg-2-4-to-1-1","title":"Across zero","terms":[],"code":[]},
-  {"id":"where-this-goes","title":"Where this goes","terms":[],"code":[]}
+  {"id":"how-far-is-a-whole-list","title":"How far is a whole list?","terms":[],"code":[]}
 ],
 "residual-stream-as-the-object": [
   {"id":"all-the-way-up","title":"All the way up","terms":["residual stream"],"code":[]},
@@ -760,7 +762,9 @@
   {"id":"which-points-pass","title":"Which points pass?","terms":["graph"],"code":[]},
   {"id":"one-number-for-the-whole-line","title":"One number for the whole line","terms":["slope"],"code":[]},
   {"id":"slope-through-1-2-and-5-14","title":"Rise over run","terms":[],"code":[]},
-  {"id":"three-ways-to-write-it","title":"Three ways to write it","terms":["slope-intercept","point-slope"],"code":[]},
+  {"id":"three-ways-to-write-it","title":"Three ways to write it","terms":["slope-intercept"],"code":[]},
+  {"id":"b-of-3x-minus-2","title":"Read it off","terms":[],"code":[]},
+  {"id":"start-from-any-point","title":"Start from any point","terms":["point-slope"],"code":[]},
   {"id":"y-intercept-slope-neg-2-point-3-neg-1","title":"Where does it cross?","terms":[],"code":[]},
   {"id":"the-number-in-front-of-x","title":"The number in front of x","terms":[],"code":[]},
   {"id":"slope-of-4x-minus-2y-equals-6","title":"Get y alone first","terms":[],"code":[]},
@@ -832,9 +836,9 @@
   {"id":"dividing-is-multiplying","title":"Dividing is multiplying","terms":["reciprocal"],"code":[]},
   {"id":"dividing-by-eight","title":"Find the reciprocal","terms":[],"code":[]},
   {"id":"twelve-divided-by-neg-four","title":"Signs work the same way","terms":[],"code":[]},
-  {"id":"you-cant-divide-by-zero","title":"You can't divide by zero","terms":[],"code":[]},
+  {"id":"you-cant-divide-by-zero","title":"You can't divide by zero","terms":[],"code":["Infinity","NaN"]},
   {"id":"zero-divided-by-five","title":"The other way round","terms":[],"code":[]},
-  {"id":"everything-has-a-way-back","title":"Everything has a way back","terms":["inverses"],"code":[]}
+  {"id":"nearly-everything-has-a-way-back","title":"Nearly everything has a way back","terms":["inverses"],"code":[]}
 ],
 "three-projections": [
   {"id":"everyone-looks-at-once","title":"Everyone looks at once","terms":["head"],"code":[]},
@@ -921,7 +925,7 @@
   {"id":"solve-5x-minus-4-equals-21","title":"Your turn","terms":[],"code":[]},
   {"id":"check-your-own-answer","title":"Check your own answer","terms":[],"code":[]},
   {"id":"solve-neg-2x-plus-9-equals-3","title":"Solve it, then check it","terms":[],"code":[]},
-  {"id":"where-this-goes","title":"Where this goes","terms":[],"code":[]}
+  {"id":"when-peeling-isnt-enough","title":"When peeling isn't enough","terms":[],"code":[]}
 ],
 "vectors": [
   {"id":"one-arrow-two-handles","title":"One arrow, two handles","terms":[],"code":[]},

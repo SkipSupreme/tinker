@@ -1,14 +1,14 @@
 ---
-title: Quantities live on a line
+title: Numbers live on a line
 module: m1-pre-algebra
 summary: Every number has one spot on a line, and that includes the negative ones. You'll find out what a minus sign is telling you, and how to measure the gap between any two numbers.
-estimatedMinutes: 12
+estimatedMinutes: 13
 order: 1
 conceptsCovered:
   - number-line-as-positions
   - negative-as-direction
   - absolute-value
-transformer: "At every training step your model gets a list of 206,016 suggestions, one for each of its numbers. Training measures how far that whole list is from zero, the way $\\lvert x \\rvert$ does for one number, and shrinks it if the distance is more than 1."
+transformer: "Your model has 206,016 numbers in it. At every training step it gets a suggestion for each of them, up a little or down a little. If that whole list is further than 1 from zero, measured the way $\\lvert x \\rvert$ measures one number, training shrinks it."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -19,13 +19,13 @@ import NumberLineWalker from '../../components/demos/NumberLineWalker.svelte';
 import SignFlipMirror from '../../components/demos/SignFlipMirror.svelte';
 
 <Step title="Every number has a spot">
-This course starts with a line. By the end you'll have trained a small language model in your own browser, and you'll know what every part of it is for.
-
-So, the line. Drag the dot left, past zero, and stop somewhere between two marks.
+This course starts with a line. Drag the dot left, past zero, and stop somewhere between two marks.
 
 <NumberLineWalker client:visible start={3} />
 
 Zero is in the middle. Positive numbers go right, negative numbers go left, and every number you'll meet in this course has its own spot, including awkward ones like $-3.4$. The picture stops at 6. The line doesn't.
+
+That's the start. By the end you'll have trained a small GPT in your own browser, and you'll know what every part of it is for. The T is for transformer, the kind of model it is. Every lesson ends with where its idea turns up in there.
 </Step>
 
 <StepCheck
@@ -41,11 +41,11 @@ A dot is 4 steps to the left of zero. What number is it on?
 </StepCheck>
 
 <Step title="A mirror at zero">
-Now there's a mirror standing on zero. Drag the dot and watch its reflection.
+Now there's a mirror standing on zero. Which number looks back at yours?
 
 <SignFlipMirror client:visible />
 
-$3$ and $-3$ are **opposites**. They're the same distance from zero, on different sides of it.
+Two numbers that mirror each other like this are called **opposites**. They're the same distance from zero, on different sides of it.
 
 You may have learned negative numbers as debt, where $-3$ means you owe somebody 3. That works for money, but it makes $-3$ sound like a 3 with something wrong with it. On the line it's a spot like any other. You get there by taking 3 steps left instead of 3 steps right, and the minus sign tells you which.
 </Step>
@@ -93,13 +93,13 @@ Two dots this time. Drag them around, and make them swap places at least once.
 
 <NumberLineWalker client:visible start={-2} other={3} />
 
-The letters $x$ and $y$ stand for whatever numbers your two dots are on. To get the gap between them, subtract one from the other. Unless they're on the same spot, one order gives you a positive answer and the other gives you a negative one, but the two always agree about the distance. So put bars around the subtraction and you can stop worrying about the order:
+The letters $x$ and $y$ stand for whatever numbers your two dots are on. To get the gap, subtract one from the other. With the dots on $-2$ and $3$ that gives $-5$ one way round and $5$ the other. The order changes the sign and leaves the distance alone, so put bars around the subtraction and stop worrying about the order:
 
 $$
 \text{gap} = \lvert x - y \rvert
 $$
 
-If subtracting across zero looks strange, count steps instead. From $-2$ to $3$ is 2 steps to reach zero and 3 more after it, so 5. The next lesson sorts out the subtracting.
+If subtracting across zero looks strange, count steps instead. From $-2$ to $3$ is 2 steps to reach zero and 3 more after it, so 5.
 </Step>
 
 <StepCheck
@@ -110,15 +110,16 @@ If subtracting across zero looks strange, count steps instead. From $-2$ to $3$ 
   hint="Walk from one dot to the other and stop at zero on the way. How long is each part of the walk?"
   why="It's 2.4 steps to reach zero and 1.1 more after it. In symbols, $\lvert -2.4 - 1.1 \rvert = \lvert -3.5 \rvert = 3.5$."
   mistakes={{
-    1.3: "That's 2.4 − 1.1, which would work if both dots were on the same side. These two have zero between them.",
+    1.3: "You took 1.1 away from 2.4, which would work if both dots were on the same side. These two have zero between them.",
     '-3.5': "The subtraction is right. A gap can't be negative, though, so finish with the absolute value.",
+    '-1.3': "You added the two numbers. The gap is how far you walk from one to the other, and zero is on the way.",
   }}
 >
 One dot is on $-2.4$ and another is on $1.1$. How far apart are they?
 </StepCheck>
 
-<Step title="Where this goes">
+<Step title="How far is a whole list?">
 The model you'll train keeps its numbers in long lists, and in module 7 you'll ask "how far from zero?" about a whole list at once. The answer is still a single number, and it's still never negative.
 
-First you need to get around. Next lesson, you walk.
+Before that, the next lesson sorts out adding and subtracting. Both turn out to be walking, even when what you subtract is negative.
 </Step>

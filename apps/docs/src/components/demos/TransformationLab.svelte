@@ -9,6 +9,7 @@
   import { untrack } from 'svelte';
   import { Coordinates, Line, Mafs, Plot, Point, Tex, Vector, type Vec2 } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { speak } from '../../lib/speak';
   import { sum, term, tidy, wholeGrid } from './algebra';
 
   type Mode = 'outside' | 'inside' | 'match' | 'twins';
@@ -162,7 +163,7 @@
   {#if !goal}
     <div class="picker" role="group" aria-label="Parent">
       {#each NAMES as option (option)}
-        <button type="button" aria-pressed={name === option} onclick={() => (picked = option)}><Tex math={PARENTS[option].write('x')} /></button>
+        <button type="button" aria-pressed={name === option} aria-label={speak(PARENTS[option].write('x'))} onclick={() => (picked = option)}><Tex math={PARENTS[option].write('x')} /></button>
       {/each}
     </div>
   {/if}

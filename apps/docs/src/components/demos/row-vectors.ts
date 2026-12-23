@@ -182,7 +182,15 @@ function distanceTo([a, b]: Segment, p: Vec2): number {
 }
 
 /** The axes, and the rows of numbers beside them. Labels keep off all four. */
-const AXES: readonly Segment[] = [[[-9, 0], [9, 0]], [[0, -9], [0, 9]], [[-9, -0.2], [9, -0.2]], [[-0.2, -9], [-0.2, 9]]];
+const AXES: readonly Segment[] = [
+  [[-9, 0], [9, 0]],
+  [[0, -9], [0, 9]],
+  // The numbers below and beside them, where a phone puts them.
+  ...[-3, -2, -1, 1, 2, 3].flatMap((n): Segment[] => [
+    [[n - 0.1, -0.3], [n + 0.1, -0.3]],
+    [[-0.3, n], [-0.2, n]],
+  ]),
+];
 
 interface LabelRoom {
   /** How far from the tip, in chart units. */

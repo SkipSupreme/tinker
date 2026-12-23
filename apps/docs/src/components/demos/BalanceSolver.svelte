@@ -7,6 +7,7 @@
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { Tex } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { keepFocus } from './keep-focus';
 
   interface Props {
     /** How many boxes. */
@@ -21,6 +22,7 @@
   let offLeft = $state(0);
   let offRight = $state(0);
   let shared = $state(false);
+  let widget: HTMLDivElement;
   let stage: HTMLDivElement;
 
   const boxes = $derived(shared ? 1 : a);
@@ -37,6 +39,7 @@
   });
 
   function share() {
+    void keepFocus(widget, '.button');
     shared = true;
     celebrateCorrect(stage);
   }
@@ -85,8 +88,8 @@
   }
 </script>
 
-<div class="widget">
-  <p>Every <Tex math="x" /> box weighs the same. Take weights off until you can see what one box weighs.</p>
+<div class="widget" bind:this={widget}>
+  <p class="try">Take weights off until you can see what one <Tex math="x" /> box weighs.</p>
 
   <div class="stage" bind:this={stage}>
     <svg viewBox="0 0 {W} 206" role="img" aria-label={described}>
@@ -113,9 +116,7 @@
     <p class="equation" aria-live="polite"><Tex math={equation} /></p>
   </div>
 
-  {#if shared}
-    <p class="says">Each box weighs <strong>{x}</strong>.</p>
-  {:else}
+  {#if !shared}
     <label>
       <span>Taken off the left <strong aria-hidden="true">{offLeft}</strong></span>
       <input type="range" min="0" max={b} bind:value={offLeft} />
@@ -124,23 +125,25 @@
       <span>Taken off the right <strong aria-hidden="true">{offRight}</strong></span>
       <input type="range" min="0" max={b} bind:value={offRight} />
     </label>
-    <p class="says" aria-live="polite">
-      {#if alone}
-        Level, with nothing but boxes on the left.
-      {:else if heavier === 0 && offLeft === 0}
-        It's level, so the two sides weigh the same.
-      {:else if heavier === 0}
-        Level again, because you took the same off both sides.
-      {:else}
-        The {heavier > 0 ? 'left' : 'right'} is heavier now, so the two sides aren't equal.
-      {/if}
-    </p>
   {/if}
+  <p class="says" aria-live="polite">
+    {#if shared}
+      Each box weighs <strong>{x}</strong>.
+    {:else if alone}
+      Level, with nothing but boxes on the left.
+    {:else if heavier === 0 && offLeft === 0}
+      It's level, so the two sides weigh the same.
+    {:else if heavier === 0}
+      Level again, because you took the same off both sides.
+    {:else}
+      The {heavier > 0 ? 'left' : 'right'} is heavier now, so the two sides aren't equal.
+    {/if}
+  </p>
   <div class="buttons">
     {#if alone}
       <button type="button" class="button plain" onclick={share}>Split each side into {a} equal piles and keep one</button>
     {/if}
-    <button type="button" class="button quiet" disabled={!shared && offLeft === 0 && offRight === 0} onclick={startOver}>Start over</button>
+    <button type="button" class="button quiet" aria-disabled={!shared && offLeft === 0 && offRight === 0} onclick={startOver}>Start over</button>
   </div>
 </div>
 
@@ -157,6 +160,7 @@
   .widget p {
     margin: 0;
   }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
     display: grid;
     justify-items: center;
@@ -188,13 +192,15 @@
   .pivot { fill: var(--site-fg-muted); }
   .box { fill: var(--ink-sun); }
   .unit { fill: var(--ink-sea); }
+  /* The x that formulas use. */
   text {
     fill: var(--mascot-ink);
-    font: italic 600 17px var(--font-display);
+    font: italic 20px KaTeX_Math, serif;
     text-anchor: middle;
   }
   .equation {
     font-size: 1.5rem;
+    text-align: center;
   }
   label {
     display: grid;

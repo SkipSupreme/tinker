@@ -2,7 +2,7 @@
 title: Same value, different shape
 module: m2-algebra
 summary: "You can rewrite an expression without changing what it comes to. That's most of what people mean by algebra, and there's a quick way to catch yourself when a step goes wrong."
-estimatedMinutes: 10
+estimatedMinutes: 14
 order: 1
 conceptsCovered:
   - multi-variable-expressions
@@ -16,11 +16,10 @@ transformer: "While your model trains, each of its 206,016 numbers gets pulled a
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import ExpressionRewriter from '../../components/demos/ExpressionRewriter.svelte';
+import SquareTiles from '../../components/demos/SquareTiles.svelte';
 
 <Step title="Shorter, but still the same">
-Give $x$ a value and an expression comes to a number. You can also change how the expression is written and have it come to the same number, and that's what this whole lesson is about.
-
-Tap the pieces and work your way down to something shorter.
+Give $x$ a value and an expression comes to a number. You can write the same expression another way and still get the same number, and that's what this whole lesson is about.
 
 <ExpressionRewriter client:visible />
 
@@ -45,8 +44,8 @@ Terms you can merge are called **like terms**. $x$ and $x^2$ look like family, b
   hint="How many $a$'s are left when the $-2a$ has done its job? Then do the plain numbers."
   why="$4a - 2a$ is $2a$, and $7 + 3$ is 10. That makes $2a + 10$, and with $a = 5$ it's 20."
   mistakes={{
-    40: "That has $6a$ in it. The minus sign belongs to the $2a$, so two of the $a$'s go away.",
-    60: "That turns $2a + 10$ into $12a$. The 2 counts $a$'s and the 10 is a plain number, so they stay apart.",
+    40: "You added the $2a$. The minus sign belongs to it, so two of the $a$'s go away.",
+    60: "You turned $2a + 10$ into $12a$. The 2 counts $a$'s and the 10 is a plain number, so they stay apart.",
     14: "That takes the 3 away too. The minus sign only goes with the $2a$.",
   }}
 >
@@ -75,13 +74,15 @@ $$
 a(b + c) = ab + ac
 $$
 
-Read it from left to right and it's called **distributing**. Read it from right to left and it's called **factoring**, which is what the *Take out the 6* button does at the end of the second example. Both terms of $6x - 6$ have a 6 in them, so the 6 goes out front and leaves $6(x - 1)$.
+Read it from left to right and it's called **distributing**. Read it from right to left and it's called **factoring**, which is what the *Take out the 6* button does at the end of the second example in step 1. Both terms of $6x - 6$ have a 6 in them, so the 6 goes out front and leaves $6(x - 1)$.
 </Step>
 
 <Step title="A minus in front of a bracket">
-Go back to the first example and get this one wrong on purpose. Open $-(x - 4)$ as $-x - 4$.
+This is the first example again, with one bracket still closed.
 
-With $x$ at 2, that line comes to 21 while the ones above it say 29. Here's what happened. The minus takes away everything in the bracket, and the bracket is 4 less than $x$. Take away a whole $x$ and you've taken 4 too much, so you have to give the 4 back:
+<ExpressionRewriter client:visible mode="minus" />
+
+With $x$ at 2, your line comes to 21 while the ones above it say 29. The minus takes away everything in the bracket, and the bracket is 4 less than $x$. Take away a whole $x$ and you've taken 4 too much, so you have to give the 4 back:
 
 $$
 -(x - 4) = -x + 4
@@ -100,8 +101,8 @@ Everybody gets caught by this now and then, so it's worth a habit. When there's 
   hint="Open both brackets first. What does the $-2$ do to the $-4$?"
   why="Opened up it's $6x - 15 - 2x + 8$, and that collects to $4x - 7$. With $x = 3$ it's 5."
   mistakes={{
-    '-11': "That opens $-2(x - 4)$ as $-2x - 8$. What do you get when you multiply $-2$ by $-4$?",
-    1: "That's $4x - 11$. The 4 got its sign flipped, but it still has to be doubled.",
+    '-11': "You opened $-2(x - 4)$ as $-2x - 8$. What do you get when you multiply $-2$ by $-4$?",
+    1: "Two slips end up here. Either you opened $-2(x - 4)$ as $-2x + 4$, where the 4 still has to be doubled, or you took $-2 \\times (-1)$ for $-2$.",
     15: "That opens $3(2x - 5)$ as $6x - 5$. The 3 multiplies both terms.",
   }}
 >
@@ -127,14 +128,11 @@ Try the check on this one. Is $(x + 3)^2$ the same as $x^2 + 9$?
 
 Put in 10. The first comes to $13^2$, which is 169. The second comes to $100 + 9$, which is 109. So they're different, and there's 60 missing.
 
-To see where it went, write the square as $(x + 3)(x + 3)$. Everything in the first bracket multiplies everything in the second, and that makes four products:
+<SquareTiles client:visible />
 
-| | $x$ | $3$ |
-| --- | --- | --- |
-| $x$ | $x^2$ | $3x$ |
-| $3$ | $3x$ | $9$ |
+The big tile and the little one are all that $x^2 + 9$ counts. The other two are $3x$ each. Together they make $6x$, and that's the missing 60. So $(x + 3)^2$ is $x^2 + 6x + 9$.
 
-$x^2$ and $9$ are only two of them. The other two are $3x$ each, and together they make $6x$, which is the missing 60. So $(x + 3)^2$ is $x^2 + 6x + 9$. With letters everywhere:
+You get the same four pieces without a picture. Write the square as $(x + 3)(x + 3)$, and everything in the first bracket multiplies everything in the second. With letters everywhere:
 
 $$
 (a + b)^2 = a^2 + 2ab + b^2
@@ -152,7 +150,7 @@ Keep that middle term in mind. Most of lesson 5 is built on it.
   why="$2 + 3$ is 5, and $5^2$ is 25. Opened up it's $4 + 12 + 9$, which is 25 again."
   mistakes={{
     13: "That squares the 2 and the 3 separately. Add them first, or you lose the middle term.",
-    10: "That's $5 \\times 2$. Squaring 5 means $5 \\times 5$.",
+    10: "You doubled it. Squaring 5 means $5 \\times 5$.",
   }}
 >
 What does $(a + b)^2$ come to when $a = 2$ and $b = 3$?
@@ -161,13 +159,13 @@ What does $(a + b)^2$ come to when $a = 2$ and $b = 3$?
 <StepCheck
   id="same-value-different-shape#x-term-of-x-plus-5-squared"
   title="Find the middle term"
-  prompt="The missing number is"
+  prompt="It's"
   answer={10}
   hint="Write it as $(x + 5)(x + 5)$. Which of the four products have a single $x$ in them?"
   why="Two of the four products are $5x$, and together they make $10x$."
   mistakes={{
     5: "That's one of them. Each 5 multiplies the $x$ in the other bracket, so it happens twice.",
-    25: "That's the plain number at the end, $5 \\times 5$.",
+    25: "25 is the plain number at the end, $5 \\times 5$.",
     0: "Try it with $x = 10$. $15^2$ is 225, and $100 + 25$ is only 125. The middle term is the other 100.",
   }}
 >

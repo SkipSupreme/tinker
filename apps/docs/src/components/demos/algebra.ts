@@ -1,10 +1,19 @@
 /**
- * Shared by the module 1 and module 2 widgets. tidy, frac, term and sum write
- * LaTeX the way a person writes algebra: no 1x, no + -3, no -0.
+ * Shared by widgets in many modules. tidy, frac, term and sum write LaTeX the
+ * way a person writes algebra: no 1x, no + -3, no -0.
  */
 import type { Vec2 } from 'svelte-mafs';
 
+export type Fraction = [top: number, bottom: number];
+
 export const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a % b));
+
+/** The same fraction with nothing left to divide out, and any minus sign on top. */
+export function lowest(top: number, bottom: number): Fraction {
+  const shared = gcd(top, bottom) * Math.sign(bottom);
+  // Adding 0 turns −0 into 0.
+  return [top / shared + 0, bottom / shared];
+}
 
 /** At most this many decimals, and no zeros hanging off the end. */
 export const tidy = (n: number, digits = 2): string => String(Number(n.toFixed(digits)));
@@ -12,13 +21,32 @@ export const tidy = (n: number, digits = 2): string => String(Number(n.toFixed(d
 /** The same for ordinary text, where a hyphen is too short for a minus sign. */
 export const plain = (n: number): string => tidy(n).replace('-', '−');
 
+/** For a screen reader, which may leave a hyphen out. */
+export const spoken = (n: number | string): string => String(n).replace('-', 'negative ');
+
+/** What comes after a sign gets brackets if it's negative: 3 - (-2). */
+export const inBrackets = (n: number | string): string => (['-', '−'].includes(String(n)[0]) ? `(${n})` : String(n));
+
 /** top/bottom in lowest terms, for whole numbers. */
 export function frac(top: number, bottom: number): string {
-  const shared = gcd(top, bottom) * Math.sign(bottom);
-  const [t, b] = [top / shared, bottom / shared];
+  const [t, b] = lowest(top, bottom);
   if (b === 1) return String(t);
   return `${t < 0 ? '-' : ''}\\tfrac{${Math.abs(t)}}{${b}}`;
 }
+
+/** Whether top ÷ bottom never ends as a decimal. It ends if the bottom number is made of twos and fives. */
+export function goesOn(top: number, bottom: number): boolean {
+  let [, rest] = lowest(top, bottom);
+  for (const n of [2, 5]) while (rest % n === 0) rest /= n;
+  return rest !== 1;
+}
+
+/** Cut short after this many decimals. The … says there were more. */
+export const cutOff = (n: number, places = 4): string => `${(Math.trunc(n * 10 ** places) / 10 ** places).toFixed(places)}…`;
+
+/** top ÷ bottom as a decimal, in full if it ends and cut off if it doesn't. */
+export const decimal = (top: number, bottom: number, places = 4): string =>
+  goesOn(top, bottom) ? cutOff(top / bottom, places) : String(top / bottom);
 
 /** A number in front of a letter. 1 and -1 are not written out, and 0 takes the letter with it. */
 export function term(coef: string, letter: string): string {

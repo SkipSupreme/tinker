@@ -81,7 +81,7 @@
   <div class="numbers">
     <label>
       <Tex math={`${names.d} = ${d.toFixed(2)}`} />
-      <input type="range" min="0.01" max={most} step="0.01" bind:value={d} />
+      <input type="range" min="0.01" max={most} step="0.01" bind:value={d} aria-label="Value of {names.d}" />
     </label>
     <table>
       <thead>

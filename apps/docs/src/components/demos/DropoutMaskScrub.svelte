@@ -42,6 +42,8 @@
 
   // Drawing. Sums past the right edge go in the last bar.
   const EDGE = 60;
+  /** Room for half of the number at either end, down to the narrowest phone. */
+  const PAD = 2.3;
   const BAR = 2;
   const bars = $derived.by(() => {
     const counts = new Array<number>(EDGE / BAR + 1).fill(0);
@@ -50,7 +52,7 @@
     return counts.map((n) => n / most);
   });
   let width = $state(740);
-  const perPx = $derived((EDGE + 3) / width);
+  const perPx = $derived((EDGE + 2 * PAD) / width);
 </script>
 
 <div class="widget">
@@ -68,7 +70,7 @@
   <div>
     <p class="caption"><span>every sum so far</span><span><i></i>their average</span></p>
     <div class="stage" bind:clientWidth={width}>
-      <Mafs width={740} height={190} viewBox={{ x: [-1.5, EDGE + 1.5], y: [-0.42, 1.28] }} preserveAspectRatio={false} label="A bar for each size of sum, and a triangle where they balance">
+      <Mafs width={740} height={190} viewBox={{ x: [-PAD, EDGE + PAD], y: [-0.42, 1.28] }} preserveAspectRatio={false} label="A bar for each size of sum, and a triangle where they balance">
         {#each bars as h, k (k)}
           {#if h > 0}<rect x={BAR * (k - 0.5) + 0.15} y="0" width={BAR - 0.3} height={h} class="count" />{/if}
         {/each}

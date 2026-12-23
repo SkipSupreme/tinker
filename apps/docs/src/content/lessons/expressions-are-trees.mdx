@@ -2,13 +2,13 @@
 title: Expressions are trees
 module: m1-pre-algebra
 summary: Some operations have to wait for others. Draw an expression as a tree and you can see which ones, so nobody has to argue about the answer.
-estimatedMinutes: 16
+estimatedMinutes: 17
 order: 4
 conceptsCovered:
   - order-of-operations
   - expression-as-evaluation-tree
   - exponents-as-repeated-multiplication
-transformer: "The whole model is one enormous expression. Block 2 waits for block 1 the way a plus sign waits for the multiplication under it, and the guess for the next character comes out at the top."
+transformer: "There are 4 blocks in your model, one on top of the other. Block 2 waits for block 1 the way a plus sign waits for the multiplication under it, and the guess for the next character comes out at the top."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -18,17 +18,19 @@ import Choice from '../../components/lesson/Choice.astro';
 import ExpressionTreeBuilder from '../../components/demos/ExpressionTreeBuilder.svelte';
 
 <Step title="Some operations have to wait">
-This is $1 + 3 \times 2^2$, drawn as a tree. The small raised 2 means $2 \times 2$, and there's more about that further down. Press the orange operation, then the next one, and keep going until you reach the top.
+This is $1 + 3 \times 2^2$, drawn as a tree. The small raised 2 means $2 \times 2$, and in the tree it's the `^`. Only one of the three operations is ready to go. Start there and work your way to the top.
 
-<ExpressionTreeBuilder client:visible />
+<ExpressionTreeBuilder client:visible expression="1 + 3 * 2^2" />
 
 The $+$ was stuck until the $\times$ was done, and the $\times$ was stuck until the power was done. An operation needs a finished number on each side before it can do anything.
 
-So the order was settled before you pressed anything. Powers go first, then multiplying and dividing, then adding and subtracting. You may have learned that as PEMDAS or BODMAS. This is the same rule as a picture.
+So the order was settled before you pressed anything. Powers go first, then multiplying and dividing, then adding and subtracting. You may have learned that as PEMDAS or BODMAS. This is the same rule, drawn.
 </Step>
 
 <Step title="Brackets change the tree">
-Go back to the tree and work out the other four. The numbers and signs stay in the same order, and you'll get a different answer every time.
+Here are the same numbers and signs, bracketed five ways. Work out all five. No two come to the same thing.
+
+<ExpressionTreeBuilder client:visible />
 
 Whatever is inside the brackets hangs lower in the tree, so it gets done sooner. Brackets are how you tell a reader which tree you meant. If you ever wonder whether someone will read an expression the way you intended, add a pair. They're free.
 </Step>
@@ -52,9 +54,11 @@ Which one is ready first here, the minus or the plus?
 
 <ExpressionTreeBuilder client:visible expression="10 - 4 + 3" />
 
-It's the minus. Adding and subtracting rank the same, so neither one waits for the other, and you take them from left to right. Multiplying and dividing rank the same too.
+It's the minus. Adding and subtracting rank the same, so neither one goes first because of what it is. A tie goes to whichever comes first from the left. That puts the plus at the top, waiting for the minus. Multiplying and dividing rank the same too.
 
 This is where PEMDAS lets people down. It puts A before S, so it looks as if adding comes first. Do that here and you'd get 3, when the answer is 9.
+
+(Powers are the one tie that goes the other way. In $2^{3^2}$ the top one goes first, so it means $2^9$.)
 </Step>
 
 <StepCheck
@@ -64,7 +68,7 @@ This is where PEMDAS lets people down. It puts A before S, so it looks as if add
   answer={18}
   hint="× and ÷ rank the same. Reading from the left, which one do you get to first?"
   why="12 ÷ 2 is further left, so it goes first. That's 6, and 6 × 3 is 18."
-  mistakes={{ 2: "That does 2 × 3 first. Multiplying doesn't outrank dividing, so take them from left to right." }}
+  mistakes={{ 2: "You did 2 × 3 first. Multiplying doesn't outrank dividing, so take them from left to right." }}
 >
 What does $12 \div 2 \times 3$ come to?
 </StepCheck>
@@ -77,9 +81,9 @@ What does $12 \div 2 \times 3$ come to?
   hint="Picture the tree. Which operation has a finished number on both sides already?"
   why="$2^2$ is 4, then $4 \times 4$ is 16, and only then can the $+$ go: $3 + 16$."
   mistakes={{
-    196: "That goes straight from left to right. The + has to wait for the ×, and the × has to wait for the power.",
-    28: "That adds 3 + 4 first. The + has to wait until the × is done.",
-    67: "That multiplies 4 × 2 and then squares it. The small 2 belongs only to the 2 in front of it.",
+    196: "You went straight from left to right. The + has to wait for the ×, and the × has to wait for the power.",
+    28: "The power went first, which is right. Then you added 3 + 4, and the + has to wait until the × is done.",
+    67: "You multiplied 4 × 2 and then squared it. The small 2 belongs only to the 2 in front of it.",
   }}
 >
 What does $3 + 4 \times 2^2$ come to?
@@ -88,11 +92,13 @@ What does $3 + 4 \times 2^2$ come to?
 <Step title="What the small number means">
 The small raised number is called an **exponent**. It says how many copies to multiply, so $2^3$ is $2 \times 2 \times 2$, which is 8. (Reading it as $2 \times 3$ and getting 6 is the usual slip.) With an exponent of 2, people say *squared*.
 
-An exponent only grabs what's right in front of it. Work this one out, then type `(-2)^2` into the box and work that one out too.
+Is $-2^2$ the same as $(-2)^2$? Decide first, then work out both.
 
-<ExpressionTreeBuilder client:visible expression="-2^2" />
+<ExpressionTreeBuilder client:visible groupings={['-2^2', '(-2)^2']} />
 
-Without brackets, only the 2 gets squared and the minus sign waits, so you get $-4$. With brackets, the whole $-2$ gets squared. That's $(-2) \times (-2)$, and the two minus signs cancel.
+They aren't the same, because an exponent only grabs what's right in front of it. Without brackets that's the 2, and the minus sign waits, so you get $-4$. With brackets it's the whole $-2$. That's $(-2) \times (-2)$, the two minus signs cancel, and you get $4$.
+
+Not every program agrees about the first one. Python says $-4$, a spreadsheet says $4$, and JavaScript refuses to run it until you add brackets. So add them.
 </Step>
 
 <StepCheck
@@ -102,7 +108,10 @@ Without brackets, only the 2 gets squared and the minus sign waits, so you get $
   answer={1}
   hint="Do to 2 what turned 8 into 4 and 4 into 2."
   why="Half of 2 is 1. The pattern doesn't care that zero copies of 2 sounds strange."
-  mistakes={{ 0: "Zero copies does sound like nothing. Follow the pattern instead. What's half of 2?" }}
+  mistakes={{
+    0: "Zero copies does sound like nothing. Follow the pattern instead. What's half of 2?",
+    2: "That's $2^1$. Go one step further down, so halve it once more.",
+  }}
 >
 Take the exponent down one step at a time:
 
@@ -133,16 +142,16 @@ The one exception is $0^0$. You can't get there by dividing by 0, and people sti
   hint="Work out the two powers before you add. What does an exponent of 0 give you?"
   why="$5^0$ is 1 and $2^3$ is 8."
   mistakes={{
-    8: "That counts $5^0$ as 0. Zero copies of a number make 1.",
-    13: "That counts $5^0$ as 5, but 5 is $5^1$. One step further down divides by 5 again.",
-    7: "That counts $2^3$ as 6. It's three 2s multiplied, $2 \\times 2 \\times 2$.",
+    8: "8 would be right if $5^0$ were 0. Zero copies of a number make 1.",
+    13: "You used 5 for $5^0$, but 5 is $5^1$. One step further down divides by 5 again.",
+    7: "You used 6 for $2^3$. It's three 2s multiplied, $2 \\times 2 \\times 2$.",
   }}
 >
 What does $5^0 + 2^3$ come to?
 </StepCheck>
 
-<Step title="Where this goes">
-A computer reads an expression the way you did here. It works out the tree, then climbs it from the bottom, and the same numbers going in always give the same answer at the top.
+<Step title="The tree you'll train">
+Programming languages do what you just did. They turn an expression into a tree before they run it, and the tree decides what goes first.
 
 The model you'll train is an expression too, with a much bigger tree. Working it out from the bottom to the top is called a **forward pass**. You've now done a few of those by hand.
 </Step>

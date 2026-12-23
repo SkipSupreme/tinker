@@ -20,13 +20,13 @@ import Choice from '../../components/lesson/Choice.astro';
 import MachineWiring from '../../components/demos/MachineWiring.svelte';
 
 <Step title="Something goes in, something comes out">
-Here are two machines on a pipe. The number on the slider goes in at the left.
+Two machines sit on one pipe. The number on the slider goes in at the left.
 
 <MachineWiring client:visible mode="run" />
 
-Each box is a **function**. A number goes in, the rule is applied to it, and a number comes out. Only two things are required. The same number in always gives the same number out, and you always get exactly one.
+Each box is a **function**. A number goes in, the rule is applied to it, and a number comes out. Only two things are required. The same number in always gives the same number out, and every number it accepts gets exactly one answer.
 
-It doesn't have to be a formula. A price list is a function, because you look up an item and get one price. The model you'll train is a function too. A piece of text goes in, and out come 65 numbers, one for each character that could be next.
+It doesn't have to be a formula. A price list is a function, because you look up an item and get one price. The model you'll train is a function too. A piece of text goes in, and one list comes out, with 65 numbers in it, one for each character that could be next.
 </Step>
 
 <Step title="How to read f(x)">
@@ -44,8 +44,8 @@ It does look like $f$ times $x$, which is a shame, because nothing is being mult
   why="$3(7) - 2$ is $21 - 2$."
   mistakes={{
     21: "That's $3 \\times 7$. There's still a 2 to take away.",
-    15: "That takes the 2 away first. The multiplying goes first, so it's $21 - 2$.",
-    35: "That reads $3x$ as 37. A number next to a letter means multiply.",
+    15: "You took the 2 away first. The multiplying goes first, so it's $21 - 2$.",
+    35: "You read $3x$ as 37. A number next to a letter means multiply.",
   }}
 >
 If $f(x) = 3x - 2$, what is $f(7)$?
@@ -72,7 +72,7 @@ Feeding one function into another is called **composition**. Some books write $(
   why="$f(4)$ is 7, and $g(7)$ is 14."
   mistakes={{
     7: "That's $f(4)$. It still has to go through $g$.",
-    11: "That runs $g$ first. The one closest to the number goes first, and that's $f$.",
+    11: "You ran $g$ first. The one closest to the number goes first, and here it's $f$.",
     56: "That multiplies $f(4)$ by $g(4)$. Instead, $g$ should get $f$'s answer as its input.",
   }}
 >
@@ -95,13 +95,13 @@ Let $f(x) = x + 3$ and $g(x) = 2x$. What is $f(g(4))$?
 </StepCheck>
 
 <Step title="Does the order matter?">
-Now you can change the rules and swap the boxes.
+The rules are menus now, and the boxes can trade places.
 
 <MachineWiring client:visible mode="swap" />
 
-Most of the time it does. Double 3, add 1 and square, and you get 49. Square 3 first, then double and add 1, and you get 19.
+Most of the time the order matters. Double 3, add 1 and square, and you get 49. Square 3 first, then double and add 1, and you get 19.
 
-Some pairs don't care. $x + 3$ and $x - 1$ leave you 2 higher whichever goes first. If you haven't found another pair yet, there's one more in the list. But unless you've checked, assume the order matters. Most things are like socks and shoes.
+Some pairs don't care. $x + 3$ and $x - 1$ leave you 2 higher whichever goes first. If you haven't found another pair yet, there's one more in the list. (The same rule twice doesn't count.) But unless you've checked, assume the order matters. Most things are like socks and shoes.
 </Step>
 
 <StepChoice
@@ -119,13 +119,13 @@ Which of these pairs gives the same answer in either order, for every number you
 </StepChoice>
 
 <Step title="What's allowed in">
-Some functions are picky. $\frac{1}{x}$ has no answer for 0. The **square root** $\sqrt{x}$ is the number, 0 or more, that you square to get $x$. So $\sqrt{9}$ is 3, and $\sqrt{-9}$ isn't anything, because no number squares to $-9$.
+Some functions are picky. $\frac{1}{x}$ has no answer for 0. The **square root** $\sqrt{x}$ is the number, 0 or more, that you square to get $x$. So $\sqrt{9}$ is 3, and $\sqrt{-9}$ isn't anything, because no number on the line squares to $-9$. (There is a kind of number that does. You won't need it here.)
 
 The numbers a function accepts are its **domain**. The numbers that can come out are its **range**. You can put anything you like into $x^2$, but nothing below 0 ever comes out, so its range is 0 and up.
 </Step>
 
 <Step title="Run it backwards">
-Here $f$ has already run, and you choose what comes after it.
+This is $2x + 1$ again, run on seven numbers.
 
 <MachineWiring client:visible mode="undo" />
 
@@ -145,14 +145,16 @@ That small $-1$ doesn't mean "one over". Pick $\frac{1}{x}$ up there and see for
   why="Take off the 1 and divide by 5. To check, $f(2)$ is $5(2) + 1$, which is 11."
   mistakes={{
     56: "That's $f(11)$. You want the number that $f$ turns into 11.",
-    1.2: "That divides by 5 first. Adding 1 was the last thing $f$ did, so it comes off first.",
+    '1/56': "You read the small $-1$ as \"one over\". On the name of a function it means undo. Which number does $f$ turn into 11?",
+    1.2: "You divided by 5 first. Adding 1 was the last thing $f$ did, so it comes off first.",
+    2.4: "You added the 1. $f$ added it already, so now it has to come off.",
   }}
 >
 If $f(x) = 5x + 1$, what is $f^{-1}(11)$?
 </StepCheck>
 
 <Step title="When there's no way back">
-This time $f$ squares the number.
+Next, an $f$ that squares.
 
 <MachineWiring client:visible mode="undoSquare" />
 

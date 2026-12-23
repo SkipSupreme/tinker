@@ -5,6 +5,7 @@
    */
   import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, type Vec2 } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { speak } from '../../lib/speak';
 
   interface Curve {
     math: string;
@@ -77,7 +78,7 @@
   <p class="try">Drag the point somewhere and zoom in. The dashed line is a ruler. Is there a spot where the curve never lines up with it?</p>
   <div class="picker" role="group" aria-label="Curve">
     {#each CURVES as option (option.math)}
-      <button type="button" aria-pressed={curve === option} onclick={() => pick(option)}><Tex math={option.math} /></button>
+      <button type="button" aria-pressed={curve === option} aria-label={speak(option.math)} onclick={() => pick(option)}><Tex math={option.math} /></button>
     {/each}
   </div>
 

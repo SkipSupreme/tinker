@@ -3,73 +3,54 @@
    * Algebra line by line, the way it goes on paper. Every line has its value
    * next to it. A legal move leaves that column alone, and a wrong one shows up
    * in it straight away, so wrong moves are on offer too.
+   *   examples  three expressions to work down
+   *   minus     the first of them again, with only the minus bracket left to open
    */
   import { Tex } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
-  import { gcd, plain, sum, term } from './algebra';
+  import { plain } from './algebra';
+  import { keepFocus } from './keep-focus';
+  import { factorOut, merge, isLike, openings, say, sayLine, value, whatNext, write, writeLine, type Line, type Piece } from './rewriting';
 
-  /** One signed piece of a sum: 6x, -4, or a bracket such as 3(2x + 5). */
-  interface Piece {
-    k: number;
-    letter?: string;
-    inside?: [Piece, Piece];
-  }
-  type Line = Piece[];
+  const { mode = 'examples' }: { mode?: 'examples' | 'minus' } = $props();
 
   const EXAMPLES: { letter: string; start: Line }[] = [
     { letter: 'x', start: [{ k: 3, inside: [{ k: 2, letter: 'x' }, { k: 5 }] }, { k: -1, inside: [{ k: 1, letter: 'x' }, { k: -4 }] }] },
     { letter: 'x', start: [{ k: 2, inside: [{ k: 3, letter: 'x' }, { k: -1 }] }, { k: -4 }] },
     { letter: 'a', start: [{ k: 7, letter: 'a' }, { k: -3 }, { k: -5, letter: 'a' }, { k: 9 }] },
   ];
-  const MOST_LINES = 8;
 
-  const value = (line: Line, at: number): number =>
-    line.reduce((total, p) => total + p.k * (p.inside ? value(p.inside, at) : p.letter ? at : 1), 0);
-  const write = (p: Piece): string =>
-    p.inside ? term(String(p.k), `(${writeLine(p.inside)})`) : p.letter ? term(String(p.k), p.letter) : String(p.k);
-  const writeLine = (line: Line): string => sum(...line.map(write));
-
-  const times = (k: number, p: Piece): Piece => ({ ...p, k: k * p.k });
-  const match = (a: Piece, b: Piece): boolean => !a.inside && !b.inside && a.letter === b.letter;
-  const hasPair = (line: Line): boolean => line.some((p, i) => line.some((q, j) => j > i && match(p, q)));
-
-  /** The right way to open a bracket next to the way people get it wrong. */
-  function openings({ k, inside }: Piece): Line[] {
-    const [first, second] = inside!;
-    const right = [times(k, first), times(k, second)];
-    // Skips the second term. With a minus in front, forgets to flip it.
-    const wrong = [times(k, first), times(k > 0 ? 1 : -k, second)];
-    // Not always in the same order, or people would learn where to tap.
-    return k % 2 === 1 ? [wrong, right] : [right, wrong];
-  }
-
+  let widget: HTMLDivElement;
   let paper: HTMLDivElement;
   let example = $state(0);
-  let lines = $state.raw<Line[]>([EXAMPLES[0].start]);
+  const letter = $derived(EXAMPLES[example].letter);
+  /** The lines that are there before anybody has tapped anything. */
+  const given = $derived.by((): Line[] => {
+    const { start } = EXAMPLES[example];
+    return mode === 'minus' ? [start, [{ k: 6, letter }, { k: 15 }, start[1]]] : [start];
+  });
+  let written = $state.raw<Line[]>([]);
+  const lines = $derived([...given, ...written]);
   let at = $state(2);
-  /** Where in the last line they tapped: a bracket to open, or the first of a pair. */
+  /** Which piece of the last line they tapped, a bracket to open or the first of a pair. */
   let held = $state<number | null>(null);
   let unlike = $state(false);
   /** The bracket they opened the wrong way. */
   let slip = $state.raw<Piece | null>(null);
   const finished = new Set<number>();
 
-  const letter = $derived(EXAMPLES[example].letter);
   const live = $derived(lines[lines.length - 1]);
   const truth = $derived(value(lines[0], at));
   const values = $derived(lines.map((line) => value(line, at)));
   const holding = $derived(held === null ? null : live[held]);
-  const brackets = $derived(live.some((p) => p.inside));
-  const pairs = $derived(hasPair(live));
-  /** Taking a factor out and putting it back is not another way to write it. */
+  const move = $derived(whatNext(live, held));
+  const isDone = $derived(move === 'done');
+  /** The last line with its shared number out front, unless that's on the paper already. */
+  const factored = $derived.by(() => {
+    const line = factorOut(live);
+    return line && !lines.some((old) => writeLine(old) === writeLine(line)) ? line : null;
+  });
   const ways = $derived(new Set(lines.map(writeLine)).size);
-  const shared = $derived(live.length > 1 ? live.reduce((g, p) => gcd(g, p.k), 0) : 1);
-
-  function choose(i: number) {
-    example = i;
-    lines = [EXAMPLES[i].start];
-    letGo();
-  }
 
   function letGo() {
     held = null;
@@ -77,60 +58,69 @@
     slip = null;
   }
 
-  function writeNext(line: Line) {
-    lines = [lines[0], ...lines.slice(1).slice(2 - MOST_LINES), line];
+  function setWritten(next: Line[]) {
+    void keepFocus(widget, '.piece', '.say button', 'input');
+    written = next;
     letGo();
-    if (line.some((p) => p.inside) || hasPair(line) || value(line, at) !== truth || finished.has(example)) return;
+  }
+
+  function choose(i: number) {
+    example = i;
+    setWritten([]);
+  }
+
+  function writeNext(line: Line) {
+    setWritten([...written, line]);
+    if (whatNext(line, null) !== 'done' || value(line, at) !== truth || finished.has(example)) return;
     finished.add(example);
     celebrateCorrect(paper);
   }
 
   function tap(i: number) {
-    const piece = live[i];
     const first = held;
     unlike = false;
     held = first === i ? null : i;
-    if (first === null || first === i || piece.inside || live[first].inside) return;
-    if (!match(live[first], piece)) {
-      unlike = true;
-      return;
-    }
-    const [keep, drop] = [Math.min(first, i), Math.max(first, i)];
-    writeNext(live.map((p, j) => (j === keep ? { ...p, k: live[keep].k + live[drop].k } : p)).filter((_, j) => j !== drop));
+    if (first === null || first === i || live[i].inside || live[first].inside) return;
+    if (isLike(live[first], live[i])) writeNext(merge(live, first, i));
+    else unlike = true;
   }
 
   function open(pieces: Line) {
     const i = held!;
     const bracket = live[i];
-    writeNext([...live.slice(0, i), ...pieces, ...live.slice(i + 1)]);
-    if (value(lines[lines.length - 1], at) !== truth) slip = bracket;
-  }
-
-  function takeOut() {
-    const [first, second] = live.map((p) => ({ ...p, k: p.k / shared }));
-    writeNext([{ k: shared, inside: [first, second] }]);
-  }
-
-  function undo() {
-    lines = lines.slice(0, -1);
-    letGo();
+    const line = [...live.slice(0, i), ...pieces, ...live.slice(i + 1)];
+    writeNext(line);
+    if (value(line, at) !== truth) slip = bracket;
   }
 </script>
 
-<div class="widget">
-  <div class="examples" role="group" aria-label="Expression">
-    {#each EXAMPLES as { start }, i}
-      <button type="button" class="example" aria-pressed={example === i} onclick={() => choose(i)}><Tex math={writeLine(start)} /></button>
-    {/each}
-  </div>
+<div class="widget" bind:this={widget}>
+  <p class="try">
+    {#if mode === 'minus'}
+      Get one wrong on purpose. Open the last bracket as <span class="one-piece"><Tex math="-x - 4" />.</span>
+    {:else}
+      Tap the pieces and work your way down to something shorter.
+    {/if}
+  </p>
+
+  {#if mode === 'examples'}
+    <div class="examples" role="group" aria-label="Expression">
+      {#each EXAMPLES as { start }, i}
+        <button type="button" class="pill" aria-label={sayLine(start)} aria-pressed={example === i} onclick={() => choose(i)}><Tex math={writeLine(start)} /></button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="stage" bind:this={paper}>
     <div class="paper">
-      <p class="column">at <Tex math={`${letter} = ${at}`} /></p>
+      <label>
+        <input type="range" min="-5" max="5" step="1" bind:value={at} aria-label={`Value of ${letter}`} />
+        <span>at <Tex math={`${letter} = ${at}`} /></span>
+      </label>
       <ol>
         {#each lines as line, n}
           <li>
-            {#if n < lines.length - 1 || slip || !(brackets || pairs)}
+            {#if n < lines.length - 1 || slip || isDone}
               <span class="line"><Tex math={writeLine(line)} /></span>
             {:else}
               <span class="line live">
@@ -138,7 +128,7 @@
                   <button
                     type="button"
                     class="piece"
-                    aria-label={`${piece.inside ? 'Open' : 'Pick'} ${write(piece)}`}
+                    aria-label={`${piece.inside ? 'Open' : 'Pick'} ${say(piece)}`}
                     aria-pressed={held === i}
                     onclick={() => tap(i)}
                   ><Tex math={i === 0 ? write(piece) : `${piece.k < 0 ? '-' : '+'}\\;${write({ ...piece, k: Math.abs(piece.k) })}`} /></button>
@@ -154,51 +144,50 @@
     </div>
   </div>
 
-  <div class="say" role="status">
-    {#if slip}
-      <p>
-        This line gives {plain(value(live, at))} and the one above it gives {plain(truth)}, so they are different expressions.
-        {#if slip.k > 0}
-          The <Tex math={String(slip.k)} /> multiplies both terms, and the <Tex math={write(slip.inside![1])} /> got skipped.
+  <div class="foot">
+    <div class="say">
+      <p role="status">
+        {#if slip}
+          {plain(value(live, at))} isn't {plain(truth)}, so this is a different expression.
+          The {slip.k > 0 ? `${slip.k} multiplies` : 'minus flips'} both terms, and the <Tex math={write(slip.inside![1])} /> got skipped.
+        {:else if holding && move === 'opening'}
+          What does <Tex math={write(holding)} /> open into?
+        {:else if unlike}
+          One of those counts <span class="one-piece"><Tex math={letter} />'s</span> and the other is a plain number, so they stay apart.
+        {:else if move === 'partner'}
+          Now tap the other {#if holding?.letter}term with <Tex math={letter} />{:else}plain number{/if}.
+        {:else if move === 'inside'}
+          Nothing out here matches that one yet. There's something for it inside the bracket.
+        {:else if move === 'alone' && holding?.letter}
+          Nothing else here counts <span class="one-piece"><Tex math={letter} />'s,</span> so that one stays as it is. Tap the two plain numbers.
+        {:else if move === 'alone'}
+          There's no other plain number, so that one stays as it is. Tap the two terms with <span class="one-piece"><Tex math={letter} />.</span>
+        {:else if move === 'either'}
+          Tap a bracket to multiply it out, or two terms that match to add them.
+        {:else if move === 'factored'}
+          That was the same move backwards. Tap the bracket and it opens again.
+        {:else if move === 'bracket'}
+          Tap a bracket to multiply it out.
+        {:else if move === 'pair'}
+          Tap two terms that match to add them.
         {:else}
-          The minus flips both terms, and the <Tex math={write(slip.inside![1])} /> got skipped.
+          As short as it gets. The same number, {ways} ways. Try another <span class="one-piece"><Tex math={letter} />.</span>
         {/if}
       </p>
-      <button type="button" class="go" onclick={undo}>Take it back</button>
-    {:else if holding?.inside}
-      <p>What does <Tex math={write(holding)} /> open into?</p>
-      {#each openings(holding) as pieces}
-        <button type="button" class="go" onclick={() => open(pieces)}><Tex math={writeLine(pieces)} /></button>
-      {/each}
-    {:else if unlike}
-      <p>One of those counts <Tex math={letter} />'s and the other is a plain number, so they stay apart.</p>
-    {:else if holding && !live.some((p) => p !== holding && match(p, holding))}
-      <p>Nothing out here matches that one yet. There is something for it inside the bracket.</p>
-    {:else if holding}
-      <p>Now tap the other {#if holding.letter}term with <Tex math={letter} />{:else}plain number{/if}.</p>
-    {:else if brackets && pairs}
-      <p>Tap a bracket to multiply it out, or two terms that match to add them.</p>
-    {:else if brackets && live.length === 1}
-      <p>That was the same move backwards. Tap the bracket and it opens again.</p>
-    {:else if brackets}
-      <p>Tap a bracket to multiply it out.</p>
-    {:else if pairs}
-      <p>No brackets left. Tap two terms that match to add them.</p>
-    {:else}
-      <p>As short as it gets. The same number, {ways} ways. Try another <Tex math={letter} />.</p>
-      {#if shared > 1}
-        <button type="button" class="go" onclick={takeOut}>Take out the <Tex math={String(shared)} /></button>
+      {#if slip}
+        <button type="button" class="button plain" onclick={() => setWritten(written.slice(0, -1))}>Take it back</button>
+      {:else if holding && move === 'opening'}
+        {#each openings(holding, lines.length) as pieces}
+          <button type="button" class="button plain" aria-label={sayLine(pieces)} onclick={() => open(pieces)}><Tex math={writeLine(pieces)} /></button>
+        {/each}
+      {:else if isDone && factored}
+        <button type="button" class="button plain" onclick={() => writeNext(factored)}>Take out the {factored[0].k}</button>
       {/if}
-    {/if}
-  </div>
-
-  <div class="controls">
-    <label class="slider">
-      <span class="name"><Tex math={`${letter} = ${at}`} /></span>
-      <input type="range" min="-5" max="5" step="1" bind:value={at} aria-label={`Value of ${letter}`} />
-    </label>
-    <button type="button" class="quiet" onclick={undo} disabled={lines.length === 1}>Undo</button>
-    <button type="button" class="quiet" onclick={() => choose(example)}>Start over</button>
+    </div>
+    <div class="tools">
+      <button type="button" class="button quiet" onclick={() => setWritten(written.slice(0, -1))} disabled={written.length === 0}>Undo</button>
+      <button type="button" class="button quiet" onclick={() => setWritten([])} disabled={written.length === 0}>Start over</button>
+    </div>
   </div>
 </div>
 
@@ -213,35 +202,18 @@
     padding: clamp(0.9rem, 2vw, 1.25rem);
     box-shadow: var(--shadow-card);
   }
-  button {
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--site-fg);
-    padding: 0.35rem 0.7rem;
-    font-size: 0.95rem;
-    cursor: pointer;
+  p {
+    margin: 0;
   }
-  button:hover:not(:disabled) {
-    border-color: var(--ink-orange);
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: default;
+  .try {
+    font-weight: 600;
+    line-height: 1.5;
   }
 
   .examples {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-  }
-  .example {
-    border-radius: var(--radius-pill);
-  }
-  .example[aria-pressed='true'] {
-    border-color: transparent;
-    background: var(--ink-sea-text);
-    color: var(--on-ink);
   }
 
   .stage {
@@ -250,15 +222,28 @@
     padding: 0.75rem clamp(0.6rem, 3vw, 1.5rem) 1rem;
   }
   .paper {
+    container-type: inline-size;
     max-width: 32rem;
     /* Room for the longest worked example, so the page holds still. */
-    min-height: 16.5rem;
+    min-height: 17rem;
     margin: 0 auto;
   }
-  .column {
-    margin: 0 0 0.25rem;
+  label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+    min-height: 2.6rem;
+  }
+  label input {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+  label span {
+    min-width: 4.4rem;
     text-align: right;
-    font-size: 0.9rem;
+    white-space: nowrap;
+    font-size: 0.95rem;
     color: var(--site-fg-muted);
   }
   ol {
@@ -274,7 +259,7 @@
     min-height: 2.6rem;
     margin: 0;
     border-top: 1px solid var(--site-border);
-    font-size: 1.1rem;
+    font-size: min(1.1rem, 9cqw);
   }
   .live {
     display: flex;
@@ -284,8 +269,15 @@
   }
   .piece {
     padding: 0.2rem 0.55rem;
-    border-color: color-mix(in srgb, var(--ink-orange) 55%, transparent);
-    font-size: 1.1rem;
+    border: 1.5px solid color-mix(in srgb, var(--ink-orange) 55%, transparent);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--site-fg);
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .piece:hover {
+    border-color: var(--ink-orange);
   }
   .piece[aria-pressed='true'] {
     border-color: transparent;
@@ -302,42 +294,48 @@
     color: var(--ink-red-text);
   }
 
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: flex-start;
+    gap: 0.25rem 1.5rem;
+    /* Room for the longest message and its button, so the page holds still. */
+    min-height: 6.8rem;
+  }
   .say {
+    flex: 1 1 20rem;
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 0.75rem;
-    min-height: 3rem;
+    align-items: baseline;
+    align-content: flex-start;
+    gap: 0.6rem 0.75rem;
   }
+  /* The button stands next to it. */
   .say p {
-    margin: 0;
+    max-width: calc(100% - 10.5rem);
   }
-  .go {
-    border-color: var(--ink-orange);
-    color: var(--ink-orange-text);
-    font-weight: 600;
-  }
-  .go:hover {
-    background: color-mix(in srgb, var(--ink-orange) 10%, transparent);
-  }
-
-  .controls {
+  .tools {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 0.75rem;
+    gap: 1.25rem;
   }
-  .slider {
-    flex: 1 1 16rem;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+  @media (max-width: 640px) {
+    .foot {
+      min-height: 12.1rem;
+    }
+    .say p {
+      max-width: none;
+    }
+    /* These two stay where the thumb left them. */
+    .tools {
+      flex-basis: 100%;
+      order: -1;
+    }
   }
-  .slider input {
-    flex: 1;
-  }
-  .name {
-    min-width: 3.6rem;
-    white-space: nowrap;
+  /* The message takes a line more here. */
+  @media (max-width: 350px) {
+    .foot {
+      min-height: 13.9rem;
+    }
   }
 </style>

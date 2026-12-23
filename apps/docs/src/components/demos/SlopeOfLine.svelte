@@ -26,8 +26,8 @@
       />
       <Line.Segment point1={[ax, ay]} point2={[bx, ay]} color="var(--ink-sea)"   weight={1.5} opacity={0.55} />
       <Line.Segment point1={[bx, ay]} point2={[bx, by]} color="var(--ink-orange)" weight={1.5} opacity={0.55} />
-      <MovablePoint bind:x={ax} bind:y={ay} color="var(--ink-red)" />
-      <MovablePoint bind:x={bx} bind:y={by} color="var(--ink-red)" />
+      <MovablePoint bind:x={ax} bind:y={ay} color="var(--ink-red)" label="First point" />
+      <MovablePoint bind:x={bx} bind:y={by} color="var(--ink-red)" label="Second point" />
     </Mafs>
   </div>
   <div class="readout" aria-live="polite">

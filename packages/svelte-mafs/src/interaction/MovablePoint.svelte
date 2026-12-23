@@ -66,6 +66,8 @@
     const page = chart.ownerDocument;
     const stop = new AbortController();
     const { signal } = stop;
+    // For a tap, Safari sends no click unless something under the finger listens for one.
+    chart.addEventListener("click", () => {}, { signal });
     // The tap that picked it up still has its own click to come.
     let isNext = false;
     page.addEventListener("pointerdown", () => (isNext = true), { signal, capture: true });
@@ -78,6 +80,23 @@
     }, { signal });
     return () => stop.abort();
   });
+
+  // Where two touch areas overlap, the browser gives the press to the handle that
+  // was drawn last. It belongs to the nearest one.
+  const toNearest = (e: PointerEvent) => {
+    const off = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return Math.hypot(e.clientX - box.x - box.width / 2, e.clientY - box.y - box.height / 2);
+    };
+    const all = [...hit.closest("svg")!.querySelectorAll<SVGElement>(".mafs-movable-point")];
+    const nearest = all.reduce((a, b) => (off(b) < off(a) ? b : a), hit);
+    if (nearest === hit) return;
+    e.stopImmediatePropagation();
+    // Cancelled, or a mouse would give this one the focus.
+    e.preventDefault();
+    if (e.pointerType === "mouse") nearest.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+    nearest.dispatchEvent(new PointerEvent(e.type, e));
+  };
 
   const spoken = (v: number) => String(Math.round(v * 100) / 100);
 
@@ -124,6 +143,7 @@
     aria-label={label}
     aria-valuenow={x}
     aria-valuetext={says ?? `x: ${spoken(x)}, y: ${spoken(y)}`}
+    onpointerdowncapture={toNearest}
     onkeydown={handleKeydown}
     use:drag={{
       pxToUser: ctx.pxToUser,

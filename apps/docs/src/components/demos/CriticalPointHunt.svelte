@@ -7,6 +7,7 @@
    */
   import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Tex, Text, type Vec2 } from 'svelte-mafs';
   import { celebrateCorrect } from '../../lib/celebrate';
+  import { speak } from '../../lib/speak';
 
   interface Props {
     second?: boolean;
@@ -125,7 +126,7 @@
   <div class="row">
     <div class="picker" role="group" aria-label="Curve">
       {#each NAMES as option (option)}
-        <button type="button" aria-pressed={name === option} onclick={() => pick(option)}><Tex math={CURVES[option].f.math} /></button>
+        <button type="button" aria-pressed={name === option} aria-label={speak(CURVES[option].f.math)} onclick={() => pick(option)}><Tex math={CURVES[option].f.math} /></button>
       {/each}
     </div>
     <p role="status">{found[name].length} of {c.flats.length} found</p>

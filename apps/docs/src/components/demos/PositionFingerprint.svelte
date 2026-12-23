@@ -129,10 +129,10 @@
   .stage :global(svg) { width: 100%; height: auto; }
 
   .body { display: grid; gap: 0.9rem 1.75rem; }
-  .four .dials { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-  figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.6rem; margin-top: 0.35rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .four .dials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.6rem; margin-top: 0.35rem; font-variant-numeric: tabular-nums; }
   .four figcaption { font-size: 0.9rem; }
-  .pair { display: flex; gap: 0.6rem; }
+  .pair { display: flex; flex-wrap: wrap; gap: 0 0.6rem; white-space: nowrap; }
   b { font-weight: 600; }
   .red { color: var(--ink-red-text); }
   .sea { color: var(--ink-sea-text); }

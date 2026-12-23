@@ -2,12 +2,10 @@
   /** One number on the line, spelled as a fraction, a decimal and a percent. */
   import { Line, Mafs, MovablePoint, Text } from 'svelte-mafs';
   import { readNumber } from '../../lib/answer';
-  import { gcd } from './algebra';
-
-  /** Top and bottom, in lowest terms. Kept exact, so 1/3 never turns into 0.333. */
-  type Fraction = [number, number];
+  import { decimal, goesOn, lowest, type Fraction } from './algebra';
 
   interface Props {
+    /** In lowest terms, between 0 and 1. */
     start?: Fraction;
   }
   let { start = [3, 8] }: Props = $props();
@@ -20,8 +18,7 @@
   const STOPS = 40;
   const MOST_PIECES = 10_000;
 
-  const lowest = (n: number, d: number): Fraction => [n / gcd(n, d), d / gcd(n, d)];
-
+  /** Kept exact, so 1/3 never turns into 0.333. */
   let number: Fraction = $state(start);
   const [top, bottom] = $derived(number);
   let width = $state(640);
@@ -32,22 +29,10 @@
     return Math.min(1 - half, Math.max(half, top / bottom));
   });
 
-  /** Digits of top ÷ bottom, with … when they go on. */
-  function digits(n: number, d: number, places: number) {
-    const cut = Math.floor((n * 10 ** places) / d);
-    const text = String(cut / 10 ** places);
-    return cut * d === n * 10 ** places ? text : `${(cut / 10 ** places).toFixed(places)}…`;
-  }
   const spellings = $derived({
-    fraction: `${top}/${bottom}`,
-    decimal: digits(top, bottom, 4),
-    percent: `${digits(top * 100, bottom, 2)}%`,
-  });
-  // A decimal ends only when tenths, hundredths and so on can be cut into `bottom` pieces.
-  const goesOn = $derived.by(() => {
-    let rest = bottom;
-    for (const p of [2, 5]) while (rest % p === 0) rest /= p;
-    return rest !== 1;
+    fraction: bottom === 1 ? `${top}` : `${top}/${bottom}`,
+    decimal: decimal(top, bottom),
+    percent: `${decimal(top * 100, bottom, 2)}%`,
   });
   type Spelling = keyof typeof spellings;
   const boxes: { name: Spelling; label: string }[] = [
@@ -55,6 +40,7 @@
     { name: 'decimal', label: 'Decimal' },
     { name: 'percent', label: 'Percent' },
   ];
+  const EXAMPLE: Record<Spelling, string> = { fraction: '3/8', decimal: '0.375', percent: '37.5%' };
 
   // The box they are typing in keeps their text until they leave it. If it
   // made no sense, that is the time to say so.
@@ -70,7 +56,7 @@
   /** What they typed as an exact fraction, or a sentence about why it can't be one. */
   function exactly(raw: string, box: Spelling): Fraction | string {
     const read = readNumber(raw);
-    if (!read) return `I couldn't read that as a ${box}. Something like ${spellings[box]} works.`;
+    if (!read) return `I couldn't read that as a ${box}. Something like ${EXAMPLE[box]} works.`;
     // 40 in the percent box is 40%, with the sign or without.
     const value = box === 'percent' && !read.percent ? read.value / 100 : read.value;
     if (value < 0 || value > 1) return 'This line only goes from 0 to 1.';
@@ -92,7 +78,7 @@
 </script>
 
 <div class="widget">
-  <p>Drag the dot, or type your own number into any box. Try 1/3.</p>
+  <p class="try">Drag the dot, or type a number into any box. Try 1/3 as the fraction.</p>
 
   <div class="stage" bind:clientWidth={width}>
     <Mafs
@@ -111,7 +97,7 @@
       <Text x={1} y={-31} latex="1" size={14} color="var(--site-fg)" />
 
       <Line.Segment point1={[0, 0]} point2={[top / bottom, 0]} color="var(--ink-sea)" weight={6} />
-      <Text x={labelAt} y={46} latex="\dfrac{'{'}{top}{'}'}{'{'}{bottom}{'}'}" size={16} color="var(--ink-orange-text)" />
+      <Text x={labelAt} y={46} latex={bottom === 1 ? `${top}` : `\\dfrac{${top}}{${bottom}}`} size={16} color="var(--ink-orange-text)" />
       <MovablePoint
         bind:x={() => top / bottom, (x) => show(lowest(Math.round(x * STOPS), STOPS))}
         y={0}
@@ -119,6 +105,7 @@
         step={1 / STOPS}
         constrain={([x]) => [Math.min(1, Math.max(0, Math.round(x * STOPS) / STOPS)), 0]}
         label="Your number"
+        says={bottom === 1 ? `${top}` : `${top} over ${bottom}, or ${spellings.decimal}`}
       />
     </Mafs>
   </div>
@@ -126,8 +113,9 @@
   <div class="boxes">
     {#each boxes as { name, label } (name)}
       <label>
-        {label}
+        <span>{label}</span>
         <input
+          class="textbox"
           type="text"
           autocomplete="off"
           autocapitalize="off"
@@ -145,7 +133,7 @@
   <p class="says" aria-live="polite">
     {#if problem && !typingIn}
       {problem}
-    {:else if goesOn}
+    {:else if goesOn(top, bottom)}
       As a decimal this one goes on forever. The fraction says it exactly.
     {:else}
       One spot on the line, spelled three ways.
@@ -166,6 +154,7 @@
   .widget p {
     margin: 0;
   }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
     min-width: 0;
     border-radius: var(--radius-lg);
@@ -183,26 +172,19 @@
   label {
     display: grid;
     gap: 0.25rem;
-    font-size: 0.9375rem;
     color: var(--site-fg-muted);
   }
-  input {
-    width: 100%;
-    min-height: 48px;
-    padding: 0 0.75rem;
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-md);
-    background: var(--input-bg);
-    color: var(--site-fg);
-    font-size: 1.25rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .says {
-    min-height: 1.7em;
-  }
+  .textbox { width: 100%; }
+  .says { min-height: 1.7em; }
+  /* A row for each, with its name in front. With large type the name goes above the box. */
   @media (max-width: 560px) {
-    .boxes { gap: 0.5rem; }
-    input { padding: 0 0.4rem; font-size: 1rem; }
+    .boxes { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+    label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; }
+    label span { flex: 0 0 4.5rem; }
+    .textbox { flex: 1 1 8rem; }
+    .says { min-height: 2lh; }
+  }
+  @media (max-width: 374px) {
+    .says { min-height: 3lh; }
   }
 </style>

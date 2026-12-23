@@ -2,7 +2,7 @@
 title: The only shape with a slope
 module: m2-algebra
 summary: "A straight line climbs at the same rate all the way along, so one number says how steep it is. You'll get that number from two points, read it off an equation, and see what happens to it when the line makes a quarter turn."
-estimatedMinutes: 16
+estimatedMinutes: 17
 order: 2
 conceptsCovered:
   - cartesian-plane
@@ -18,17 +18,17 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import LinePlayground from '../../components/demos/LinePlayground.svelte';
 
 <Step title="Which points pass?">
-In module 1 an equation had one letter in it, and you looked for the number that made it true. This one has an $x$ and a $y$, so you need a pair of numbers. A pair is a spot on a chart. The first number says how far across, and the second says how far up.
+In module 1 an equation had one letter in it, and you looked for the number that made it true. $y = \tfrac{1}{2}x + 1$ has two, so you need a pair of numbers. A pair is a spot on a chart. The first number says how far across, and the second says how far up.
 
 <LinePlayground client:visible mode="hunt" />
 
-They line up, and that isn't luck. An equation with two letters in it works like a filter. Every point there is gets tested, and the ones that make the equation true are kept. Those points are its **graph**, and the graph of this one is a straight line.
+They line up, and that isn't luck. An equation with two letters in it works like a filter. Test every point on the chart, keep the ones that make it true, and you have its **graph**. The graph of this one is a straight line.
 
 That means you can test a point without a picture. Put its numbers in. $(10, 6)$ is on this line, because $\tfrac{1}{2}(10) + 1$ is 6. $(10, 7)$ isn't.
 </Step>
 
 <Step title="One number for the whole line">
-Here's the same line. This time A and B are stuck to it.
+The same line again, with A and B stuck to it.
 
 <LinePlayground client:visible mode="slide" />
 
@@ -40,9 +40,9 @@ $$
 
 The small numbers only say which point you mean. From $(2, 3)$ to $(6, 13)$ you go up 10 and across 4, so the slope is $\tfrac{10}{4}$, or 2.5. You can start from either point, as long as you start from the same one on the top and on the bottom.
 
-The slope tells you how far the line climbs for each step to the right. When a line goes down, the rise is negative, and so is the slope.
+The slope tells you how far the line climbs for each step to the right. Squeeze the triangle until the run is 1, and the rise *is* the slope. When a line goes down, the rise is negative, and so is the slope.
 
-Now think of a hill. It's steep in some places and nearly flat in others, so the answer depends on which two points you pick. A straight line is the only shape where it never does.
+Now think of a hill. It's steep in some places and nearly flat in others, so the answer depends on which two points you pick. A straight line is the only shape where any two points give the same answer.
 </Step>
 
 <StepCheck
@@ -54,19 +54,19 @@ Now think of a hill. It's steep in some places and nearly flat in others, so the
   why="It goes up $14 - 2 = 12$ and across $5 - 1 = 4$, and $12 \div 4$ is 3."
   mistakes={{
     12: "That's the rise. Now divide it by the run.",
-    4: "That's the run. The slope is the rise divided by it.",
-    2.8: "That's $14 \\div 5$, which only uses the second point. Measure from one point to the other.",
+    4: "4 is the run. The slope is the rise divided by it.",
+    2.8: "You divided 14 by 5, which only uses the second point. Measure from one point to the other.",
   }}
 >
 A line goes through $(1, 2)$ and $(5, 14)$. What is its slope?
 </StepCheck>
 
 <Step title="Three ways to write it">
-Now the points can go anywhere, and the line follows them.
+A and B are off the leash, and the line goes where they go.
 
 <LinePlayground client:visible mode="equations" />
 
-All three equations describe the same line. The slope is in every one of them. What's different is where they start.
+All three equations describe the same line, and the slope is in every one of them. What's different is where they start.
 
 The first one starts from the teal dot, where the line crosses the $y$ axis. Its height is called $b$, and the slope is usually called $m$:
 
@@ -75,8 +75,25 @@ y = mx + b
 $$
 
 This is **slope-intercept** form. Start at height $b$, and climb $m$ for every step across.
+</Step>
 
-The other two start from a point you know, like A. If that point is $(x_0, y_0)$, then any other point on the line is $x - x_0$ across from it and $y - y_0$ up from it. The up is always $m$ times the across:
+<StepCheck
+  id="the-only-shape-with-a-slope#b-of-3x-minus-2"
+  title="Read it off"
+  prompt="$b =$"
+  answer={-2}
+  hint="Put in 0 for $x$. What's left?"
+  why="At $x = 0$ the $3x$ is gone, and $y$ is $-2$. The other number, 3, is the slope."
+  mistakes={{
+    3: "3 is the slope, because it multiplies $x$. How high is the line when $x$ is 0?",
+    2: "The minus sign comes along. $3x - 2$ is the same as $3x + (-2)$.",
+  }}
+>
+How high is the line $y = 3x - 2$ where it crosses the $y$ axis?
+</StepCheck>
+
+<Step title="Start from any point">
+The other two equations start from a point you know, like A. If that point is $(x_0, y_0)$, then any other point on the line is $x - x_0$ across from it and $y - y_0$ up from it. The up is always $m$ times the across:
 
 $$
 y - y_0 = m(x - x_0)
@@ -93,11 +110,11 @@ Did you put one point right above the other? Then the run is 0, and you can't di
   prompt="$b =$"
   answer={5}
   hint="The point is on the line, so its numbers make the equation true. Put them in and see which letter is left."
-  why="$-1 = -2 \times 3 + b$ turns into $-1 = -6 + b$. Add 6 to both sides and $b$ is 5."
+  why="$-1 = -2 \times 3 + b$ turns into $-1 = -6 + b$. Add 6 to both sides and $b$ is 5. Point-slope gets there too, because $y + 1 = -2(x - 3)$ opens into $y = -2x + 5$."
   mistakes={{
     '-7': "That turns $-2 \\times 3$ into 6. It's $-6$, so you add 6 to both sides.",
-    1: "That has the point the wrong way round. The first number is $x$, and the second is $y$.",
-    '-1': "That's the height at $x = 3$. $b$ is the height at $x = 0$.",
+    1: "You put the point in the wrong way round. The first number is $x$, and the second is $y$.",
+    '-1': "$-1$ is the height at $x = 3$. $b$ is the height at $x = 0$.",
   }}
 >
 A line has a slope of $-2$ and goes through $(3, -1)$, so its equation is $y = -2x + b$. What is $b$?
@@ -126,7 +143,7 @@ The slope is $-\tfrac{1}{2}$.
   hint="Move the $4x$ across, then divide everything by $-2$. What does that do to the signs?"
   why="$-2y = -4x + 6$, and dividing by $-2$ gives $y = 2x - 3$."
   mistakes={{
-    4: "That's the number in front of $x$ before $y$ is alone. There's still a $-2$ in front of the $y$.",
+    4: "4 is the number in front of $x$ before $y$ is alone. There's still a $-2$ in front of the $y$.",
     '-4': "You've moved the $4x$ across. Now divide by $-2$ so that $y$ is alone.",
     '-3': "That's $b$, where the line crosses the $y$ axis. The slope is the other number.",
   }}
