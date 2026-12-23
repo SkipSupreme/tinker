@@ -11,6 +11,17 @@ import {
 
 const f32 = (a: number[]) => Float32Array.from(a);
 
+const seedRng = (s: number) => {
+  // A tiny LCG and never Math.random, so that a run that fails can be run again.
+  let state = s | 0;
+  return () => { state = (state * 1664525 + 1013904223) | 0; return ((state >>> 0) / 0xffffffff) - 0.5; };
+};
+
+const fillRand = (a: F32, rng: () => number, scale = 1): F32 => {
+  for (let i = 0; i < a.length; i++) a[i] = scale * rng();
+  return a;
+};
+
 describe('embeddingGather', () => {
   it('selects rows of wte and adds the position-indexed row of wpe', () => {
     const V = 3, T = 2, d = 2;
@@ -27,18 +38,21 @@ describe('embeddingGather', () => {
 });
 
 describe('layerNorm', () => {
-  it('produces zero mean and unit variance per row when gamma=1, beta=0', () => {
+  it('gives every row mean 0, and variance 1 less the little that eps takes', () => {
     const rows = 3, d = 8;
-    const x = new Float32Array(rows * d);
-    for (let i = 0; i < x.length; i++) x[i] = Math.random() * 4 - 2;
-    const gamma = new Float32Array(d).fill(1);
-    const beta = new Float32Array(d);
-    const y = layerNorm(x, gamma, beta, rows, d);
+    const x = fillRand(new Float32Array(rows * d), seedRng(5), 4);
+    // A nearly flat row, where eps shows the most.
+    for (let k = 0; k < d; k++) x[k] /= 40;
+    const measure = (row: F32) => {
+      const mean = row.reduce((a, b) => a + b, 0) / d;
+      return { mean, variance: row.reduce((a, b) => a + (b - mean) ** 2, 0) / d };
+    };
+    const y = layerNorm(x, new Float32Array(d).fill(1), new Float32Array(d), rows, d);
     for (let r = 0; r < rows; r++) {
-      let mu = 0; for (let k = 0; k < d; k++) mu += y[r * d + k]; mu /= d;
-      let v = 0; for (let k = 0; k < d; k++) { const z = y[r * d + k] - mu; v += z * z; } v /= d;
-      expect(mu).toBeCloseTo(0, 5);
-      expect(v).toBeCloseTo(1, 4); // population variance ~1 (within eps tolerance)
+      const before = measure(x.subarray(r * d, (r + 1) * d)).variance;
+      const after = measure(y.subarray(r * d, (r + 1) * d));
+      expect(after.mean).toBeCloseTo(0, 5);
+      expect(after.variance).toBeCloseTo(before / (before + 1e-5), 5);
     }
   });
 
@@ -67,9 +81,9 @@ describe('matmul', () => {
 
   it('agrees with a transpose-trick reformulation on random inputs', () => {
     const M = 5, K = 7, N = 3;
-    const A = new Float32Array(M * K); const B = new Float32Array(K * N);
-    for (let i = 0; i < A.length; i++) A[i] = Math.random() - 0.5;
-    for (let i = 0; i < B.length; i++) B[i] = Math.random() - 0.5;
+    const r = seedRng(6);
+    const A = fillRand(new Float32Array(M * K), r);
+    const B = fillRand(new Float32Array(K * N), r);
     const C = matmul(A, B, M, K, N);
     // brute-force ground truth
     for (let m = 0; m < M; m++) {
@@ -84,7 +98,7 @@ describe('matmul', () => {
 describe('causalSdpa', () => {
   it('shares out exactly 1 among the places it may look at', () => {
     const B = 1, T = 4, d = 8, nHead = 2;
-    const qkv = Float32Array.from({ length: B * T * 3 * d }, () => Math.random() - 0.5);
+    const qkv = fillRand(new Float32Array(B * T * 3 * d), seedRng(7));
     // With the identity for V in both heads, what comes out is the weights themselves.
     for (let t = 0; t < T; t++) for (let k = 0; k < d; k++) qkv[t * 3 * d + 2 * d + k] = Number(k % T === t);
     const out = causalSdpa(qkv, B, T, d, nHead);
@@ -147,17 +161,6 @@ describe('unembedding (tied with embedding matrix)', () => {
 // twin is verified against (L(θ+ε) − L(θ−ε)) / (2ε) computed through the
 // matching forward twin, with ε small enough that f32 round-off doesn't
 // dominate.
-
-const seedRng = (s: number) => {
-  // tiny LCG so repeated test runs don't re-seed Math.random in unexpected ways.
-  let state = s | 0;
-  return () => { state = (state * 1664525 + 1013904223) | 0; return ((state >>> 0) / 0xffffffff) - 0.5; };
-};
-
-const fillRand = (a: F32, rng: () => number, scale = 1): F32 => {
-  for (let i = 0; i < a.length; i++) a[i] = scale * rng();
-  return a;
-};
 
 describe('matmul backward', () => {
   it('dA · forward agrees with finite-difference at random points', () => {
