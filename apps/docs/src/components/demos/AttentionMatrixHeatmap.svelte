@@ -1,251 +1,155 @@
 <script lang="ts">
-  const T = 6;
-  const TOKENS = ['t₁', 't₂', 't₃', 't₄', 't₅', 't₆'];
+  /**
+   * One real head at work: block 2, head 3 of the trained model, reading
+   * "to be or". Rows ask and columns get asked.
+   *   shares  who looks at whom, in percent
+   *   mask    the scores behind it, and what happens without the mask
+   */
+  import { nameOf, encode } from '../../lib/m18/text';
+  import { sharesOf } from './attention';
+  import real from './attention-real.json';
+  import { fmt } from './row-vectors';
 
-  let mask = $state(false);
-  let hoveredRow = $state<number | null>(null);
+  const { show = 'shares' }: { show?: 'shares' | 'mask' } = $props();
 
-  // Deterministic pre-softmax scores. Hand-tuned so the unmasked pattern shows
-  // some interesting structure (not uniform, not one-hot), including a
-  // long-range "coreference" hit at (5, 1) for an "it → animal" feel.
-  const RAW: number[][] = [
-    [1.4, -0.3, 0.1, 0.0, -0.5, 0.2],
-    [0.6, 1.2, 0.4, -0.1, 0.3, -0.2],
-    [0.2, 0.7, 1.1, 0.3, -0.4, 0.1],
-    [-0.1, 0.5, 0.8, 1.3, 0.4, 0.0],
-    [0.3, -0.2, 0.1, 0.6, 1.0, 0.5],
-    [1.7, 0.3, -0.1, 0.4, 0.2, 1.0], // q₆ remembers q₁
-  ];
+  const LETTERS = encode('to be or').map(nameOf);
+  const NAMES = ['the t', 'the first o', 'the first space', 'the b', 'the e', 'the second space', 'the second o', 'the r'];
 
-  function softmaxRow(row: number[], maskFromCol: number | null): number[] {
-    const masked = row.map((s, j) =>
-      maskFromCol !== null && j > maskFromCol ? -Infinity : s
-    );
-    const m = Math.max(...masked.filter((v) => v > -Infinity));
-    const exps = masked.map((s) => (s === -Infinity ? 0 : Math.exp(s - m)));
-    const z = exps.reduce((a, b) => a + b, 0);
-    return exps.map((e) => e / z);
-  }
+  // svelte-ignore state_referenced_locally
+  let row = $state(show === 'mask' ? 3 : 4);
+  let isMasked = $state(true);
+  let isShares = $state(true);
+  let width = $state(700);
 
-  const matrix = $derived(
-    RAW.map((row, i) => softmaxRow(row, mask ? i : null))
-  );
-  const rowSums = $derived(matrix.map((row) => row.reduce((a, b) => a + b, 0)));
+  const shares = $derived(real.scores.map((scores, i) => sharesOf(scores, isMasked ? i : undefined)));
+  const isHidden = (i: number, j: number): boolean => isMasked && j > i;
+
+  const percent = (p: number): string => `${Math.round(100 * p)}%`;
+  /** The two it looks at most, in words. */
+  const says = $derived.by(() => {
+    const [first, second] = shares[row].map((share, j) => ({ share, j })).sort((a, b) => b.share - a.share);
+    const asker = NAMES[row].replace('the', 'The');
+    const who = (j: number): string => (j === row ? 'itself' : NAMES[j]);
+    const early = first.j > row ? ", which hasn't been written yet" : '';
+    if (!isShares) return `${asker} scores highest with ${who(first.j)}, ${fmt(real.scores[row][first.j], 1)}${early}.`;
+    if (first.share > 0.995) return `${asker} can only look at itself.`;
+    return `${asker} gives ${percent(first.share)} to ${who(first.j)}${early || ` and ${percent(second.share)} to ${who(second.j)}`}.`;
+  });
+
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <span class="label">causal mask</span>
-    <div class="seg" role="group">
-      <button
-        type="button"
-        class="seg-btn"
-        class:active={!mask}
-        onclick={() => (mask = false)}>off</button>
-      <button
-        type="button"
-        class="seg-btn"
-        class:active={mask}
-        onclick={() => (mask = true)}>on</button>
-    </div>
-    <span class="hint">
-      {mask
-        ? 'upper triangle masked → each row attends only to past + self'
-        : 'every query sees every key (encoder-style)'}
-    </span>
-  </div>
-
-  <div class="grid-wrap">
-    <div class="corner"></div>
-    <div class="col-labels">
-      {#each TOKENS as t, j}
-        <div class="lbl col">{t}<span class="muted"> (k)</span></div>
-      {/each}
-    </div>
-    <div class="rowsum-label">Σ</div>
-
-    {#each matrix as row, i}
-      <div class="lbl row">{TOKENS[i]}<span class="muted"> (q)</span></div>
-      <div
-        class="row-cells"
-        onmouseenter={() => (hoveredRow = i)}
-        onmouseleave={() => (hoveredRow = null)}
-      >
-        {#each row as alpha, j}
-          {@const dim = mask && j > i}
-          <div
-            class="cell"
-            class:dim
-            class:hi={hoveredRow === i}
-            style="--a:{alpha}"
-            title="α({TOKENS[i]} → {TOKENS[j]}) = {alpha.toFixed(3)}"
-          >
-            <span class="cell-num">{alpha < 0.005 ? '0' : alpha.toFixed(2)}</span>
-          </div>
-        {/each}
-      </div>
-      <div class="rowsum">{rowSums[i].toFixed(2)}</div>
-    {/each}
-  </div>
-
-  <p class="legend">
-    rows: queries · columns: keys · cell color = α<sub>ij</sub> ∈ [0, 1] · every row sums to 1
+  <p class="try">
+    {#if show === 'shares'}
+      Pick a letter on the left. Who is it looking at?
+    {:else}
+      Take the mask off. What does the b look at now?
+    {/if}
   </p>
+
+  {#if show === 'mask'}
+    <div class="row">
+      <div role="group" aria-label="Mask">
+        <button type="button" aria-pressed={isMasked} onclick={() => (isMasked = true)}>Mask on</button>
+        <button type="button" aria-pressed={!isMasked} onclick={() => (isMasked = false)}>Mask off</button>
+      </div>
+      <div role="group" aria-label="Numbers in the table">
+        <button type="button" aria-pressed={!isShares} onclick={() => (isShares = false)}>Scores</button>
+        <button type="button" aria-pressed={isShares} onclick={() => (isShares = true)}>Shares</button>
+      </div>
+    </div>
+  {/if}
+
+  <div class="table" bind:clientWidth={width}>
+    <table>
+      <thead>
+        <tr>
+          <td></td>
+          {#each LETTERS as letter, j (j)}<th scope="col" aria-label={NAMES[j]}>{letter}</th>{/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each LETTERS as letter, i (i)}
+          <!-- The button does this for a keyboard. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <tr class={{ picked: i === row }} onclick={() => (row = i)}>
+            <th scope="row"><button type="button" aria-label={NAMES[i]} aria-pressed={i === row}>{letter}</button></th>
+            {#each shares[i] as share, j (j)}
+              <td class={{ hidden: isHidden(i, j) }} style:--share={isHidden(i, j) ? 0 : share}>
+                {#if isHidden(i, j)}
+                  {#if show === 'mask'}{isShares ? 0 : '−∞'}{/if}
+                {:else if isShares}
+                  {Math.round(100 * share)}
+                {:else}
+                  {fmt(real.scores[i][j], width < 420 ? 0 : 1)}
+                {/if}
+              </td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="says" role="status">{says}</p>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-  }
-  .label {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: 700;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    border-radius: 10px;
-    overflow: hidden;
-  }
-  .seg-btn {
-    appearance: none;
-    border: 0;
-    padding: 0.35rem 0.7rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    background: transparent;
-    color: var(--site-fg-muted);
+  .row, .row > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .row { gap: 0.5rem 1.5rem; }
+  .row button {
+    padding: 0.4rem 0.9rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
     cursor: pointer;
   }
-  .seg-btn + .seg-btn {
-    border-left: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-  }
-  .seg-btn.active {
-    background: color-mix(in srgb, var(--ink-sea) 18%, transparent);
-    color: var(--site-fg);
-  }
-  .hint {
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    flex: 1 1 200px;
-  }
+  .row button:hover { border-color: var(--river); }
+  .row button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .grid-wrap {
-    display: grid;
-    grid-template-columns: 3.4rem 1fr 2.2rem;
-    gap: 0.4rem;
-    align-items: center;
+  table { display: table; table-layout: fixed; width: 100%; margin: 0; border-collapse: separate; border-spacing: 2px; }
+  th, td { height: 2.4rem; padding: 0; border: 0; text-align: center; font-size: clamp(0.75rem, 2.4vw, 1rem); font-weight: 400; font-variant-numeric: tabular-nums; }
+  th { font-family: var(--font-mono); font-size: 1.0625rem; font-weight: 700; }
+  thead > tr > * { height: 1.8rem; }
+  tbody tr { cursor: pointer; }
+  tbody td {
+    border-radius: var(--radius-sm);
+    /* Never dark enough to swallow the number on it. */
+    background: color-mix(in srgb, var(--ink-sea) calc(55% * var(--share)), var(--demo-stage));
   }
+  tbody td.hidden { background: none; color: var(--site-fg-muted); }
+  th button {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  th button:hover { background: var(--site-surface); }
+  .picked button, .picked button:hover { background: var(--ink-orange-text); color: var(--on-ink); }
+  .picked td { position: relative; font-weight: 700; }
+  .picked td::after { content: ''; position: absolute; inset: 0 -1px; border-block: 2px solid var(--ink-orange); pointer-events: none; }
+  .says { min-height: 1.5em; line-height: 1.5; }
 
-  .corner {
-    grid-column: 1;
-  }
-  .col-labels {
-    grid-column: 2;
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 0.25rem;
-  }
-  .col-labels .lbl {
-    text-align: center;
-  }
-  .rowsum-label {
-    grid-column: 3;
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-  }
-
-  .lbl {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-    font-size: 0.95rem;
-    color: var(--site-fg);
-    line-height: 1;
-  }
-  .lbl .muted {
-    font-style: normal;
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--site-fg-muted);
-    margin-left: 0.15rem;
-  }
-  .lbl.row {
-    text-align: right;
-    padding-right: 0.4rem;
-  }
-
-  .row-cells {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 0.25rem;
-  }
-  .cell {
-    aspect-ratio: 1;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--ink-sea) calc(var(--a) * 100%), transparent);
-    display: grid;
-    place-items: center;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-variant-numeric: tabular-nums;
-    color: color-mix(in srgb, var(--site-fg) calc(50% + var(--a) * 50%), transparent);
-    border: 1px solid color-mix(in srgb, var(--site-fg) 6%, transparent);
-    transition: background 220ms ease, color 220ms ease, transform 160ms ease;
-  }
-  .cell.dim {
-    background: transparent;
-    color: color-mix(in srgb, var(--site-fg) 25%, transparent);
-    border-style: dashed;
-  }
-  .cell.hi {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink-sun) 60%, transparent);
-  }
-  .cell-num {
-    pointer-events: none;
-  }
-
-  .rowsum {
-    text-align: center;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.85rem;
-    color: var(--site-fg);
-    font-weight: 600;
-    padding: 0.25rem;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--ink-sun) 12%, transparent);
-  }
-
-  .legend {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-    padding-top: 0.4rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
+  @media (max-width: 560px) {
+    .says { min-height: 3em; }
   }
 </style>

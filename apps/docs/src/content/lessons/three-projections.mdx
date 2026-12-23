@@ -1,8 +1,9 @@
 ---
-title: Three projections of the same X
+title: Where queries, keys and values come from
 module: m15-attention
-summary: Self-attention is the same operation as last lesson, applied in parallel. Every token is both a querier and a query target. Q, K, V are three linear projections of the same X. Causal masking and the permutation-equivariance bug come for free.
-estimatedMinutes: 18
+summary: Every character makes its own query, key and value, with three tables of weights that are learned. A mask keeps everyone from looking ahead, and one shuffle shows what's still missing.
+transformer: "Each block has one table of 64 × 192 weights that turns a character's 64 numbers into its queries, keys and values. The mask gives every later character a score of $-10^{30}$, so all 64 guesses can be trained in one pass without any of them seeing its own answer."
+estimatedMinutes: 19
 order: 3
 prereqs:
   - why-divide-by-sqrt-dk
@@ -14,143 +15,205 @@ conceptsCovered:
   - shape-calculus-attention
   - causal-mask
   - permutation-equivariance
-  - attention-not-explanation
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import AttentionMatrixHeatmap from '../../components/demos/AttentionMatrixHeatmap.svelte';
 import PermutationEquivarianceLab from '../../components/demos/PermutationEquivarianceLab.svelte';
 
-<Step title="Every position queries, every position answers">
-The last two lessons built attention with one query against $T$ keys. That's enough to define the operation but not enough to do useful work: a transformer layer needs *every* position to attend to every other position, in one parallel sweep.
+<Step title="Everyone looks at once">
+So far one query did all the looking. In a model every character has a query, and they all look at the same time. The part that does this is called a **head**.
 
-The leap is small. Take the input sequence $X \in \mathbb{R}^{T\times d}$, where each row is a token's vector. We're going to make every row both a *querier* and a *query target*: same data, three roles.
+This is a real one, from a finished model like the one you'll train in Module 18. It's reading `to be or`, and the ␣ is a space.
+
+<AttentionMatrixHeatmap client:visible />
+
+Each row is one character's shares, in percent. The r can look at all eight characters. The first t has nobody but itself.
+
+Nobody told this head what to look for. Go down the rows, though, and you'll find that it likes the space in front of the current word. The b and the e look there, and after the second space so do the o and the r. When you have to guess the next letter, it helps to know where the word started.
 </Step>
 
-<Step title="Three projections of the same X">
-For each token vector, build a query, a key, and a value via three independent linear layers:
+<Step title="Three tables">
+Each character comes in as a row of 64 numbers, $x$. The head has three tables of weights, and each of them turns $x$ into something else:
 
 $$
-Q = X W_Q,\qquad K = X W_K,\qquad V = X W_V
+\begin{aligned}
+q &= x\,W_Q && \text{what I'm looking for} \\
+k &= x\,W_K && \text{how to find me} \\
+v &= x\,W_V && \text{what you get from me}
+\end{aligned}
 $$
 
-with $W_Q, W_K \in \mathbb{R}^{d \times d_k}$ and $W_V \in \mathbb{R}^{d \times d_v}$. Q, K, V are matrices of shape $(T, d_k)$, $(T, d_k)$, $(T, d_v)$. Each row is the query, key, value for one token.
+The tables are 64 × 16, so out come a query, a key and a value of 16 numbers each. Every character goes through the same three tables, and training decides what's in them.
 
-In real code the three projections are usually fused into one matrix multiply for speed:
-
-```python
-qkv = nn.Linear(d, 3 * d)(x)        # one matmul, no bias
-q, k, v = qkv.split(d, dim=-1)       # then three views
-```
-
-This is the canonical nanoGPT pattern, and it is the reason a learner who sees `qkv` instead of `q, k, v` in code shouldn't panic: they're the same three projections, packed.
-
-The point worth carrying with you: **Q, K, V are not three different inputs.** They are three views of the same $X$, computed by three different matrices. A single token at position $i$ contributes its query $q_i$ (when *it* is doing the asking), its key $k_i$ (when others might match against it), and its value $v_i$ (the payload it delivers if matched).
+A search engine works like this. What you type is the query. It gets compared with the title and the keywords of every page, and those are the keys. What you get to read is the page itself, which is the value.
 </Step>
 
-<Step title="The matrix form, in one line">
-Apply scaled dot-product attention to $Q, K, V$ in parallel:
+<StepCheck
+  id="three-projections#best-score-with-one-list"
+  title="What if there were only one?"
+  prompt="score ="
+  answer={25}
+  hint="A dot product is the two lengths times the cosine of the angle between them. When is that cosine as big as it gets?"
+  why="$5 \times 5 \times 1$. The cosine is only 1 for a list that points exactly the same way, and that's the e's own list. So nobody can score higher with an e than another e, or the e itself."
+  mistakes={{
+    12: "That's $3 \\times 4$. A score multiplies the numbers of one list with the numbers of another.",
+    7: "That's $3 + 4$. Think of the two lists as arrows, each 5 long.",
+    5: "That's how long the arrow is. A score multiplies two lengths, and then the cosine.",
+  }}
+>
+Suppose every character had only one list of numbers, and used it both as its query and as its key. Seen as arrows, they're all 5 long, and the one for the letter e is $[3, 4]$. What is the highest score that e could get with anybody?
+</StepCheck>
+
+<Step title="Why it takes three">
+With a single list you'd only ever look for your own kind. An e would look at itself, and at other e's. But what an e needs to know is where its word started, and that's a space. With a query of its own, a character can ask for something it isn't.
+
+The value is separate for another reason. What makes a character easy to find isn't always what you want from it. This head finds spaces because they are spaces. What it takes from them is a different list of 16 numbers, and that list can hold whatever turns out to be useful.
+</Step>
+
+<StepChoice
+  id="three-projections#which-table-hands-over"
+  title="Change one table"
+  single
+  hint="Who looks where depends on the shares, and the shares come from the scores. Which two lists make a score?"
+  why="The scores are made of queries and keys, so they stay as they are, and so do the shares. Only what gets blended is different."
+>
+You want every character to go on looking exactly where it looks now, and to get something else from there. Which table do you change?
+
+<Choice why="That changes what every character is looking for. The scores come out different, and the shares with them.">$W_Q$, for the queries</Choice>
+<Choice why="That changes how characters can be found. The scores come out different, and the shares with them.">$W_K$, for the keys</Choice>
+<Choice correct>$W_V$, for the values</Choice>
+</StepChoice>
+
+<Step title="All of them in one go">
+Stack the characters into a matrix $X$ with one row for each. Then two lines do the work for everybody:
 
 $$
-\boxed{\;\mathrm{Attention}(Q, K, V) \;=\; \mathrm{softmax}\!\left(\frac{Q K^\top}{\sqrt{d_k}}\right) V\;}
+\begin{gathered}
+Q = X W_Q \quad K = X W_K \quad V = X W_V \\[6pt]
+\text{softmax}\!\left(\frac{Q K^T}{\sqrt{d_k}}\right) V
+\end{gathered}
 $$
 
-That is the equation you came to this module for. Let's walk through it shape by shape.
+The second line is the most famous formula in the field, and you've already done all of it by hand. For the eight characters of `to be or`, the sizes are:
 
-- $Q K^\top$ is a $(T, T)$ matrix of all pairwise scores. Cell $(i, j)$ is $q_i \cdot k_j$: how strongly query $i$ matches key $j$.
-- Divide by $\sqrt{d_k}$: last lesson's variance fix.
-- Softmax along the last axis (the key axis): every row becomes a probability distribution over the $T$ keys.
-- Multiply by $V$: each row of the output is a weighted average of the value vectors, weighted by that row's attention distribution.
-- Output: $(T, d_v)$. Same number of rows as input. Same shape passport, plus mixing.
+| | rows × columns |
+|---|---|
+| $X$ | 8 × 64 |
+| $Q$, $K$ and $V$ | 8 × 16 |
+| $Q K^T$ | 8 × 8 |
+| the answer | 8 × 16 |
 
-The "shape passport" (the chain of tensor shapes) is the single most useful debugging tool when reading attention code. If you can recite it, you can localize a bug in someone else's transformer in about forty-five seconds.
+Each row of $Q K^T$ has one character's scores, so the softmax goes along the rows. Do it down the columns by mistake and nothing crashes, because the table is square. The model learns badly, and you get to spend a week finding out why.
+
+Here all three come from the same text, so it's called **self-attention**. A translator can take its queries from the sentence it's writing, and its keys and values from the sentence it's reading. That's **cross-attention**, and the arithmetic is the same.
 </Step>
 
 <StepCheck
   id="three-projections#qk-top-entries-t-4"
-  title="Shape passport drill"
-  prompt="entries in QKᵀ = "
+  title="Count the scores"
+  prompt="numbers ="
   answer={16}
-  tolerance={0.5}
-  hint="QKᵀ has shape (T, T) = (4, 4). Total entries: 4 × 4."
+  hint="Who gets a score with whom?"
+  why="Each of the 4 characters scores against all 4, and that makes $4 \times 4$. The 3 numbers in each query and key get used up in the dot products."
+  mistakes={{
+    12: "That's $Q$, with 4 rows of 3 numbers. In $Q K^T$ every query meets every key.",
+    9: "That's $3 \\times 3$, which is what you get from $Q^T K$. You want one number for each pair of characters.",
+  }}
 >
-With $T = 4$ tokens, $d = 8$ model dimension, and $d_k = 4$ key dimension, $Q K^\top$ has shape $(T, T) = (4, 4)$. **How many scalar entries does $Q K^\top$ have?**
+Four characters have a query and a key each, with 3 numbers in every one. $Q$ and $K$ have one row for each character. How many numbers are in $Q K^T$?
 </StepCheck>
 
-<Step title="Self vs. cross: same op, different bindings">
-A quick clarifier in case you read older transformer papers and got confused by encoder–decoder diagrams.
+<Step title="No peeking">
+In training, the model gets a whole text at once, and every row has to guess what comes next. For the b in `to be or`, that's the e. And there it is, one column to the right.
 
-- **Self-attention**: $Q$, $K$, $V$ all come from the same sequence. $X = X^{(\mathrm{src})}$, and the formula above is unchanged. This is what GPT-style decoder-only models use.
-- **Cross-attention**: $Q$ comes from one sequence, $K$ and $V$ from another. Used in encoder–decoder translation models, where the decoder's queries attend to the encoder's keys/values. Same equation, different argument bindings.
+<AttentionMatrixHeatmap client:visible show="mask" />
 
-The implementation is identical. The codepath is one function. Don't think of cross-attention as a different mechanism: think of it as the same `Attention(Q, K, V)` call with different inputs in two of its three slots. We will spend the rest of this module on self-attention because it is what a decoder-only transformer needs.
-</Step>
+With the mask off, the b gives most of its attention to a space that comes two characters later. A model that's allowed to do that learns to copy the answers. Then it has to write something of its own, and there's nothing there to copy.
 
-<Step title="Mask the future">
-At training time, a decoder-only language model wants every position to predict the *next* token from positions up to and including itself. So position $i$ must not be allowed to read positions $j > i$. The future is what we are trying to predict: leaking it would let the model memorize the answer.
+So the **mask** steps in before the softmax. Every score to the right of the diagonal is replaced by a number so low that it can't win anything. Switch the table to scores and you'll see them. Books write $-\infty$, and your model uses $-10^{30}$. Raise $e$ to the power of that and you get 0. Softmax then divides everything among the characters that are left.
 
-But at training time we *do* feed the entire $T$-length sequence into the layer in one forward pass. We don't recompute attention $T$ times for $T$ different prefixes. So the question is: how do you, in a single $\mathrm{softmax}(Q K^\top / \sqrt{d_k}) V$ call, force every row $i$ to ignore the positions $j > i$?
+```python
+later = torch.ones(T, T).triu(1) > 0
+scores[later] = -1e30
+answer = scores.softmax(-1) @ v
+```
 
-You add an upper-triangular mask of $-\infty$ to the scores *before* the softmax:
-
-$$
-M_{ij} = \begin{cases} 0 & j \le i \\ -\infty & j > i \end{cases}
-$$
-
-After softmax, $\exp(-\infty) = 0$, so every entry above the diagonal becomes a hard zero. The remaining entries renormalize across the unmasked positions, and each row is still a valid probability distribution.
-
-<AttentionMatrixHeatmap client:visible />
-
-Toggle the mask off and back on. Off: every query reads every key (this is what an encoder, like a BERT, does). On: every row's distribution lives only on the diagonal and below; the upper triangle is zeroed. The row sums on the right stay at 1.00 either way, because the masking happens *in score space*, not weight space.
-
-The same Q, K, V trains as a bidirectional encoder or as a causal decoder, depending on a single line of code: whether you add the mask. That is the whole architectural difference between BERT and GPT, and it lives in this one tensor.
+This is why a transformer trains so much faster than an RNN. An RNN has to read one character after the other. Here all 64 rows make their guess in the same pass, and none of them can see its own answer.
 </Step>
 
 <StepCheck
-  id="three-projections#causal-mask-future-weight-zero"
-  title="Inside the mask"
-  prompt="α = "
-  answer={0}
-  tolerance={0.0001}
-  hint="Causal mask sets j > i to −∞ in score-space. After softmax: 0."
+  id="three-projections#mask-then-share"
+  title="Mask, then share"
+  prompt="share ="
+  answer={0.5}
+  hint="Cross out what the second character isn't allowed to see. Which scores are left?"
+  why="The 5 and the 9 are gone, and what's left is a tie between 1 and 1. It doesn't matter how high the later scores were."
+  mistakes={{
+    0.25: "That splits it between all four. Two of them come later, so they get nothing.",
+    0.00032921: "That's the share with the 5 and the 9 still in the total. The mask takes them out before the softmax.",
+    0: "That's the share of the ones that come later. The first character came before, so it can be seen.",
+  }}
 >
-With the causal mask on at $T = 4$, **what is the value of the attention weight $\alpha_{2,3}$** (query at position 2 attending to key at position 3)?
+A text has four characters. The second one scores 1 with the first, 1 with itself, 5 with the third and 9 with the fourth. With the mask on, what share does it give to the first?
 </StepCheck>
 
-> **Aside on interpretability.** It is tempting to look at the heatmap above and read off "the model's reasoning." Don't. Jain and Wallace (NAACL 2019) showed that one can construct alternative attention distributions that yield the same predictions, and that attention is often uncorrelated with gradient-based feature importance. Wiegreffe and Pinter (EMNLP 2019) refined the picture but did not rescue the strong claim. Treat attention heatmaps as a *useful diagnostic*, not a *faithful explanation*.
+<StepCheck
+  id="three-projections#causal-mask-future-weight-zero"
+  title="One place further"
+  prompt="share ="
+  answer={0}
+  hint="What does the mask do to that score before the softmax sees it?"
+  why="The mask makes the score hugely negative, and $e$ to the power of that is 0. So nothing of the third character gets into the second one's answer."
+  mistakes={{
+    1: "The shares that are left add up to 1. This one isn't among them, because the third character comes later.",
+  }}
+>
+A model reads four characters with the mask on. What share of its attention does the second character give to the third?
+</StepCheck>
 
-<Step title="The bug nobody mentions out loud">
-There is something quietly broken about the operation you just built. Watch.
+<StepChoice
+  id="three-projections#mask-after-softmax"
+  title="In the wrong order"
+  single
+  hint="Softmax divides by a total. Which scores are in that total?"
+  why="The later scores were already in the total, so they took their cut before anyone crossed them out. And the little that's left over tells the character how high they were."
+>
+Somebody forgets the mask, runs the softmax over all the scores, and then sets the shares of all later characters to 0. What's wrong with that?
+
+<Choice why="The later scores still count in the total that softmax divides by, so the shares that are left come out too small.">Nothing, it's the same thing</Choice>
+<Choice correct>The shares that are left don't add up to 1</Choice>
+<Choice why="Their shares are 0, so none of their values get through. Look at what happened to the other shares.">The values of later characters still get blended in</Choice>
+</StepChoice>
+
+<Step title="Shuffle the letters">
+There's something odd about all this, and you can find it yourself. The space after `stop` is looking back at the word. These numbers are real too, from the first block of the model.
 
 <PermutationEquivarianceLab client:visible />
 
-Start with the chips in identity order $[a, b, c, d]$ and the positional encoding **off**. Tap any two chips to swap them. Notice the verdict: *outputs match permutation*. What's happening: when you swap positions $i$ and $j$ in $X$, the rows of $Q$, $K$, $V$ swap; the rows and columns of $Q K^\top$ swap; the softmax operates row-wise so it commutes with that swap; the final multiplication by $V$ produces an output that is just $\mathrm{Attention}(X)$ with the corresponding rows swapped.
+Without positions, no order changes anything. A letter takes its score and its value along wherever it goes, and a sum comes out the same in any order. To this head, `stop` and `pots` are the same four letters in a bag.
 
-Formally:
+(The letters inside the word get a small clue from the mask. The t in `stop` can see an s, and the t in `tops` can't. It isn't much to go on.)
 
-$$
-\mathrm{SelfAttn}(P X) \;=\; P\,\mathrm{SelfAttn}(X) \quad \text{for any permutation matrix } P.
-$$
+Switch the positions on and every order gets an answer of its own, because an s in first place is no longer the same as an s in last place. That matters a great deal. Take the positions out of the finished model, and its loss goes from 1.79 to 3.20. If all you know is how common each letter is, you get 3.35.
 
-That property is called **permutation equivariance**. It is *the* reason a transformer is fast and parallel: every position is processed identically, no recurrence, no fixed window. It is also the reason a transformer, in the form we have built so far, *literally cannot tell `dog bites man` from `man bites dog`*. The model has no notion of position. It operates over sets, not sequences.
+There are three ways to tell a model about positions. That's the next lesson.
 </Step>
 
 <StepCheck
   id="three-projections#permutation-equivariance-norm-zero"
-  title="Permutation equivariance, in one number"
-  prompt="‖Y′ − P · Y‖ = "
+  title="Swap two letters"
+  prompt="change ="
   answer={0}
-  tolerance={0.0001}
-  hint="With PE off, self-attention is permutation-equivariant: the output of the permuted input is exactly the permutation of the output."
+  hint="Which scores and which values go into the space's answer before the swap, and which ones after it?"
+  why="The same five characters get the same five shares, and the blend adds them up in another order. To tell the two words apart, the head has to know where each letter stands."
+  mistakes={{
+    1: "Something about the text did change. But the head only gets to see scores and values, and those are the same as before.",
+    2: "That's how many letters moved. How much did the sum change?",
+  }}
 >
-With positional encoding **off** and any permutation $P$ applied to the input, **what is $\|Y' - P\,Y\|$** (the difference between attention on the permuted input and the permutation of the original output)?
+A head with no positions reads the word "stop" and then a space. You swap the s and the p and let it read again. How much does each number in the space's answer change?
 </StepCheck>
-
-<Step title="The fix is the next lesson">
-Now flip positional encoding **on** in the widget and swap two chips. The verdict flips to *outputs do not match*. Adding position information to the inputs breaks the permutation equivariance, *on purpose*. We want the model to know that position 0 is the start of the sequence and position $T-1$ is the most recent token, because the meaning of a sentence depends on order.
-
-There are several ways to inject position. Sinusoidal encodings, learned absolute encodings, rotary encodings: each has a different geometry and a different trade-off. That's what the next lesson covers.
-
-The key thing to leave this lesson with: **positional encoding is not decoration.** It is the fix to a specific, named symptom: the fact that scaled dot-product attention, on its own, is blind to order. Once you have seen the bug, the patch is unsurprising.
-</Step>

@@ -1,8 +1,9 @@
 ---
 title: The cost and the cache
 module: m15-attention
-summary: Attention is O(T²·dₖ), the number that defines modern LLM economics. At inference, only the new token issues a query, so K and V for past tokens can be cached. That single trick converts streaming generation from cubic to quadratic in sequence length.
-estimatedMinutes: 10
+summary: To write one more character, a model reads the whole text again. Most of that work has been done before, so you can keep it. What's left still grows with the square of the length.
+transformer: "The model you'll train writes without a cache. It runs all 64 positions again for every character, and it's small enough that you won't mind. Past 64 characters a cache couldn't help it anyway, because every character moves up a position each time and gets a different row added."
+estimatedMinutes: 9
 order: 6
 prereqs:
   - multi-head-parallel-subspaces
@@ -13,87 +14,101 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import KvCacheTimeline from '../../components/demos/KvCacheTimeline.svelte';
 
-<Step title="Where the FLOPs actually go">
-The attention operation $\mathrm{softmax}(QK^\top / \sqrt{d_k}) V$ has three matmuls. Two of them (projecting $X$ into $Q, K, V$ and concat-then-$W_O$ at the end) cost $O(T \cdot d^2)$, the same as any linear layer. They are not the bottleneck.
+<Step title="Reading it all again">
+A model writes one character at a time. It reads the text so far, picks the next character, adds it to the end, and reads the text again. Every row below is one such step.
 
-The middle matmul ($QK^\top$) produces a $(T, T)$ matrix. Its cost is $O(T^2 \cdot d_k)$. So is the cost of multiplying that attention matrix by $V$. Both of them scale *quadratically in the sequence length*, regardless of model size.
+<KvCacheTimeline client:visible />
 
-That T² term is the reason context windows are expensive. Doubling the input length quadruples attention compute. Going from 2,048 tokens to 32,768 tokens is a 256× cost increase on this part of the model, at fixed model size. This is the central economics fact about transformers, and it is why "long context" is a research-frontier problem and not a free upgrade.
+After 12 steps without a cache, the model has read 78 characters, and 66 of them it had read before. All that came of it was the same numbers as last time. No character ever looks ahead, so a new one at the end can't change anything for those in front of it. You have the mask to thank for that.
+
+So keep what you'll need again. The new character brings its own query. From each of the earlier ones it needs the key, to score against, and the value, to blend. Store those two for every character in every block and you have a **KV cache**. K is for keys and V is for values.
+</Step>
+
+<StepChoice
+  id="cost-and-the-cache#what-is-not-kept"
+  title="What's missing?"
+  single
+  hint="Go through what the new character does. Which lists of the earlier characters does it use?"
+  why="An earlier character asked its question when it was the newest one. It has its answer, and nobody else ever uses its query."
+>
+A cache holds two lists for each earlier character, and leaves one out. Which one can it leave out?
+
+<Choice correct>The query</Choice>
+<Choice why="The new character's query has to be scored against every earlier character, and this is what it gets scored against.">The key</Choice>
+<Choice why="The answer is a blend, and this is what gets blended.">The value</Choice>
+</StepChoice>
+
+<StepCheck
+  id="cost-and-the-cache#kv-cache-speedup-1024"
+  title="One late step"
+  prompt="ratio ="
+  answer={1024}
+  hint="Count the characters that get read in this one step, first without a cache and then with one."
+  why="Without the cache it's all 1,024, and with it only the newest. Over the whole text it comes to 524,800 against 1,024, so about 512 times as many."
+  mistakes={{
+    512: "That's about right for the whole text, from the first step to the last. This is the last step only.",
+    512.5: "That's for the whole text, from the first step to the last. This is the last step only.",
+    1023: "That's how many of them had been read before. The newest one has to be read too.",
+  }}
+>
+A text is 1,024 characters long, and a model is about to write the next one. Without a cache it has to read the whole text again. With a cache it only reads the newest character. How many times as many characters does it read without one?
+</StepCheck>
+
+<Step title="What a cache can't fix">
+The new character still has to score against everyone. For the thousandth character that's a thousand scores, cache or no cache.
+
+Go back to the triangle with the cache for a moment. Every square in it, new or kept, is also a pair, a character and somebody it looks at. The cache saves you from reading the kept ones again, but each of them still gets a score. With $T$ characters there are
+
+$$
+\frac{T(T + 1)}{2}
+$$
+
+of them, and that grows with the square of $T$.
+
+This is what people mean when they say that attention is quadratic. It's the reason a model that reads whole books costs so much more than one that reads a page.
 </Step>
 
 <StepCheck
   id="cost-and-the-cache#doubling-T-quadratic-factor"
-  title="The quadratic"
-  prompt="factor = "
+  title="Twice as long"
+  prompt="ratio ="
   answer={4}
-  tolerance={0.01}
-  hint="Attention compute scales as T². Doubling T multiplies cost by 2² = 4."
+  tolerance={0.05}
+  hint="Twice as many characters do the looking. How much does each of them have to look at, on average?"
+  why="128 characters make 8,256 pairs, and $8{,}256 \div 2{,}080$ is 3.97. Twice as many look, and each has about twice as many to look at."
+  mistakes={{
+    2: "There are twice as many characters looking. Each of them also has about twice as many to look at.",
+    8: "That's twice, three times over. Two things double here, how many look and how many there are to look at.",
+  }}
 >
-**By what factor does attention compute grow when you double the sequence length $T$?**
+In a text of 64 characters there are 2,080 pairs of a character and one that it can look at, counting itself. About how many times as many pairs are there in a text of 128 characters?
 </StepCheck>
 
-<Step title="Memory matches compute">
-The attention matrix itself is $(T, T)$, that's $T^2$ floats, per head, per layer. At $T = 4096$, $h = 32$, $L = 32$, with 16-bit floats, this is roughly:
+<Step title="How bad is it?">
+For your model, not bad at all. Sending one character through all four blocks takes about 197,000 multiplications before it looks at anyone. Each character it looks at adds 512 more, for the scores and the blends of all 16 heads. So even the last of your 64 characters spends far less on looking than on everything else. It would have to look at 384 characters before the two were even.
 
-$$
-4096 \times 4096 \times 32 \times 32 \times 2 \;\text{bytes} \;\approx\; 34 \text{ GB}
-$$
+Bigger models read pieces of words, called tokens, and everything else costs more in them too. With 4,096 numbers for each token, the two are even at about 25,000 tokens, which is some 70 pages of a book. After that, looking is what you pay for.
 
-That number does not fit on a single H100 alongside the model weights and the KV cache. This is why long-context inference uses tricks like FlashAttention (which never materializes the full $T \times T$ matrix in DRAM) or sliding-window attention (which sparsifies it). They are direct, named responses to the memory part of the same $T^2$ bottleneck.
-
-For our purposes (a single attention layer at modest $T$) we don't need those tricks yet. But the *reason* they exist sits in the line above: attention's memory cost equals its FLOP cost, both quadratic, both ugly.
-</Step>
-
-<Step title="Inference has a structural shortcut">
-At inference time, a transformer generates one token at a time. Step 1 produces token 1 from the prompt; step 2 takes the prompt + token 1 and produces token 2; step 3 takes prompt + tokens 1–2 and produces token 3. And so on.
-
-A naive implementation would re-run the entire prefix through the model at every step, recomputing $K$, $V$ for tokens $0 \ldots t-1$ at step $t$, even though those rows haven't changed since the last step. The total cost across $T$ steps would be $O(T^3)$, cubic. At $T = 1024$ that's already a billion-FLOP wall per layer, per head, per inference token.
-
-Here is the structural observation that fixes it: at step $t$, only the *new* token issues a query. All past tokens have already been "spoken to" and never query again. So we never need their queries. We do, however, need their keys and values; every new query has to score against all past keys and read against all past values. But $K$ and $V$ for past tokens *don't change* once those tokens have been emitted.
-
-So cache them. Compute $K$ and $V$ for each token *once*, when it's emitted, and stash both in memory. On every subsequent step, reuse the cached rows instead of recomputing them.
-
-<KvCacheTimeline client:visible />
-
-Step the generator a few times with **cache on**. Each token's K and V are computed once (yellow flash on first appearance) and stay filled. Now flip to **cache off** and step it. Every previous column flashes coral every step; that work is being paid for, repeatedly, at every new token. The cumulative work counters at the bottom diverge fast.
+The cache isn't free either. It has to sit in memory for as long as you're writing, and every character makes it longer.
 </Step>
 
 <StepCheck
-  id="cost-and-the-cache#kv-cache-speedup-1024"
-  title="Speedup at 1024 tokens"
-  prompt="ratio ≈ "
-  answer={1024}
-  tolerance={50}
-  hint="Without cache: O(T³). With cache: O(T²). Ratio: T. At T = 1024, ratio ≈ 1024."
+  id="cost-and-the-cache#size-of-the-cache"
+  title="How big is it?"
+  prompt="numbers ="
+  answer={32768}
+  hint="Start with one character in one block. How many numbers does it leave behind there?"
+  why="A character leaves 64 + 64 numbers in each block, so 512 in all four, and there are 64 characters. In a big model the same sum comes to gigabytes for every person it's talking to."
+  mistakes={{
+    16384: "That's only the keys, or only the values. The cache needs both.",
+    8192: "That's one block. Every block has keys and values of its own.",
+    49152: "That counts the queries as well. Nobody needs those again.",
+    512: "That's what one character leaves behind. There are 64 of them.",
+  }}
 >
-Generating 1024 tokens autoregressively, **what is the order-of-magnitude speedup ratio of cache-on vs cache-off**? Round to the nearest power of 2.
+A model has 4 blocks. In each block, every character gets a key of 64 numbers and a value of 64 numbers, counting all heads together. How many numbers are in the cache after 64 characters?
 </StepCheck>
-
-<Step title="What you trade for the speedup">
-The cache stores $2 \cdot L \cdot T \cdot d$ floats per inference batch (keys and values, every layer, every position, every model dimension). For a 32-layer model with $d = 4096$ at $T = 4096$ in bf16, that's roughly:
-
-$$
-2 \cdot 32 \cdot 4096 \cdot 4096 \cdot 2 \,\text{bytes} \;\approx\; 2.1 \text{ GB}
-$$
-
-Per request. That number is real money in a serving system: it limits how many concurrent users one GPU can hold in memory, and it grows linearly with both $T$ and model depth.
-
-So the trade is *memory for compute*. You commit GB of KV-cache memory to avoid recomputing $T \cdot d$ FLOPs of K, V projections per step. Every production inference engine (vLLM, TensorRT-LLM, your favorite chat product) does this trade. There is no plausible alternative for streaming generation at scale.
-</Step>
-
-<Step title="Where you are">
-You have built every piece of the attention layer, from first principles, in six lessons:
-
-- **Soft dictionary lookup:** the operation, in scalar form, on one query.
-- **Why √dₖ:** the variance-fix that keeps softmax from saturating at scale.
-- **Three projections of the same X:** Q, K, V; matrix form; causal mask.
-- **Position, three ways:** sinusoidal, learned absolute, RoPE.
-- **Multi-head, parallel subspaces:** same budget, structural diversity.
-- **The cost and the cache:** T² is the bill, KV-cache is how you pay it.
-
-What ships in M16 is the *transformer block*: take this attention layer, wrap it in a residual connection, normalize at the right point, follow it with a position-wise MLP, and stack the result $N$ times. None of those four pieces is conceptually new; you've already built every one of them in earlier modules. The work in M16 is composition, not discovery.
-
-You are one layer of glue away from a real transformer.
-</Step>

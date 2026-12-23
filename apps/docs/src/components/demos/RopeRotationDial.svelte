@@ -1,291 +1,138 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Vector, Circle, Text } from 'svelte-mafs';
+  /**
+   * RoPE on one pair of numbers. Every position turns the query or key that
+   * stands there by another 30°, so the score depends on how far apart the two
+   * are and on nothing else.
+   */
+  import { Circle, Mafs, Tex, Text, Vector, type Vec2 } from 'svelte-mafs';
+  import { onCircle } from './angles';
+  import { apply, clamp, fmt, rotation } from './row-vectors';
 
-  // Fixed query and key (un-rotated). Visual values: far enough from the
-  // origin that rotation traces a clear arc, not symmetric so direction
-  // matters.
-  const q0 = [1.4, 0.3] as const;
-  const k0 = [1.0, 1.0] as const;
+  const POSITIONS = 12;
+  const DEGREES = 30;
+  const radians = (degrees: number): number => (degrees * Math.PI) / 180;
+  // Set up so that the score is highest two positions back.
+  const Q = onCircle(radians(10), 2);
+  const K = onCircle(radians(70), 1.5);
 
-  // Frequency: 45° per position step. In a real transformer this would be
-  // 1/10000^(2i/d) and tiny; we exaggerate for visibility.
-  const THETA = Math.PI / 4;
-  const POS_MAX = 8;
+  let back = $state(1);
+  let at = $state(2);
+  const keyAt = $derived(at - back);
 
-  let m = $state(1);
-  let n = $state(3);
+  const q = $derived(apply(Q, rotation(radians(DEGREES * at))));
+  const k = $derived(apply(K, rotation(radians(DEGREES * keyAt))));
+  const score = $derived(q[0] * k[0] + q[1] * k[1]);
 
-  function rotate([x, y]: readonly [number, number], a: number) {
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    return [c * x - s * y, s * x + c * y] as const;
-  }
+  /** Beyond the tip of the arrow. */
+  const beyond = (p: Vec2, gap = 0.32): Vec2 => {
+    const size = Math.hypot(...p);
+    return [(p[0] * (size + gap)) / size, (p[1] * (size + gap)) / size];
+  };
 
-  const qm = $derived(rotate(q0, m * THETA));
-  const kn = $derived(rotate(k0, n * THETA));
-
-  const dotOriginal = $derived(q0[0] * k0[0] + q0[1] * k0[1]);
-  const dotRotated = $derived(qm[0] * kn[0] + qm[1] * kn[1]);
-
-  // The relative-only property: q_m · k_n depends only on (n - m).
-  // Fix a reference offset = (n - m) at the same value but with different
-  // absolute positions, and show the same number comes out.
-  const offset = $derived(n - m);
-  const refDot = $derived.by(() => {
-    // Use absolute positions (0, offset). Rotated q_0 is just q_0.
-    const ref_qm = rotate(q0, 0);
-    const ref_kn = rotate(k0, offset * THETA);
-    return ref_qm[0] * ref_kn[0] + ref_qm[1] * ref_kn[1];
+  const corner = $derived.by((): string => {
+    const [from, to] = [Math.atan2(k[1], k[0]), Math.atan2(q[1], q[0])];
+    const between = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    if (Math.abs(between) < 0.01) return '';
+    const [a, b] = [onCircle(from, 0.6), onCircle(to, 0.6)];
+    return `M${a[0]} ${a[1]}A0.6 0.6 0 0 ${between > 0 ? 1 : 0} ${b[0]} ${b[1]}`;
   });
 
-  function shiftBoth(d: number) {
-    const newM = m + d;
-    const newN = n + d;
-    if (newM >= 0 && newM <= POS_MAX && newN >= 0 && newN <= POS_MAX) {
-      m = newM;
-      n = newN;
-    }
-  }
-
-  const fmt = (n: number) => (Math.abs(n) < 0.005 ? '0.00' : n.toFixed(3));
+  /** The query has to stay where there is still a character that far back. */
+  const keepBoth = (): void => {
+    at = Math.max(at, back);
+  };
+  const share = $derived(50 * clamp(score / 3, -1, 1));
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <label class="ctrl">
-      <span class="ctrl-label">m (query position)</span>
-      <input
-        type="range"
-        min="0"
-        max={POS_MAX}
-        step="1"
-        bind:value={m}
-        aria-label="query position m"
-      />
-      <output class="ctrl-val">{m}</output>
-    </label>
-    <label class="ctrl">
-      <span class="ctrl-label">n (key position)</span>
-      <input
-        type="range"
-        min="0"
-        max={POS_MAX}
-        step="1"
-        bind:value={n}
-        aria-label="key position n"
-      />
-      <output class="ctrl-val">{n}</output>
-    </label>
-    <div class="shift">
-      <span class="ctrl-label">shift both</span>
-      <button type="button" class="seg-btn" onclick={() => shiftBoth(-1)} disabled={m <= 0 || n <= 0}>−1</button>
-      <button type="button" class="seg-btn" onclick={() => shiftBoth(1)} disabled={m >= POS_MAX || n >= POS_MAX}>+1</button>
+  <p class="try">Slide both along the text. Does the score move? Then find the distance that scores highest.</p>
+
+  <div class="strip" aria-hidden="true">
+    {#each { length: POSITIONS } as _, i (i)}
+      <span class={['cell', { q: i === at }]}>{#if i === at}<Tex math="q" />{/if}</span>
+      <span class={['cell', { k: i === keyAt }]}>{#if i === keyAt}<Tex math="k" />{/if}</span>
+      <span class="number">{i}</span>
+    {/each}
+  </div>
+
+  <div class="both">
+    <div class="stage">
+      <Mafs width={340} height={340} viewBox={{ x: [-2.5, 2.5], y: [-2.5, 2.5] }} label="The query and the key as arrows, each turned by its position">
+        <Circle center={[0, 0]} radius={2} color="var(--ink-sea)" opacity={0.25} weight={1} />
+        <Circle center={[0, 0]} radius={1.5} color="var(--ink-red)" opacity={0.25} weight={1} />
+        <path d={corner} class="corner" />
+        <Vector tail={[0, 0]} tip={k} color="var(--ink-red)" weight={3} />
+        <Vector tail={[0, 0]} tip={q} color="var(--ink-sea)" weight={3} />
+        <Text x={beyond(q)[0]} y={beyond(q)[1]} latex="q" color="var(--ink-sea-text)" size={18} />
+        <Text x={beyond(k)[0]} y={beyond(k)[1]} latex="k" color="var(--ink-red-text)" size={18} />
+      </Mafs>
     </div>
-  </div>
 
-  <div class="stage">
-    <Mafs width={560} height={360} viewBox={{ x: [-2, 2], y: [-2, 2] }}>
-      <Coordinates.Cartesian />
-
-      <Circle center={[0, 0]} radius={Math.hypot(q0[0], q0[1])} color="var(--ink-red)" weight={1} fillOpacity={0} strokeOpacity={0.25} />
-      <Circle center={[0, 0]} radius={Math.hypot(k0[0], k0[1])} color="var(--ink-sea)" weight={1} fillOpacity={0} strokeOpacity={0.25} />
-
-      <Vector tail={[0, 0]} tip={[q0[0], q0[1]]} color="var(--ink-red)" weight={1.5} opacity={0.35} />
-      <Vector tail={[0, 0]} tip={[k0[0], k0[1]]} color="var(--ink-sea)" weight={1.5} opacity={0.35} />
-
-      <Vector tail={[0, 0]} tip={[qm[0], qm[1]]} color="var(--ink-red)" weight={3} />
-      <Vector tail={[0, 0]} tip={[kn[0], kn[1]]} color="var(--ink-sea)" weight={3} />
-
-      <Text x={qm[0] * 1.18} y={qm[1] * 1.18} color="var(--ink-red)" size={14} latex="q_m" />
-      <Text x={kn[0] * 1.22} y={kn[1] * 1.22} color="var(--ink-sea)" size={14} latex="k_n" />
-    </Mafs>
-  </div>
-
-  <div class="readout">
-    <dl class="dots">
-      <div class="row dim">
-        <dt><em>q</em>·<em>k</em> <span class="muted">(unrotated)</span></dt>
-        <dd>{fmt(dotOriginal)}</dd>
-      </div>
-      <div class="row hot">
-        <dt><em>q</em><sub>m</sub>·<em>k</em><sub>n</sub> <span class="muted">(rotated)</span></dt>
-        <dd>{fmt(dotRotated)}</dd>
-      </div>
-      <div class="row check">
-        <dt>same offset reference (m=0, n={offset})</dt>
-        <dd>{fmt(refDot)}</dd>
-      </div>
-    </dl>
-
-    <div class="verdict" data-state={Math.abs(dotRotated - refDot) < 1e-9 ? 'ok' : 'broken'}>
-      <span class="verdict-icon">{Math.abs(dotRotated - refDot) < 1e-9 ? '✓' : '✗'}</span>
-      <span class="verdict-text">
-        rotated dot product depends only on <em>n − m</em> = {offset}
-      </span>
+    <div class="side">
+      <label>
+        <span>Slide both along</span>
+        <input type="range" min={back} max={POSITIONS - 1} bind:value={at} aria-valuetext="query at position {at}, key at position {keyAt}" />
+      </label>
+      <label>
+        <span>How far back the key is <b>{back}</b></span>
+        <input type="range" min="0" max="5" bind:value={back} oninput={keepBoth} />
+      </label>
+      <ul>
+        <li class="sea"><Tex math="q" /> turned {at} × {DEGREES}° = <b>{at * DEGREES}°</b></li>
+        <li class="red"><Tex math="k" /> turned {keyAt} × {DEGREES}° = <b>{keyAt * DEGREES}°</b></li>
+      </ul>
+      <p class="score" role="status">Score <strong>{fmt(score, 2)}</strong></p>
+      <div class="meter" aria-hidden="true"><i style:left="{50 + Math.min(0, share)}%" style:width="{Math.abs(share)}%"></i></div>
     </div>
   </div>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.85rem;
-  }
-  .ctrl {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-  }
-  .ctrl-label {
-    color: var(--site-fg-muted);
-    font-weight: 600;
-  }
-  .ctrl input[type='range'] {
-    width: 140px;
-    accent-color: var(--ink-sea);
-  }
-  .ctrl-val {
-    min-width: 1.5rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-    color: var(--site-fg);
-  }
-  .shift {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .seg-btn {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    background: transparent;
-    color: var(--site-fg-muted);
-    padding: 0.3rem 0.6rem;
-    border-radius: 8px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    cursor: pointer;
-  }
-  .seg-btn:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-  .seg-btn:not(:disabled):hover {
-    background: color-mix(in srgb, var(--site-fg) 5%, transparent);
-  }
+  .strip { display: grid; grid-template-rows: 2rem 2rem auto; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: column; gap: 3px; }
+  .cell { display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--site-surface); }
+  .cell.q { background: var(--ink-sea-text); color: var(--on-ink); }
+  .cell.k { background: var(--ink-red-text); color: var(--on-ink); }
+  .number { color: var(--site-fg-muted); font-size: 0.8125rem; text-align: center; font-variant-numeric: tabular-nums; }
 
+  .both { display: grid; gap: 0.9rem 1.5rem; }
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
+  .stage :global(svg) { display: block; width: 100%; max-width: 21rem; height: auto; margin: 0 auto; }
+  .corner { fill: none; stroke: var(--site-fg); stroke-width: 2; vector-effect: non-scaling-stroke; }
 
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-  }
-  .dots {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-  }
-  .dots .row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding: 0.4rem 0.7rem;
-    border-radius: 10px;
-    border-left: 3px solid var(--site-fg-muted);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-  }
-  .dots .row.dim {
-    opacity: 0.7;
-  }
-  .dots .row.hot {
-    border-left-color: var(--ink-sea);
-    background: color-mix(in srgb, var(--ink-sea) 8%, transparent);
-  }
-  .dots .row.check {
-    border-left-color: var(--ink-sun);
-    background: color-mix(in srgb, var(--ink-sun) 12%, transparent);
-  }
-  .dots dt em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
-  }
-  .dots dt .muted {
-    color: var(--site-fg-muted);
-    font-size: 0.8rem;
-    margin-left: 0.3rem;
-  }
-  .dots dd {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: var(--site-fg);
-  }
+  .side { display: grid; align-content: center; gap: 0.75rem; }
+  label { display: grid; gap: 0.25rem; font-weight: 600; }
+  label b { margin-left: 0.4rem; }
+  b, strong { font-variant-numeric: tabular-nums; }
+  input { width: 100%; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { margin: 0; line-height: 1.7; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  .score { display: flex; align-items: baseline; gap: 0.6rem; font-weight: 600; }
+  strong { color: var(--ink-teal-text); font-size: 1.6rem; line-height: 1.2; }
+  .meter { position: relative; height: 12px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--site-fg) 10%, transparent); }
+  /* Where zero is. */
+  .meter::after { content: ''; position: absolute; inset: -4px auto -4px calc(50% - 1px); width: 2px; background: var(--site-fg-muted); }
+  .meter i { position: absolute; inset-block: 0; background: var(--ink-teal); }
 
-  .verdict {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.8rem;
-    border-radius: 12px;
-    border-left: 3px solid var(--site-fg-muted);
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-  }
-  .verdict[data-state='ok'] {
-    border-left-color: var(--cta-hover);
-    background: color-mix(in srgb, var(--cta-hover) 10%, transparent);
-  }
-  .verdict[data-state='ok'] .verdict-icon {
-    color: var(--cta-hover);
-  }
-  .verdict-icon {
-    font-weight: 700;
-    width: 1.2rem;
-    text-align: center;
-  }
-  .verdict em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 600;
+  @media (min-width: 640px) {
+    .both { grid-template-columns: 21rem minmax(0, 1fr); }
   }
 </style>

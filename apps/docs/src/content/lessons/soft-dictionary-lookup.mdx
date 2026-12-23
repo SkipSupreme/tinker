@@ -1,7 +1,8 @@
 ---
 title: Soft dictionary lookup
 module: m15-attention
-summary: A hash table maps a query to one entry. A soft hash table returns every entry, weighted by similarity. Replace argmax with softmax and the lookup becomes differentiable. That's attention; the rest of this module is plumbing.
+summary: An ordinary lookup finds one key and hands you one value. Attention hands you a little of every value, and more from the keys that fit what you asked for.
+transformer: "This lookup is how a character finds out what came before it. The model has 16 of them, called heads, four in each block. Every head gives every character 16 numbers, blended from the characters it looked at."
 estimatedMinutes: 13
 order: 1
 prereqs:
@@ -20,98 +21,170 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import QkVectorPlayground from '../../components/demos/QkVectorPlayground.svelte';
 
-<Step title="What every previous model couldn't do">
-The bigram knew one character. The Bengio MLP knew $k$ characters. The RNN tried to know everything in a single carrying vector and faded after about ten characters. None of these models can *look up* anything from earlier in the sequence on demand. Each one is forced to compress the past into a fixed-size container before getting to use it.
+<Step title="Look it up">
+The RNN carried one vector and wrote over it at every character. By the end of a long line, the name at the start of it was mostly gone.
 
-What we want is something different: at each position, given the current state, *go back and read the parts of the past that are relevant*. Not all of it. Not the most recent $k$ tokens. The relevant parts.
+So don't write over anything. Let every character keep a vector of its own, and let the one you're on look back at all of them and take what it needs.
 
-That's a lookup.
-</Step>
+Python already knows how to look things up:
 
-<Step title="Hard lookup is dead in the water">
-The lookup operation we know from code is a hash table. Compute a query, hash it, get the matching entry. Trouble is that exact matching is *brittle and non-differentiable*. Two queries that are nearly identical can return totally different entries. There's no gradient telling us "this query was almost right."
+```python
+house = {"Romeo": "Montague",
+         "Juliet": "Capulet"}
+house["Juliet"]  # Capulet
+```
 
-For a learnable model we need something gentler. The first instinct is `argmax`: find the key most aligned with the query, return its value. The score for key $j$ is the dot product $q\cdot k_j$: large when they point the same way, small when they don't. Argmax picks the largest.
+The names are the **keys**, the houses behind them are the **values**, and the name you ask for is the **query**. It has to match a key letter for letter.
 
-<QkVectorPlayground client:visible />
+Two vectors hardly ever match exactly. But a dot product tells you how well two arrows agree, so score every key against the query and take the value behind the best one. Here there are two keys, $k_1$ with a 10 behind it and $k_2$ with a 20.
 
-Set the toggle to **hard** and drag the red query around. Whichever key has the larger dot product wins; the output snaps to that key with no contribution from the other one. The yellow output vector teleports between $k_1$ and $k_2$ as you cross the boundary.
+<QkVectorPlayground client:visible show="hard" />
 
-That snap is the problem. The score is continuous in $q$, but the output is a step function in the score, and a step function has zero gradient almost everywhere. The model can't learn through it.
-</Step>
-
-<Step title="Replace argmax with softmax">
-Switch the toggle to **soft**. Now every key contributes to the output, weighted by how aligned it is with the query.
-
-Compute the score $s_j = q\cdot k_j$ for each key. Apply softmax across the scores to get a probability distribution $\alpha$ over keys: a vector of weights that sum to 1, with the largest weight on the key most aligned with $q$. The output is the corresponding weighted sum of values:
-
-$$
-o = \sum_{j} \alpha_j \, v_j
-\qquad
-\alpha_j = \frac{\exp(q\cdot k_j)}{\sum_{j'} \exp(q\cdot k_{j'})}
-$$
-
-Drag $q$ toward $k_1$ and the bar shifts mass to position 1. Drag it between the two keys and the bar splits. The yellow output vector slides smoothly between $k_1$ and $k_2$, with no snap.
-
-This is differentiable. We can train it.
-
-(In the widget, the values are the keys themselves: $v_j = k_j$. That's the self-attention setup we'll formalize two lessons from now. For now just notice the operation: query, score, softmax, weighted sum.)
+No 15, then. The answer is 10 on one side of the edge and 20 on the other, and it jumps when you cross.
 </Step>
 
 <StepCheck
-  id="soft-dictionary-lookup#single-query-attention-output"
-  title="Hand-compute one query"
-  prompt="o = "
-  answer={12.69}
-  tolerance={0.05}
-  hint="Scores are q·k₁ = 1 and q·k₂ = 0. Softmax of (1, 0) is (e/(e+1), 1/(e+1)) ≈ (0.731, 0.269). Output = 0.731·10 + 0.269·20."
+  id="soft-dictionary-lookup#hard-lookup-slope"
+  title="Give it a nudge"
+  prompt="change ="
+  answer={0}
+  hint="Which key wins before the nudge, and which one wins after it?"
+  why="The same key wins both times, so the answer is 20 both times. That's a slope of 0, and gradient descent has nothing to go on. This lookup works, and it can't learn."
+  mistakes={{
+    0.1: "That's how much the winning score changed. The answer is the value behind that key.",
+    0.2: "That's how much further ahead the winner is now. It was already winning, so what does that do to the value you get?",
+  }}
 >
-For $q = (1, 0)$, keys $k_1 = (1, 0)$ and $k_2 = (0, 1)$, and *scalar* values $v_1 = 10$, $v_2 = 20$, **what is the attention output?**
+A lookup gives you the value behind the key with the highest score. The scores are 3.1 and 1.2, and the answer is 20. Then you nudge the query a little, and the scores become 3.2 and 1.1.
 
-Skip the $\sqrt{d_k}$ scale for this example; we'll motivate it next lesson.
+How much does the answer change?
 </StepCheck>
 
-<Step title="Three roles, one kind of object">
-Three names for vectors that play different roles in this lookup:
+<Step title="Take a bit of both">
+This time nobody wins outright. Each key gets a **share**, and the answer is a blend of both values.
 
-- **Query** $q$: *what am I looking for?* The thing matched against the keys.
-- **Key** $k_j$: *what do I advertise?* The thing the query is matched against.
-- **Value** $v_j$: *what do I deliver if matched?* The payload returned, weighted by the match.
+<QkVectorPlayground client:visible show="soft" />
 
-These are three labels for the *same kind of object*. They're vectors. In the self-attention layer we'll build two lessons from now they'll all be different linear projections of the *same* input sequence: same source, three different views. For now we just have to remember which role each plays.
-</Step>
+Now it slides. A small nudge to the query makes a small change to the answer, so there's a slope to follow, and this lookup can learn.
 
-<Step title="The single-query equation">
-The full single-query attention, with a placeholder for one detail we'll patch next lesson:
+The shares come from softmax, which turned scores into chances in Module 9. Raise $e$ to the power of each score, then divide by the total. Weigh each value by its share, add them up, and that's the answer:
 
 $$
-\boxed{\;o \;=\; \sum_{j=1}^{T} \alpha_j \, v_j,\qquad \alpha_j \;=\; \frac{\exp(q\cdot k_j / \sqrt{d_k})}{\sum_{j'} \exp(q\cdot k_{j'} / \sqrt{d_k})}\;}
+\text{answer} = p_1 v_1 + p_2 v_2
 $$
 
-That's all of attention. Two lines.
+A long query is pickier than a short one. It makes the scores bigger and the gaps between them wider, and gaps are all that softmax cares about. That's how you got past 19.5.
 
-Everything else in this module (Q, K, V matrices, multi-head, masking, positional encoding, KV cache) is plumbing around those two lines. The $\sqrt{d_k}$ in the denominator we'll motivate next lesson; today's widget left it out because at $d_k = 2$ it doesn't matter much. But the rest of the formula is the operation in full generality.
-
-Re-read the boxed equation until it feels inert. We're going to build everything from it.
-</Step>
-
-<Step title="Uniform attention is just averaging">
-Notice what happens when all the scores $q\cdot k_j$ are equal. Softmax of equal values is uniform: $\alpha_j = 1/T$ for every $j$. The output is the *unweighted average* of the values.
-
-Uniform attention is the same as "just take the mean." That's not useless. That's the running-average baseline an RNN's hidden state was trying to be a smarter version of. Attention contains running-mean as a special case, and gives the model a *learned, differentiable* way to deviate from it.
-
-When the query points strongly toward one key, attention picks that value. When the query is neutral, attention falls back to the average. The same operation handles both extremes and every blend in between. There is no separate "averaging mode" and "selecting mode"; there is one operation, parameterized by a continuous distribution $\alpha$.
+You've now seen attention. A query, some keys, a value behind each key, and a blend. The shares say how much attention the query pays to each key. The rest of this module is about where the queries, keys and values come from, and what goes wrong when there are a lot of them.
 </Step>
 
 <StepCheck
   id="soft-dictionary-lookup#uniform-attention-three-keys"
-  title="The uniform-scores case"
-  prompt="α_j = "
-  answer={0.333}
-  tolerance={0.005}
-  hint="Softmax of T equal scores is 1/T per position. Here T = 3."
+  title="Nobody stands out"
+  prompt="share ="
+  answer={0.3333}
+  tolerance={0.004}
+  hint="Softmax only looks at the gaps between the scores. How wide are they here?"
+  why="There are no gaps, so everyone gets a third, and the answer is the plain average of the three values. An untrained model starts out very close to that, because its scores all start close to 0."
+  mistakes={{
+    2.5: "That's the score. The three shares have to add up to 1.",
+    1: "All of them can't get everything. The three shares have to add up to 1.",
+  }}
 >
-With $T = 3$ keys and all scores equal, **what is the attention weight assigned to each key?**
-
-Round to three decimal places.
+A query scores 2.5 with each of three keys. What share does each key get?
 </StepCheck>
+
+<StepCheck
+  id="soft-dictionary-lookup#single-query-attention-output"
+  title="All of it by hand"
+  prompt="answer ="
+  answer={12.69}
+  tolerance={0.05}
+  hint="Start with the two scores, which are dot products. Then softmax turns them into shares."
+  why="The scores are 1 and 0, so the shares are $2.718 \div 3.718 = 0.731$ and $1 \div 3.718 = 0.269$. The blend is $0.731 \times 10 + 0.269 \times 20$."
+  mistakes={{
+    10: "That's the value behind the best key. The other key gets a share too.",
+    15: "That splits it down the middle. The scores are 1 and 0, so the first key gets more than half.",
+    17.31059: "Your shares are right, but they're on the wrong values. The bigger share goes with the first key, and that one has the 10.",
+  }}
+>
+The query is $[1, 0]$. The first key is $[1, 0]$, with the value 10. The second key is $[0, 1]$, with the value 20.
+
+What is the answer? ($e^1$ is about 2.718, and $e^0$ is 1.)
+</StepCheck>
+
+<Step title="Back to the cat">
+In Module 7 every character of "cat" had a query and a key, and you worked out how t scores them: 5 for c, 4 for a and 3 for itself. Turning those scores into percentages had to wait.
+
+It doesn't have to wait any more.
+</Step>
+
+<StepCheck
+  id="soft-dictionary-lookup#share-of-c"
+  title="Finish the row"
+  prompt="share ="
+  answer={0.665}
+  tolerance={0.006}
+  hint="It's softmax again. What do you divide by?"
+  why="The total is $148.4 + 54.6 + 20.1 = 223.1$, and $148.4 \div 223.1$ is 0.665. The a gets 0.245, and t keeps 0.090 for itself."
+  mistakes={{
+    '5/12': "That's 5 out of 12, which shares out the scores themselves. Take $e$ to the power of each one first.",
+    1: "That's the lookup that jumps. In this one a and t get something too.",
+  }}
+>
+The character t scores 5 with c, 4 with a and 3 with itself. What share of its attention goes to c? ($e^5$ is about 148.4, $e^4$ is 54.6 and $e^3$ is 20.1.)
+</StepCheck>
+
+<Step title="Values are lists">
+So far every value has been a single number. In the model it's a list of 16, and nothing else changes. Each share weighs a whole list, and then you add the lists up.
+
+Say our three characters have these values, with two numbers each:
+
+| | share | value |
+|---|---|---|
+| c | 0.665 | $[4, 0]$ |
+| a | 0.245 | $[0, 8]$ |
+| t | 0.090 | $[2, 2]$ |
+
+What t ends up with is another list of two numbers. It's mostly c, with some a in it and a trace of t.
+</Step>
+
+<StepCheck
+  id="soft-dictionary-lookup#blend-two-lists"
+  title="What does t get?"
+  prompt="number ="
+  answer={2.84}
+  tolerance={0.005}
+  hint="You only need the first number of each value. There are three of them, and each has its own share."
+  why="c brings $0.665 \times 4 = 2.66$, a brings nothing, and t brings $0.090 \times 2 = 0.18$. Together that's 2.84. The second number works the same way and comes to 2.14."
+  mistakes={{
+    2.66: "That leaves out t's own value. It gets a share of 0.090, and its first number is a 2.",
+    2.14: "That's the second number of the answer.",
+    2: "That's the plain average of 4, 0 and 2. Weigh each of them by its share.",
+  }}
+>
+The character t gives 0.665 of its attention to c, 0.245 to a and 0.090 to itself. The value of c is $[4, 0]$, the value of a is $[0, 8]$ and the value of t is $[2, 2]$.
+
+What is the first number of the answer that t gets?
+</StepCheck>
+
+<Step title="In code">
+```python
+q = np.array([2, 1])    # t asks
+K = np.array([[1, 3],   # c
+              [2, 0],   # a
+              [1, 1]])  # and t itself
+V = np.array([[4, 0], [0, 8], [2, 2]])
+
+scores = q @ K.T        # [5, 4, 3]
+e = np.exp(scores)
+p = e / e.sum()         # the shares
+p @ V                   # [2.84, 2.14]
+```
+
+You know that last line. A row times a matrix blends the rows of the matrix, and you've been reading `x @ W` that way since Module 7.
+
+What's new is whose rows they are. In a layer, the rows of $W$ are weights. Here every row belongs to a different character, so this is how something that c knows gets to t.
+
+In the model you'll train, attention is the only place where that happens. Everything else works on one character at a time.
+</Step>

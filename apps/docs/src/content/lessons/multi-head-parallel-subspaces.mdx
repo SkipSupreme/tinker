@@ -1,94 +1,129 @@
 ---
-title: 'Multi-head: parallel subspaces, same budget'
-summary: A single attention head averages; that's its job. Several heads, run in parallel on disjoint subspaces of the same model dimension, give the layer a way to attend in several different patterns at once. Same total parameters, same total FLOPs, structural diversity for free.
+title: Four heads are better than one
 module: m15-attention
-estimatedMinutes: 10
+summary: One head can only split its attention one way. So a block has several, each with its own 16 numbers, and together they cost no more than one big head.
+transformer: "Each of the 4 blocks has 4 heads. A head works with 16 of the 64 numbers in each query, key and value, and a 64 × 64 table mixes the four answers. That makes 16,384 weights a block, and in total about a third of the model."
+estimatedMinutes: 9
 order: 5
 prereqs:
   - position-three-ways
 conceptsCovered:
   - multi-head-split
   - multi-head-concat-and-Wo
+  - attention-not-explanation
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import MultiHeadSplitter from '../../components/demos/MultiHeadSplitter.svelte';
 
-<Step title="A single head only does one thing">
-The attention layer you have built so far computes one weighted average per query. That weighted average can emphasize different keys for different queries, but the *kind* of relationship it captures (syntactic agreement? coreference? long-range topic? next-token continuation?) is one fixed thing per layer.
+<Step title="Four ways to look">
+A head hands out its attention once. If 90% goes to the last space, there's only 10% left for everything else. But a character has more than one thing to find out, so a block gives it four heads, and they all look at the same time.
 
-Trained transformers, when probed, turn out to want several attention patterns at once. One head specializes in attending to the previous token. Another tracks subject-verb agreement. Another keeps an eye on the start-of-sequence token. A single head can't do all of these simultaneously because softmax is a *single* probability distribution per query.
-
-The fix is to run several attention heads in parallel, each operating on a different subspace of the same input.
-</Step>
-
-<Step title="Reshape, don't widen">
-Take the model dimension $d$ and split it into $h$ equal chunks of width $d_k = d / h$. Each chunk is one head's working subspace.
-
-$$
-X \in \mathbb{R}^{T \times d} \;\longrightarrow\; h \;\text{heads}\;\times\; \mathbb{R}^{T \times d_k}
-$$
-
-Each head gets its own $W_Q^{(j)}, W_K^{(j)}, W_V^{(j)}$, each of shape $(d, d_k)$. Per head, the operation is exactly the scaled dot-product attention from the last lesson, just operating in a smaller subspace.
+Here are all 16 heads of the finished model, four in each block. The more blue there is behind a character, the more attention it gets.
 
 <MultiHeadSplitter client:visible />
 
-Click through $h = 1, 2, 4, 8$ and watch the shape passport at the top of the widget update. The model dimension stays at 24; what changes is how many heads slice it. The mini-heatmap for each head shows that head's attention pattern on the same input. *They look different*, because each head sees a different subspace and attends accordingly.
+It's head 2 in block 4. The s at the end gives 98% to the last line break. And of the 57 characters that come after the first line break, 42 look at the last one more than at anything else. Head 3 in block 2 usually goes for the last space, and so does head 4 in block 3. The heads in block 1 mostly stay close to home.
+
+Nobody handed out these jobs. The heads all started with random weights, and each of them drifted into something that helped. Yours will split up the work in their own way. Once you've trained a model in Module 18, come back here, and you can look inside it.
 </Step>
 
-<Step title="Concat the heads, project them down">
-After each head computes its $(T, d_k)$ output, concatenate along the feature axis:
+<Step title="Don't read too much into it">
+A picture like this is hard to resist. It looks as if you can see the model think.
 
-$$
-\mathrm{Concat}(\mathrm{head}_1, \ldots, \mathrm{head}_h) \in \mathbb{R}^{T \times d}
-$$
+What you see is where a head looked. It doesn't tell you what the head took from there, or whether anything later on made use of it. In 2019 Sarthak Jain and Byron Wallace showed that you can often find quite different shares that lead to the same prediction. Their paper is called "Attention is not Explanation". A few months later, Sarah Wiegreffe and Yuval Pinter answered with "Attention is not not Explanation".
 
-Then mix them through a learned output projection $W_O \in \mathbb{R}^{d \times d}$:
-
-$$
-\mathrm{MHA}(X) = \mathrm{Concat}(\mathrm{head}_1, \ldots, \mathrm{head}_h)\, W_O
-$$
-
-That's the whole multi-head attention layer. Output shape: $(T, d)$, same as the input, ready to feed into a residual connection.
-
-The role of $W_O$ is small but real. It is the only place where information from different heads can mix; without it, each head's output would live in its own block of the feature axis forever, and downstream layers would have no way to combine them. Most practical implementations make $W_O$ slightly bigger than necessary so the mixing has some capacity to play with.
+So use the pictures to get ideas. Then test the idea some other way.
 </Step>
+
+<Step title="Cut it in four">
+You don't have to build anything new. In the model you'll train, every character gets a query of 64 numbers. Cut it into four pieces of 16, one for each head. Do the same with the keys and the values.
+
+One table with 192 columns makes all of them, and here's who owns which column:
+
+| head | query | key | value |
+|---|---|---|---|
+| 1 | 1 to 16 | 65 to 80 | 129 to 144 |
+| 2 | 17 to 32 | 81 to 96 | 145 to 160 |
+| 3 | 33 to 48 | 97 to 112 | 161 to 176 |
+| 4 | 49 to 64 | 113 to 128 | 177 to 192 |
+
+Each head then does what you did by hand, with its own 16 numbers and its own softmax. None of them knows what the others are up to.
+</Step>
+
+<StepCheck
+  id="multi-head-parallel-subspaces#column-of-a-key"
+  title="Whose number is it?"
+  prompt="column ="
+  answer={85}
+  hint="Go past all the queries first. Then go past the keys of the heads that come before."
+  why="The queries take up 64 columns, and the key of head 1 takes up the next 16. That's 80, and you want the fifth one after that."
+  mistakes={{
+    21: "That's the fifth number of head 2's query. The keys come after all the queries.",
+    69: "That's the fifth number of head 1's key. Head 2 comes after it.",
+    84: "That counts from 0, as Python does. Here the first column is number 1.",
+  }}
+>
+A table has 192 columns, counted from 1. The first 64 are for queries, the next 64 for keys and the last 64 for values. In each of those, the first 16 belong to head 1, the next 16 to head 2, and so on.
+
+Which column makes the fifth number of head 2's key?
+</StepCheck>
 
 <StepCheck
   id="multi-head-parallel-subspaces#dk-512-over-8"
-  title="Per-head dimension"
-  prompt="dₖ = "
+  title="The first transformer"
+  prompt="$d_k$ ="
   answer={64}
-  tolerance={0.5}
-  hint="dₖ = d_model / h. Here 512 / 8 = 64."
+  hint="The heads share the 512 numbers between them."
+  why="$512 \div 8 = 64$. So it divided its scores by $\sqrt{64} = 8$."
+  mistakes={{
+    512: "That's what all eight heads have together.",
+    4096: "That's $512 \\times 8$. The heads split the 512 numbers, they don't each get a copy.",
+  }}
 >
-With $d_{\text{model}} = 512$ and $h = 8$ heads, **what is $d_k$ per head?**
+In the transformer from 2017, a query has 512 numbers for all heads together, and there are 8 heads. How many numbers does one head get?
 </StepCheck>
+
+<Step title="Put them back together">
+Every head gives a character 16 numbers. Lay the four answers end to end and you have 64 again.
+
+At this point head 1 can only fill the first 16 places, head 2 the next 16, and so on. So there's one more table, $W_O$, of 64 × 64. It lets each head write anywhere in the 64:
+
+$$
+[\,h_1,\ h_2,\ h_3,\ h_4\,]\ W_O
+$$
+
+And that's the whole attention layer. 64 numbers go in for each character, and 64 come out.
+</Step>
 
 <StepCheck
   id="multi-head-parallel-subspaces#param-count-conserved-ratio"
-  title="Param count is conserved"
-  prompt="ratio = "
+  title="What do more heads cost?"
+  prompt="ratio ="
   answer={1}
-  tolerance={0.01}
-  hint="Each head's W_Q is (d, d/h). Summed over h heads: h · d · (d/h) = d². Same as one big W_Q at d_k = d."
+  hint="Count the weights both ways. How wide is each of the four small tables?"
+  why="Four tables of $64 \times 16$ are 4,096 weights, and so is one of $64 \times 64$. You get four ways of looking for the price of one."
+  mistakes={{
+    4: "There are four tables, and each of them is only a quarter as wide.",
+    0.25: "Each table is a quarter of the size, and there are four of them.",
+  }}
 >
-**What is the ratio of total $W_Q$ parameters in $h$-head attention to $W_Q$ parameters in single-head attention** (with $d_k = d_{\text{model}}$)? Multiply across all heads.
+With one big head, a layer makes its queries with a table of 64 × 64 weights. With four heads it has four tables of 64 × 16. How many times as many weights is that?
 </StepCheck>
 
-<Step title="Why this is free">
-Notice from the widget what doesn't change as you crank $h$ up: the parameter count.
-
-Each head's $W_Q$ is $(d, d/h)$, so the total $W_Q$ across all heads is $h \cdot d \cdot (d/h) = d^2$. Identical to a single head with $d_k = d$. Same for $W_K$ and $W_V$. The FLOPs for the attention computation also work out the same: each head does $T^2 \cdot d_k$ work, and there are $h$ of them, giving $h \cdot T^2 \cdot d_k = T^2 \cdot d$.
-
-So multi-head doesn't cost more parameters or compute than a single big head. What it gives you is *several attention patterns operating in parallel*. Empirically this matters: single-head transformers underperform multi-head transformers at the same total compute. The patterns that emerge across heads are more diverse than what a single softmax can capture, even one with the same total dimension to play with.
-
-A small caveat: this lesson said "*free*", but there is a subtle cost. With $h = 64$, each head's $d_k = d/64$ might be too small to have rich enough subspaces; you'd be pinching the per-head capacity below what it needs to model the relationships you want. Most production transformers settle on $h$ between 8 and 32, with $d_k$ between 64 and 128. There is a sweet spot, and it isn't at the extremes.
-</Step>
-
-<Step title="What's left">
-You now have the entire single-block attention operation: scaled dot-product, packed into matrix form, masked when needed, position-aware via PE, and run in parallel across $h$ heads. That is *the* core operation of a transformer.
-
-What the next (and final) lesson of this module covers: how much this operation actually *costs* to run, and the one inference trick (the KV-cache) that makes streaming generation feasible at production sequence lengths.
-</Step>
+<StepCheck
+  id="multi-head-parallel-subspaces#attention-weights-in-a-block"
+  title="Count one block"
+  prompt="weights ="
+  answer={16384}
+  hint="There are two tables. How many weights does each one have?"
+  why="The first table has $64 \times 192 = 12{,}288$ weights, and the second has $64 \times 64 = 4{,}096$. All four blocks together have 65,536 of the model's 206,016."
+  mistakes={{
+    12288: "That's the first table. The one that mixes the four answers has 4,096 more.",
+    4096: "That's the second table. The first one is three times as big.",
+    65536: "That's all four blocks. The question is about one.",
+  }}
+>
+The attention in one block has two tables of weights. One has 64 × 192 and makes the queries, keys and values. The other has 64 × 64 and mixes the answers of the heads. How many weights is that?
+</StepCheck>

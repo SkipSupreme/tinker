@@ -1,8 +1,9 @@
 ---
 title: Position, three ways
 module: m15-attention
-summary: Self-attention is blind to order. Patch it. Sinusoidal encodings drop a multi-scale clock onto the input. Learned absolute encodings buy positions from a lookup table. RoPE rotates queries and keys inside the attention score so only relative position survives.
-estimatedMinutes: 14
+summary: Attention can't tell first from last, so the model has to be told. You can learn a row of numbers for every position, count with clock hands, or turn the queries and keys themselves.
+transformer: "The model learns its positions. It has a table of 64 rows with 64 numbers each, and it adds row 0 to the first character, row 1 to the second, and so on. There is no row 64, and that's why it can't read more than 64 characters at once."
+estimatedMinutes: 12
 order: 4
 prereqs:
   - three-projections
@@ -15,109 +16,130 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import LearnedPositions from '../../components/demos/LearnedPositions.svelte';
 import RopeRotationDial from '../../components/demos/RopeRotationDial.svelte';
 
-<Step title="Patching the bug we already saw">
-Last lesson ended with a working attention layer that *cannot tell `dog bites man` from `man bites dog`*. The operation is permutation-equivariant: a rearrangement of the input rows produces a corresponding rearrangement of the output rows, and nothing else.
+<Step title="Learn a row for each position">
+To the head in the last lesson, `stop` and `pots` were the same word. The plainest way out is to give every position a row of numbers, and add it to whatever character stands there. Then an s in first place and an s in last place come in as different rows. So they get different keys and values, and attention can tell them apart.
 
-We need to inject *position* into the operation so that two tokens at different positions produce different attention behavior, even when they are the same token. There are three approaches in widespread use, each with a different geometry. We'll cover all three at the level of "what does it actually *do* to the math," not derivation.
-</Step>
+The model you'll train does this. It has 64 positions, counted from 0, with 64 numbers for each. They start out random, and they get trained along with everything else.
 
-<Step title="Sinusoidal: a multi-scale clock added to the input">
-The original transformer (Vaswani et al., 2017) injects position as a fixed vector added to each token embedding before it enters the first attention layer:
+<LearnedPositions client:visible />
 
-$$
-\mathrm{PE}_{(\mathrm{pos},\,2i)}   = \sin\!\left(\frac{\mathrm{pos}}{10000^{2i/d}}\right),\qquad
-\mathrm{PE}_{(\mathrm{pos},\,2i+1)} = \cos\!\left(\frac{\mathrm{pos}}{10000^{2i/d}}\right)
-$$
+Before training, a row is like itself and like nobody else. Afterward it's a lot like the rows close by, and less and less like the ones further off.
 
-The vector $\mathrm{PE}_{\mathrm{pos}} \in \mathbb{R}^d$ has $d/2$ pairs of components. Each pair is a 2-D point on the unit circle, rotating at a different frequency: $\omega_i = 1/10000^{2i/d}$.
+Nobody told the model that 20 comes right before 21. It only ever tried to guess the next character, and it turned out to help when neighbors look alike.
 
-So $\mathrm{PE}_{\mathrm{pos}}$ is *a clock with $d/2$ hands*, each hand turning at its own rate. The fastest hand (smallest $i$) sweeps the unit circle in $2\pi$ steps. The slowest (largest $i$) takes about $2\pi \cdot 10000$ steps to make one revolution. Together, the hands give a unique fingerprint for each position over a very large range.
-</Step>
-
-<Step title="Why those weird wavelengths">
-The choice of geometric wavelengths from $2\pi$ to $2\pi \cdot 10000$ is not aesthetic. It is what makes the encoding *relatively shift-invariant*.
-
-For each frequency band, the (sin, cos) pair at position $\mathrm{pos} + k$ is a 2-D rotation of the (sin, cos) pair at position $\mathrm{pos}$:
-
-$$
-\begin{bmatrix}\sin(\omega_i(\mathrm{pos}+k))\\ \cos(\omega_i(\mathrm{pos}+k))\end{bmatrix}
-\;=\;
-R(\omega_i k)\,\begin{bmatrix}\sin(\omega_i\,\mathrm{pos})\\ \cos(\omega_i\,\mathrm{pos})\end{bmatrix}
-$$
-
-That means $\mathrm{PE}_{\mathrm{pos}+k}$ is a *fixed linear function* of $\mathrm{PE}_{\mathrm{pos}}$ for any offset $k$. The attention layer can, in principle, learn that linear function and use it to read off relative positions. Sinusoidal encodings give the model a smooth, position-invariant way to think about offsets.
+GPT-2 and GPT-3 did it this way too, with 1,024 and 2,048 rows. The trouble is that a table ends. A model with 64 rows has nothing to add to a 65th character.
 </Step>
 
 <StepCheck
-  id="position-three-ways#slowest-sinusoid-wavelength"
-  title="The slowest hand"
-  prompt="≈ "
-  answer={62832}
-  tolerance={50}
-  hint="Wavelength = 2π/ω = 2π · 10000^(2i/d). For i = 255 of d = 512, the exponent (2i/d) ≈ 1, so wavelength ≈ 2π · 10000."
+  id="position-three-ways#size-of-the-position-table"
+  title="How much is there to learn?"
+  prompt="numbers ="
+  answer={4096}
+  hint="How many rows does the table have, and how long is each one?"
+  why="$64 \times 64$, one row for each position. In the model you'll train, that's about 2% of all the weights."
+  mistakes={{
+    4160: "That's the table for the characters, with 65 rows. This one has a row for each position.",
+    128: "That's $64 + 64$. Every position has 64 numbers of its own.",
+    64: "That's one row. Every position has its own.",
+  }}
 >
-For dimension index $i = 0$ at $d = 512$, the wavelength of the sinusoid is $2\pi$ (one revolution per position step). For the *last* pair ($i = 255$), **what is the wavelength** in positions, to the nearest integer?
+A model can read 64 characters at once. To each of them it adds 64 learned numbers that depend only on the position. How many numbers does it have to learn for that?
 </StepCheck>
 
-<Step title="Learned absolute: skip the math, buy the table">
-GPT-2 and GPT-3 swap sinusoidal for a learned table. Maintain a parameter matrix $\mathrm{PE} \in \mathbb{R}^{T_{\max} \times d}$, one row per position, $T_{\max}$ rows total. At every position, look up the corresponding row and add it to the token embedding.
+<Step title="Count with clock hands">
+You met the second way in Module 3. Every position gets a set of clock hands, some fast and some slow, and the sine and cosine of each hand are its numbers. The first transformer worked like that in 2017, with 256 hands. There's nothing to learn, and it never runs out of positions.
 
-Trade-offs:
+There's a nice thing about clocks. If a hand turns by $\omega$ at every position, then $k$ positions further on it has turned by $\omega k$ more, wherever it was. That's a rotation, and you know how to write one:
 
-- **Pro**: zero math. Just gradient descent. Whatever positions the training data exercises, the table learns whatever embedding helps the loss.
-- **Pro**: simpler to explain.
-- **Con**: hard cap at $T_{\max}$. If you trained with a 2048-position table and you want to run inference at length 4096, you have nothing to feed positions 2048–4095. The model cannot extrapolate.
-- **Con**: each new context length needs a retrain.
+$$
+\begin{aligned}
+&[\cos \omega(p + k),\ \sin \omega(p + k)] \\
+&\quad = [\cos \omega p,\ \sin \omega p]\,R(\omega k)
+\end{aligned}
+$$
 
-For a research-scale model with a fixed context budget, this is fine. For a frontier model that wants to scale context windows after pre-training, it is the wrong shape.
+$R$ is the same matrix whatever $p$ is. A head has matrices of its own, so it can learn "three characters back" once and use it all over the text.
 </Step>
 
-<Step title="RoPE: position lives inside the score">
-Rotary positional embeddings (Su et al., 2021) take a different angle entirely. Don't *add* anything to the embedding. Instead, *rotate* the query and key vectors by an angle proportional to their positions, *inside* the attention computation:
+<StepCheck
+  id="position-three-ways#hand-from-40-to-43"
+  title="Three positions on"
+  prompt="turn ="
+  answer={1.5}
+  hint="Where the hand is at position 40 doesn't matter. How many positions does it move, and how far does each one turn it?"
+  why="That's $3 \times 0.5$. From position 7 to position 10 it would also be 1.5."
+  mistakes={{
+    21.5: "That's how far it has turned since position 0. You only want the part between 40 and 43.",
+    20: "That's how far it had turned by position 40.",
+    0.5: "That's for one position. There are three from 40 to 43.",
+  }}
+>
+A clock hand turns by half a radian at every position. How far does it turn from position 40 to position 43, in radians?
+</StepCheck>
 
-$$
-\tilde q_m = R(\theta m)\,q,\qquad \tilde k_n = R(\theta n)\,k
-$$
-
-(Generalize: $q$ and $k$ live in $\mathbb{R}^{d_k}$. Treat each consecutive pair of dimensions as a 2-D plane and apply its own rotation at frequency $\theta_i$. The $\theta_i$ are geometrically spaced like sinusoidal PE.)
-
-The killer property: the dot product after rotation depends *only on the offset* $n - m$, not on the absolute positions $m$ or $n$.
-
-$$
-\tilde q_m \cdot \tilde k_n
-\;=\; (R(\theta m)\,q)^\top (R(\theta n)\,k)
-\;=\; q^\top R(\theta n - \theta m)\,k
-\;=\; q^\top R(\theta(n - m))\,k.
-$$
-
-That's it. The position information makes it through the rotation but the dot product reads off only the *relative* offset, exactly what an attention head wants in order to model "this token is three back" without caring about its absolute index.
+<Step title="Turn the query and the key">
+The third way adds nothing to the characters. It goes straight into the attention, and turns every query and every key by an angle that depends on where it stands.
 
 <RopeRotationDial client:visible />
 
-Watch what happens. Set $m = 1$ and $n = 3$: offset is 2. Read the rotated dot product. Now press **+1** twice. $m = 3$, $n = 5$, offset still 2. The rotated dot product is the same number to the last decimal. Press **−1** until $m$ and $n$ slide back. Same number. The yellow reference row computes the same dot product at the canonical $m = 0, n = 2$ to confirm that what you're seeing is the geometry, not numerical luck.
+Slide both along, and both arrows turn by the same amount. The angle between them stays as it was, and so does the score. Change the distance, and the score changes.
 
-In a real transformer, $\theta$ is small (frequencies $\theta_i = 1 / 10000^{2i/d_k}$ as before) and the rotation is per-pair, not for the whole vector. The widget exaggerates the rotation to $\pi/4$ per step so the geometry is visible.
+You can see it in the formula, with the query at position $m$ and the key at position $n$. Each position turns them by $\theta$:
+
+$$
+\begin{gathered}
+q\,R(\theta m) \cdot k\,R(\theta n) \\
+= q\,R\big(\theta (m - n)\big)\,k^T
+\end{gathered}
+$$
+
+Only the distance $m - n$ is left. "Two back" means the same thing at the start of a text and at the end of it.
+
+This is called **RoPE**, short for rotary position embedding, and it's from 2021. Real queries are longer than two numbers, so they're turned in pairs, and every pair has a speed of its own. The fastest turns by a whole radian at every position. The slowest needs tens of thousands of positions to get around. They're the clock hands again, in a better place.
 </Step>
 
 <StepCheck
   id="position-three-ways#rope-uniform-shift-invariance"
-  title="Shifting the whole sequence"
-  prompt="change in scores = "
+  title="Push everything along"
+  prompt="change ="
   answer={0}
-  tolerance={0.0001}
-  hint="With RoPE, attention scores depend only on (n − m). Adding the same offset to every position leaves all pairwise differences unchanged."
+  hint="Both characters move. What happens to the distance between them?"
+  why="The query and the key are both turned by five positions more, so the angle between them is the same, and so is the score."
+  mistakes={{
+    5: "That's how far each of them moved. The score only depends on how far apart they are.",
+  }}
 >
-A model is using RoPE. We shift every token's position by +5 (so token at position 0 becomes position 5, position 1 becomes position 6, etc.). **By how much do the attention scores change?**
+A model uses RoPE. You put five more characters in front of a text, so everything that was there now stands five positions later. How much does the score between two of the old characters change?
 </StepCheck>
 
-<Step title="What to use, what to remember">
-- **Sinusoidal**: cheap, fixed, no parameters, the textbook answer. Worth knowing because it appears in every transformer paper.
-- **Learned absolute**: GPT-2/3 era. Simple, hard cap at training-time context length.
-- **RoPE**: what most modern open-weight models (LLaMA family, most fine-tuneable LLMs) actually use. Encodes relative position, extrapolates better, plugs in cleanly per layer.
+<StepCheck
+  id="position-three-ways#rope-quarter-turns"
+  title="Turn it by hand"
+  prompt="score ="
+  answer={-1}
+  hint="Only the distance matters, so you can turn the query by the difference and leave the key alone. A quarter turn takes $[x, y]$ to $[-y, x]$."
+  why="They're one position apart, so that's one quarter turn. $[2, 1]$ becomes $[-1, 2]$, and $[-1, 2] \cdot [1, 0]$ is $-1$."
+  mistakes={{
+    2: "That's the score before anything turns. They're one position apart.",
+    1: "That's a quarter turn the other way. Counterclockwise takes $[2, 1]$ to $[-1, 2]$.",
+  }}
+>
+Every position turns the query or key that stands there by a quarter turn, counterclockwise. The query $[2, 1]$ stands at position 3, and the key $[1, 0]$ stands at position 2. What is their score?
+</StepCheck>
 
-If you're building a transformer today, default to RoPE unless you have a specific reason not to. If you're reading a 2017–2018-era paper, you'll see sinusoidal. If you're reading the original GPT-2 code, you'll see a learned table. All three are solving the same named problem: *attention without position information cannot tell sequences from sets, and we wanted sequences*.
+<Step title="Which one?">
+| | how | who uses it |
+|---|---|---|
+| learned rows | adds a row | GPT-2, GPT-3, your model |
+| clock hands | adds a row | the first transformer |
+| RoPE | turns $q$ and $k$ | Llama, and most models since |
 
-We have now built a single attention head that scales correctly, masks the future, and respects position. The next two lessons widen and run it: *multi-head* lets several attention patterns operate in parallel on the same input; the *cost and the cache* lesson shows you why context windows are expensive and how production inference dodges most of that cost.
+If you were building a big model today, you'd pick RoPE. It works by distance, and distance is mostly what matters in a text.
+
+It isn't magic, though. A learned table ends where it ends. The other two have an angle for every position you can think of, but a model still gets shaky at distances it never saw in training.
+
+Your model has 64 positions and no plans for more. A table is the easiest thing to build, and it does the job.
 </Step>
