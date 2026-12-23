@@ -175,10 +175,21 @@ describe("sample", () => {
       ["a step", (x: number) => (x < 0 ? -1 : 1)],
       ["one that belongs to the lower side", (x: number) => (x > 0 ? 1 : 0)],
       ["stairs", (x: number) => Math.floor(x / 0.3)],
+      ["stairs on a slope", (x: number) => 2 * x + Math.floor(x / 0.3)],
+      ["a sawtooth", (x: number) => 3 * (x / 0.3 - Math.floor(x / 0.3))],
+      ["a sawtooth that falls", (x: number) => 3 * (Math.floor(x / 0.3) - x / 0.3)],
     ])("leaves a gap where %s jumps", (_, f) => {
       const pts = sample(f, { domain: [-1, 1], tolerance: 4 / 500, maxDepth: 14 });
-      expect(someLine(pts, (from, to) => Math.abs(to[1] - from[1]) > 0.5)).toBe(false);
+      // Nothing else in these is as steep as this.
+      expect(someLine(pts, (from, to) => Math.abs(to[1] - from[1]) > 0.5 && to[0] - from[0] < 0.001)).toBe(false);
       expect(pts.some(([, y]) => Number.isNaN(y))).toBe(true);
+    });
+
+    it.each([1e-3, 1e-4, 1e-5])("breaks at a pole however narrow it is: %f / x", (width) => {
+      for (const at of [-0.61, 0.123, 0.5001]) {
+        const pts = sample((x) => width / (x - at), { domain: [-1, 1], tolerance: 2 / 500, maxDepth: 14 });
+        expect(someLine(pts, (from, to) => from[0] < at && at < to[0] && Math.abs(to[1] - from[1]) > 0.02)).toBe(false);
+      }
     });
 
     it.each([
@@ -260,14 +271,30 @@ describe("sample", () => {
     });
 
     // The first 17 points of these are all nearly the same, and so are the ones halfway between them.
-    it.each<[string, (x: number) => number, [number, number]]>([
-      ["sin(20x)", (x) => Math.sin(20 * x), [-5, 5]],
-      ["sin(x), from far away", Math.sin, [-200, 200]],
-      ["tan(x), from far away", Math.tan, [-200, 200]],
-    ])("sees every wave of %s", (_, f, domain) => {
-      const ups = sample(f, { domain, tolerance: 4 / 500, maxDepth: 14 }).filter(([, y], i, all) => i > 0 && all[i - 1]![1] < 0 && y >= 0);
-      const waves = f === Math.sin ? 400 / (2 * Math.PI) : f === Math.tan ? 400 / Math.PI : 200 / (2 * Math.PI);
-      expect(ups.length).toBeGreaterThan(waves - 2);
+    // And 19.86 and 20.28 are the ones where a whole piece was the same in one more place.
+    it.each([
+      ["sin(20x)", 20, 5],
+      ["sin(19.86x)", 19.86, 5],
+      ["sin(20.28x)", 20.28, 5],
+      ["sin(x), from far away", 1, 200],
+    ])("follows every wave of %s", (_, speed, end) => {
+      const view = { xMin: -end, xMax: end, yMin: -1.5, yMax: 1.5 };
+      const points = sampleCurve((x) => [x, Math.sin(speed * x)], { domain: [-end, end], view });
+      let next = 1;
+      let off = 0;
+      for (let x = -end; x <= end; x += end / 2000) {
+        while (points[next]![0] < x) next++;
+        const [[x0, y0], [x1, y1]] = [points[next - 1]!, points[next]!];
+        off = Math.max(off, Math.abs(y0 + ((x - x0) / (x1 - x0)) * (y1 - y0) - Math.sin(speed * x)));
+      }
+      // 2 px of a chart of 500.
+      expect(off).toBeLessThan(2 * (3 / 500));
+    });
+
+    it("sees every branch of tan(x), from far away", () => {
+      const points = sample(Math.tan, { domain: [-200, 200], tolerance: 4 / 500, maxDepth: 14 });
+      const ups = points.filter(([, y], i) => i > 0 && points[i - 1]![1] < 0 && y >= 0);
+      expect(ups.length).toBeGreaterThanOrEqual(Math.floor(400 / Math.PI));
     });
 
     it("does not chase rounding errors", () => {

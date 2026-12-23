@@ -1,4 +1,4 @@
-import { loadTinyShakespeare, type CorpusBundle } from './engine';
+import { GpuGone, loadTinyShakespeare, type CorpusBundle } from './engine';
 import { startEngine } from './model';
 import { RECIPE, stopsFor, train, type Recipe, type RunLog, type Stop, type TrainEvent } from './train';
 
@@ -36,7 +36,8 @@ const STEPS_BEFORE_ESTIMATE = 5;
 
 const PROBLEMS = {
   text: "The text it trains on didn't download. Check your connection and start again.",
-  gpu: 'The GPU stopped answering. That happens when a laptop sleeps or a phone locks. You can start again.',
+  gone: 'The GPU stopped answering. That happens when a laptop sleeps or a phone locks. You can start again.',
+  gpu: 'Something went wrong on the GPU, so the run is over. You can start again.',
 };
 
 /** `failed` comes with a `problem`. A run whose loss stopped being a number has `blownUp` instead of finishing. */
@@ -51,9 +52,9 @@ export class Run {
   /** Every step's loss. It grows in place, so watch `steps` for that. */
   loss = $state.raw<number[]>([]);
   steps = $state(0);
+  /** The last one can still be growing, letter by letter. */
   stops = $state.raw<Stop[]>([]);
-  /** What the model is writing right now, letter by letter. */
-  writing = $state('');
+  isWriting = $state(false);
   secondsLeft = $state<number | null>(null);
   /** The finished model, in the order a file keeps it. */
   weights: Float32Array | null = null;
@@ -117,7 +118,7 @@ export class Run {
       this.phase = numbers.every(Number.isFinite) ? 'finished' : 'blownUp';
     } catch (e) {
       console.error(e);
-      if (mine()) this.#fail('gpu');
+      if (mine()) this.#fail(e instanceof GpuGone ? 'gone' : 'gpu');
     } finally {
       engine?.destroy();
       sleepAgain();
@@ -155,7 +156,7 @@ export class Run {
     this.loss = [];
     this.steps = 0;
     this.stops = [];
-    this.writing = '';
+    this.isWriting = false;
     this.secondsLeft = null;
     this.weights = null;
     this.phase = 'idle';
@@ -163,16 +164,15 @@ export class Run {
 
   #take(event: TrainEvent, stops: number[]): void {
     if (this.phase === 'starting') this.phase = 'running';
-    if (event.kind === 'writing') {
-      this.writing = event.text;
-      return;
+    if (event.kind !== 'step') {
+      this.stops = [...this.stops.filter((s) => s.step !== event.stop.step), event.stop];
+      this.isWriting = event.kind === 'writing';
+      if (this.isWriting) return;
     }
     const now = performance.now();
     const took = now - this.#since;
     this.#since = now;
-    if (event.kind === 'stop') {
-      this.stops = [...this.stops, event.stop];
-      this.writing = '';
+    if (event.kind !== 'step') {
       if (event.stop.step > 0) this.#stopTime = took;
       return;
     }

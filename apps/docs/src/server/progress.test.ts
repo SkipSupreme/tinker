@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { makeTestDb, type TestDb } from '../../tests/support/d1';
-import { mergeLessons, newRecord, type LessonRecord } from '../lib/lesson-record';
+import { mergeLessons, MOST_STEPS, newRecord, type LessonRecord } from '../lib/lesson-record';
 import { getProgress, mergeProgress } from './progress';
 import { lessonView, user as userTbl } from './schema';
 
 const USER = 'u-test';
 const NOW = new Date('2026-06-01T00:00:00Z');
 const place = { courseSlug: 'ml-math', moduleSlug: 'm5' };
+/** Some moments in May, in order. */
+const t = (n: number) => Date.UTC(2026, 4, 1) + n;
 
 let db: TestDb;
 beforeEach(async () => {
@@ -19,7 +21,7 @@ const merge = (records: Record<string, LessonRecord>) =>
   mergeProgress(db.client, USER, Object.entries(records).map(([lessonSlug, record]) => ({ ...place, lessonSlug, record })), NOW);
 
 it('keeps what it is given', async () => {
-  const a = { firstSeen: 1, lastSeen: 5, finished: 4, restarts: 0, steps: ['One weight, one dial', 'gd-one-step'] };
+  const a = { firstSeen: t(1), lastSeen: t(5), finished: t(4), restarts: 0, steps: ['One weight, one dial', 'gd-one-step'] };
   await merge({ a });
   expect(await getProgress(db.client, USER)).toEqual({ a });
 });
@@ -33,9 +35,9 @@ function dice(seed: number): (sides: number) => number {
 }
 function randomRecord(roll: (sides: number) => number): LessonRecord {
   return {
-    firstSeen: roll(9),
-    lastSeen: roll(9),
-    finished: roll(2) ? roll(9) : null,
+    firstSeen: t(roll(9)),
+    lastSeen: t(roll(9)),
+    finished: roll(2) ? t(roll(9)) : null,
     restarts: roll(3),
     steps: ["Don't stop", 'b "quoted"', 'c', 'π'].filter(() => roll(2)).sort(),
   };
@@ -51,7 +53,7 @@ it('merges the way the browser does, in any order and any number of times', asyn
   await merge(pick(0));
   const saved = await getProgress(db.client, USER);
   for (const [slug, [a, b]] of Object.entries(pairs)) {
-    expect({ ...saved[slug], steps: [...saved[slug].steps].sort() }, JSON.stringify([a, b])).toEqual(mergeLessons(a, b));
+    expect(saved[slug], JSON.stringify([a, b])).toEqual(mergeLessons(a, b));
     expect(mergeLessons(b, a)).toEqual(mergeLessons(a, b));
   }
 });
@@ -64,29 +66,48 @@ it('keeps the first finish, whichever device tells first', async () => {
 });
 
 it('starts a lesson over on every device, and still knows it was finished once', async () => {
-  await merge({ a: { ...newRecord(1), finished: 2, steps: ['x', 'y'] } });
-  await merge({ a: { ...newRecord(3), restarts: 1, steps: ['x'] } });
+  await merge({ a: { ...newRecord(t(1)), finished: t(2), steps: ['x', 'y'] } });
+  await merge({ a: { ...newRecord(t(3)), restarts: 1, steps: ['x'] } });
   // The other device hadn't heard.
-  await merge({ a: { ...newRecord(4), finished: 2, steps: ['x', 'y'] } });
-  expect((await getProgress(db.client, USER)).a).toMatchObject({ finished: 2, restarts: 1, steps: ['x'] });
+  await merge({ a: { ...newRecord(t(4)), finished: t(2), steps: ['x', 'y'] } });
+  expect((await getProgress(db.client, USER)).a).toMatchObject({ finished: t(2), restarts: 1, steps: ['x'] });
+});
+
+it('adds what was done before signing in, however often the account has started the lesson over', async () => {
+  const guest = { ...newRecord(t(9)), steps: ['x'], guest: true as const };
+  await merge({ a: { ...newRecord(t(1)), restarts: 2, steps: ['y'] } });
+  // Twice, because the reply can get lost.
+  for (const restarts of [0, 0, 5]) {
+    await merge({ a: { ...guest, restarts }, b: { ...guest, restarts: 1 } });
+    expect(await getProgress(db.client, USER)).toMatchObject({ a: { restarts: 2, steps: ['x', 'y'] }, b: { restarts: 1, steps: ['x'] } });
+  }
+});
+
+it('does not grow without end', async () => {
+  const some = (from: number) => ({ ...newRecord(t(1)), steps: Array.from({ length: MOST_STEPS }, (_, i) => `step ${1000 + from + i}`) });
+  await merge({ a: some(0) });
+  await merge({ a: some(50) });
+  const kept = (await getProgress(db.client, USER)).a.steps;
+  expect(kept).toHaveLength(MOST_STEPS);
+  expect(kept).toEqual(mergeLessons(some(0), some(50)).steps);
 });
 
 it('takes a whole course at once', async () => {
-  const lessons = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`l${i}`, newRecord(i)]));
+  const lessons = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`l${i}`, newRecord(t(i))]));
   await merge(lessons);
   expect(Object.keys(await getProgress(db.client, USER))).toHaveLength(200);
 });
 
-it('does not believe a clock that is ahead', async () => {
-  const later = NOW.getTime() + 86_400_000;
-  await merge({ a: { firstSeen: later, lastSeen: later, finished: later, restarts: 0, steps: [] } });
-  const now = NOW.getTime();
-  expect((await getProgress(db.client, USER)).a).toEqual({ firstSeen: now, lastSeen: now, finished: now, restarts: 0, steps: [] });
+it('does not believe a clock that is ahead, or one that starts in 1970', async () => {
+  const at = (ms: number) => ({ firstSeen: ms, lastSeen: ms, finished: ms, restarts: 0, steps: [] });
+  const [opened, now] = [Date.UTC(2026, 3, 1), NOW.getTime()];
+  await merge({ a: at(now + 86_400_000), b: at(12_345) });
+  expect(await getProgress(db.client, USER)).toEqual({ a: at(now), b: at(opened) });
 });
 
 it('reads lessons from before December 2026, and fills in their course', async () => {
   await db.client.insert(lessonView).values({ userId: USER, courseSlug: '', moduleSlug: '', lessonSlug: 'old', firstSeenAt: new Date(1), lastSeenAt: new Date(2), completedAt: new Date(2) });
   expect(await getProgress(db.client, USER)).toEqual({ old: { firstSeen: 1, lastSeen: 2, finished: 2, restarts: 0, steps: [] } });
-  await merge({ old: newRecord(3) });
+  await merge({ old: newRecord(t(3)) });
   expect(await db.client.select().from(lessonView)).toMatchObject([place]);
 });

@@ -1,5 +1,6 @@
-// The programs a training step runs, in order of appearance.
-// credits.test.ts checks the names, and scripts/m18/check-engine.mjs counts the runs.
+// The programs a training step runs. Each act has them in order of appearance, and
+// zeroBuffer, which only tidies up, comes at the end.
+// credits.test.ts checks the names, and scripts/m18/check-engine.mjs checks the order and counts the runs.
 import type { KernelSources } from './engine';
 
 export type Shader = keyof KernelSources;
@@ -28,7 +29,6 @@ export const RUNS: Record<Shader, number> = {
   sumOfSquares: 36,
   scaleInPlace: 36,
   adamwStep: 36,
-  copyBuffer: 14,
   zeroBuffer: 40,
 };
 
@@ -51,7 +51,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
       {
         job: 'Turns each character into 64 numbers, and adds 64 more for its place',
         shaders: ['embeddingGather'],
-        idea: 'Yoshua Bengio, Réjean Ducharme, Pascal Vincent and Christian Jauvin, 2003',
+        idea: 'Yoshua Bengio, Réjean Ducharme, Pascal Vincent and Christian Jauvin, 2003, and for the places Jonas Gehring, Michael Auli, David Grangier, Denis Yarats and Yann Dauphin, 2017',
         lesson: { slug: 'why-bigrams-arent-enough', title: "Why bigrams aren't enough" },
       },
       {
@@ -69,7 +69,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
       {
         job: 'Lets every character look back at the ones before it',
         shaders: ['causalSdpa'],
-        idea: 'Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan Gomez, Łukasz Kaiser and Illia Polosukhin, 2017',
+        idea: 'Dzmitry Bahdanau, Kyunghyun Cho and Yoshua Bengio, 2014, then Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan Gomez, Łukasz Kaiser and Illia Polosukhin, 2017',
         lesson: { slug: 'soft-dictionary-lookup', title: 'Soft dictionary lookup' },
       },
       {
@@ -85,7 +85,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         lesson: { slug: 'the-activation-zoo', title: 'ReLU, and the activation zoo' },
       },
       {
-        job: 'Compares the result with all 65 characters',
+        job: 'Compares the result with all 65 characters, once. The other 16 times it hands the blame back through the weights',
         shaders: ['matmulRhsT'],
         idea: 'Ofir Press and Lior Wolf, 2016',
         lesson: { slug: 'dot-products', title: 'Dot product, the alignment number' },
@@ -102,15 +102,15 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         lesson: { slug: 'why-classifiers-have-softmax', title: 'Why classifiers have a softmax head' },
       },
       {
-        job: 'Hands the blame back through the weights',
+        job: 'Works out how much of the blame each weight has to answer for',
         shaders: ['matmulLhsT'],
         idea: 'Seppo Linnainmaa, 1970, then David Rumelhart, Geoffrey Hinton and Ronald Williams, 1986',
         lesson: { slug: 'from-scalars-to-tensors', title: 'From scalars to tensors' },
       },
       {
-        job: 'Back through attention',
-        shaders: ['causalSdpaBwd'],
-        lesson: { slug: 'walk-it-backward', title: 'Walk it backward' },
+        job: 'Back through the normalizing',
+        shaders: ['lnBwd', 'lnBwdParams'],
+        lesson: { slug: 'jacobians-and-chaining', title: 'Jacobians and the chain rule' },
       },
       {
         job: 'Back through the bend',
@@ -119,14 +119,14 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         lesson: { slug: 'the-chain-rule', title: 'The chain rule' },
       },
       {
-        job: 'Back through the normalizing',
-        shaders: ['lnBwd', 'lnBwdParams'],
-        lesson: { slug: 'jacobians-and-chaining', title: 'Jacobians and the chain rule' },
-      },
-      {
         job: 'Adds up blame that arrives from two sides',
         shaders: ['addInto'],
         lesson: { slug: 'build-the-value-class', title: 'Build the Value class' },
+      },
+      {
+        job: 'Back through attention',
+        shaders: ['causalSdpaBwd'],
+        lesson: { slug: 'walk-it-backward', title: 'Walk it backward' },
       },
       {
         job: 'Hands the last of it to the characters and the places',
@@ -150,7 +150,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         idea: 'Diederik Kingma and Jimmy Ba, 2014, then Ilya Loshchilov and Frank Hutter, 2017',
         lesson: { slug: 'rmsprop-and-adam', title: 'Adam, and a step size for every weight' },
       },
-      { job: 'Stagehands', shaders: ['copyBuffer', 'zeroBuffer'] },
+      { job: 'Clears the stage before the next one', shaders: ['zeroBuffer'] },
     ],
   },
 ];

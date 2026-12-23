@@ -1,4 +1,4 @@
-// Fill a buffer with zeros. Used to clear gradient buffers between steps.
+// Fill a buffer with zeros, so that last step's gradient doesn't end up in this one.
 
 @group(0) @binding(0) var<storage, read_write>    g:    array<f32>;
 @group(0) @binding(1) var<uniform>                dims: vec4<u32>; // (N, _, _, _)

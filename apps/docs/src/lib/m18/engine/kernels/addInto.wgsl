@@ -1,6 +1,5 @@
-// In-place accumulator: b += a (elementwise). Distinct buffers required;
-// WGSL forbids the same buffer being bound as read AND read_write within a
-// single compute pass, so we can't fold this into residualAdd(a, b, a).
+// b += a, number by number. residualAdd(a, b, b) would do the same, but WebGPU won't
+// give one program the same buffer twice, once to read and once to write.
 
 @group(0) @binding(0) var<storage, read>          a:    array<f32>;
 @group(0) @binding(1) var<storage, read_write>    b:    array<f32>;

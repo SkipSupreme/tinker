@@ -3,113 +3,166 @@
    * The home page hero: the otter surfs a wave, and the board is the tangent
    * line. Let go of it on a slope and it slides to the bottom, because it
    * accelerates by -gravity * slope. That is gradient descent with momentum.
+   *
+   * Everything is drawn around the valley where the otter comes to rest, and CSS
+   * says where on the page that valley is. So the picture the server sends is
+   * the right one on every screen, before any script has run.
    */
   import { onMount } from 'svelte';
-  import { prefersReducedMotion } from 'svelte/motion';
+  import { hop } from './hop';
   import OtterFigure from './OtterFigure.svelte';
-  import { burst } from '../../lib/confetti';
+  import { prefersStillness } from '../../lib/celebrate';
   import { eggs } from '../../lib/easterEggs.svelte';
   import { play } from '../../lib/sound';
-  import { waveAt, step, type Rider, type Wave } from '../../lib/surf';
+  import { step, waveAt, type Rider, type Wave } from '../../lib/surf';
 
-  let scene: HTMLDivElement | undefined = $state();
+  let scene: HTMLDivElement;
+  let valley: HTMLDivElement;
+  let label: HTMLOutputElement;
   let figure: HTMLDivElement | undefined = $state();
-  let width = $state(1200);
-  let height = $state(420);
+
+  const WAVE: Wave = { length: 680, height: 42, origin: 0 };
+  /** How far the water reaches on either side of the valley, enough for a screen 3,800px wide. */
+  const SHORE = [-2760, 1080] as const;
+
+  /** Lengths in the scene are pixels times this. Phones get a smaller scene. */
+  let scale = 1;
+  /** How far the otter may go. */
+  let range = $state<[number, number]>([-240, 240]);
   let clock = $state(0);
-  let rider = $state<Rider>({ x: 700, v: 0 });
+  let rider = $state<Rider>({ x: 0, v: 0 });
   let held = $state(false);
   let slides = $state(0);
+  let isLabelLeft = $state(false);
+  let isStill = $state(false);
 
-  const roomy = $derived(width >= 900);
-  const wave = $derived<Wave>({
-    length: roomy ? 680 : 440,
-    height: roomy ? 42 : 28,
-    // Valleys sit at the same x whatever the width, measured from here.
-    origin: roomy ? width * 0.72 : width * 0.5,
-  });
-  const otterPx = $derived(roomy ? 300 : 196);
-  const surface = $derived(height - (roomy ? 150 : 112));
-  /** The label sits on whichever side has room for it. */
-  const labelLeft = $derived(rider.x > width - (roomy ? 330 : 190));
-  /** The otter stays out of the headline's half of the page. */
-  const range = $derived<[number, number]>(roomy ? [width * 0.52, width - 120] : [96, width - 96]);
-
-  const breath = $derived(prefersReducedMotion.current ? 0 : clock);
-  const at = (x: number) => waveAt(wave, x, breath);
-  const here = $derived(at(rider.x));
+  const here = $derived(waveAt(WAVE, rider.x, clock));
   const angle = $derived((-Math.atan(here.slope) * 180) / Math.PI);
   const spoken = $derived(`slope ${here.slope.toFixed(2).replace('-0.00', '0.00').replace('-', '−')}`);
 
   function waterline(shift: number, lift: number): string {
-    let d = `M0 ${height}`;
-    for (let x = 0; x <= width + 12; x += 12) d += `L${x} ${(surface - lift - at(x + shift).height).toFixed(1)}`;
-    return `${d}L${width} ${height}Z`;
+    let d = `M${SHORE[0]} 400`;
+    for (let x = SHORE[0]; x <= SHORE[1]; x += 20) d += `L${x} ${(-lift - waveAt(WAVE, x + shift, clock).height).toFixed(1)}`;
+    return `${d}V400Z`;
   }
   const front = $derived(waterline(0, 0));
-  const back = $derived(waterline(wave.length * 0.37, 16));
+  const back = $derived(waterline(WAVE.length * 0.37, 16));
 
-  $effect(() => eggs.listen(() => figure && hop(figure)));
+  /** Nothing here moves for longer than this by itself. */
+  const AWAKE = 5000;
+  let sleepsAt = 0;
+  let frame = 0;
+  let last = 0;
+  /** Where a tap on the water sends it. */
+  let goal: number | null = null;
+  /** After a tap or an arrow key it stays for a moment, so that the slope can be read. */
+  let quietUntil = 0;
+  const HOLD = 1400;
+
+  function wake(): void {
+    if (isStill) return;
+    last = performance.now();
+    sleepsAt = last + AWAKE;
+    frame ||= requestAnimationFrame(tick);
+  }
+  function tick(now: number): void {
+    const dt = Math.min(0.032, Math.max(0, now - last) / 1000);
+    last = now;
+    // The water slows down before it stops.
+    const pace = Math.max(0, Math.min(1, (sleepsAt - now) / 1500));
+    clock += dt * pace;
+    if (goal !== null) {
+      const left = goal - rider.x;
+      rider = { x: goal - left * Math.exp(-14 * dt), v: 0 };
+      if (Math.abs(left) < 1) goal = null;
+      quietUntil = now + HOLD;
+    } else if (!held && now > quietUntil) rider = step(WAVE, rider, dt, clock, range);
+    const isDone = pace === 0 && !held && now > quietUntil && Math.abs(rider.v) < 1 && Math.abs(here.slope) < 0.005;
+    frame = isDone ? 0 : requestAnimationFrame(tick);
+  }
 
   onMount(() => {
-    let placed = false;
-    const size = new ResizeObserver(([entry]) => {
-      const fromValley = rider.x - wave.origin;
-      width = entry.contentRect.width;
-      height = entry.contentRect.height;
-      if (placed) rider = { x: clamp(wave.origin + fromValley), v: rider.v };
-      // It rides in from the crest beside the valley it settles in.
-      else if (!prefersReducedMotion.current) rider = { x: clamp(wave.origin + wave.length * 0.44), v: -60 };
-      else rider = { x: wave.origin, v: 0 };
-      placed = true;
-    });
-    size.observe(scene!);
-    let visible = true;
-    const watch = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting));
-    watch.observe(scene!);
-
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
-      const dt = Math.min(0.032, (now - last) / 1000);
-      last = now;
-      if (!visible || document.hidden || prefersReducedMotion.current) return;
-      clock += dt;
-      if (!held && now > quietUntil) rider = step(wave, rider, dt, clock, range);
+    isStill = prefersStillness();
+    let page: [number, number] = [-300, 300];
+    const measure = () => {
+      const hero = scene.getBoundingClientRect();
+      const at = valley.getBoundingClientRect();
+      scale = at.width / 100;
+      const inScene = (x: number) => (hero.left + x - at.left) / scale;
+      page = [inScene(0), inScene(hero.width)];
+      // On a wide screen the left half belongs to the headline.
+      range = hero.width >= 900 ? [inScene(hero.width * 0.5), inScene(hero.width - 120)] : [inScene(84), inScene(hero.width - 84)];
+      rider = { x: clamp(rider.x), v: rider.v };
     };
-    frame = requestAnimationFrame(tick);
+    // The label keeps its side until there is no room left for it there.
+    const turnLabel = () => {
+      const reach = label.offsetWidth + (scale < 1 ? 92 : 176);
+      const fits = isLabelLeft ? rider.x - reach >= page[0] : rider.x + reach <= page[1];
+      const wouldFit = isLabelLeft ? rider.x + reach <= page[1] : rider.x - reach >= page[0];
+      if (!fits && wouldFit) isLabelLeft = !isLabelLeft;
+    };
+    $effect(() => {
+      void rider.x;
+      turnLabel();
+    });
+    const size = new ResizeObserver(measure);
+    size.observe(scene);
+
+    // A tap on the water sends the otter there, for whoever can't hold and drag.
+    // The scene lets taps through to the words in front of it, so the hero has to listen.
+    const hero = scene.offsetParent as HTMLElement;
+    const call = (e: MouseEvent) => {
+      if ((e.target as Element).closest('a, button, .otter-grip')) return;
+      const at = valley.getBoundingClientRect();
+      const [x, up] = [(e.clientX - at.left) / scale, (at.top - e.clientY) / scale];
+      if (up > waveAt(WAVE, x, clock).height) return;
+      slides += 1;
+      if (isStill) rider = { x: clamp(x), v: 0 };
+      else goal = clamp(x);
+      wake();
+    };
+    hero.addEventListener('click', call);
+
+    // It lay in the valley until now. Off it goes.
+    if (!isStill) rider = { x: 0, v: 330 };
+    wake();
+    const quiet = eggs.listen(() => figure && hop(figure, 46));
     return () => {
       cancelAnimationFrame(frame);
       size.disconnect();
-      watch.disconnect();
+      hero.removeEventListener('click', call);
+      quiet();
     };
   });
 
-  // After an arrow key the otter holds still for a moment, so the slope can be read.
-  let quietUntil = 0;
   let grabbedAt = { x: 0, offset: 0, moved: false, lastX: 0, lastT: 0 };
   const clamp = (x: number) => Math.min(range[1], Math.max(range[0], x));
 
   function grab(e: PointerEvent) {
     if (e.button !== 0) return;
     held = true;
-    grabbedAt = { x: e.clientX, offset: rider.x - e.clientX, moved: false, lastX: e.clientX, lastT: e.timeStamp };
+    goal = null;
+    const x = e.clientX / scale;
+    grabbedAt = { x, offset: rider.x - x, moved: false, lastX: x, lastT: e.timeStamp };
     rider = { x: rider.x, v: 0 };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    wake();
   }
   function drag(e: PointerEvent) {
     if (!held) return;
-    if (Math.abs(e.clientX - grabbedAt.x) > 4) grabbedAt.moved = true;
+    const x = e.clientX / scale;
+    if (Math.abs(x - grabbedAt.x) * scale > 4) grabbedAt.moved = true;
     const dt = Math.max(8, e.timeStamp - grabbedAt.lastT) / 1000;
-    const v = Math.max(-900, Math.min(900, (e.clientX - grabbedAt.lastX) / dt));
-    grabbedAt.lastX = e.clientX;
+    const v = Math.max(-900, Math.min(900, (x - grabbedAt.lastX) / dt));
+    grabbedAt.lastX = x;
     grabbedAt.lastT = e.timeStamp;
-    rider = { x: clamp(e.clientX + grabbedAt.offset), v: v * 0.5 };
+    rider = { x: clamp(x + grabbedAt.offset), v: isStill ? 0 : v * 0.5 };
+    wake();
   }
   function release(e: PointerEvent) {
     if (!held) return;
     held = false;
+    wake();
     if (grabbedAt.moved) slides += 1;
     else jump(e.currentTarget as HTMLElement);
   }
@@ -117,30 +170,22 @@
   function letGo() {
     held = false;
     rider = { x: rider.x, v: 0 };
+    wake();
   }
-  function jump(el: HTMLElement) {
+  function jump(otter: HTMLElement) {
     play('jump');
-    hop(el);
-  }
-  function hop(el: HTMLElement) {
-    burst(el, eggs.countPoke() ? { count: 28, spread: 1.6 } : { count: 10, spread: 1.1 });
-    figure?.animate(
-      [
-        { transform: 'scale(1.05, 0.93)' },
-        { transform: 'translateY(-46px) rotate(-5deg) scale(0.98, 1.03)', offset: 0.4 },
-        { transform: 'scale(1.04, 0.96)', offset: 0.82 },
-        { transform: 'none' },
-      ],
-      { duration: 520, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-    );
+    hop(otter, 46);
+    wake();
   }
   function onkeydown(e: KeyboardEvent) {
     const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
     if (dir) {
       e.preventDefault();
-      quietUntil = performance.now() + 1400;
+      goal = null;
+      quietUntil = performance.now() + HOLD;
       slides += 1;
       rider = { x: clamp(rider.x + dir * (e.shiftKey ? 60 : 14)), v: 0 };
+      wake();
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       jump(e.currentTarget as HTMLElement);
@@ -149,45 +194,47 @@
 </script>
 
 <div class="surf" bind:this={scene}>
-  <svg class="water" viewBox="0 0 {width} {height}" preserveAspectRatio="none" aria-hidden="true">
-    <path class="back" d={back} />
-    <path class="front" d={front} />
-  </svg>
-
-  <div class="rider" style:transform="translate({rider.x}px, {surface - here.height}px) rotate({angle}deg)">
-    <span class="line"></span>
-    <svg class="board" viewBox="-150 -22 300 44" width={otterPx * 0.92} aria-hidden="true">
-      <path class="deck" d="M-142 -15 C-96 0 96 0 146 -18 C138 6 90 16 0 16 C-90 16 -130 6 -142 -15 Z" />
-      <path class="stripe" d="M-118 -3 C-70 8 70 8 124 -6" />
+  <div class="valley" bind:this={valley}>
+    <svg class="water" width="1" height="1" aria-hidden="true">
+      <path class="back" d={back} />
+      <path class="front" d={front} />
     </svg>
-    <span class="grip"></span>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="otter-grip"
-      class:held
-      bind:this={figure}
-      role="slider"
-      tabindex="0"
-      aria-label="Otter on a surfboard. Drag it, or use the arrow keys."
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(((rider.x - range[0]) / (range[1] - range[0])) * 100)}
-      aria-valuetext={spoken}
-      onpointerdown={grab}
-      onpointermove={drag}
-      onpointerup={release}
-      onpointercancel={letGo}
-      {onkeydown}
-    >
-      <OtterFigure height="{otterPx}px" shades={eggs.sunglasses} eager />
+
+    <div class="rider" style:transform="translate({rider.x}px, {-here.height}px) rotate({angle}deg)">
+      <span class="line"></span>
+      <svg class="board" viewBox="-150 -22 300 44" width="276" aria-hidden="true">
+        <path class="deck" d="M-142 -15 C-96 0 96 0 146 -18 C138 6 90 16 0 16 C-90 16 -130 6 -142 -15 Z" />
+        <path class="stripe" d="M-118 -3 C-70 8 70 8 124 -6" />
+      </svg>
+      <span class="grip"></span>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="otter-grip"
+        class:held
+        bind:this={figure}
+        role="slider"
+        tabindex="0"
+        aria-label="Otter on a surfboard. Drag it, or use the arrow keys."
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(((rider.x - range[0]) / (range[1] - range[0])) * 100)}
+        aria-valuetext={spoken}
+        onpointerdown={grab}
+        onpointermove={drag}
+        onpointerup={release}
+        onpointercancel={letGo}
+        {onkeydown}
+      >
+        <OtterFigure height="300px" sizes="(min-width: 900px) 174px, 114px" shades={eggs.sunglasses} eager />
+      </div>
+      <output class="slope" class:left={isLabelLeft} bind:this={label} style:transform="rotate({-angle}deg)" aria-hidden="true">{spoken}</output>
     </div>
-    <output class="slope" class:left={labelLeft} style:transform="rotate({-angle}deg)" aria-hidden="true">{spoken}</output>
   </div>
 
   <p class="caption" aria-live="polite">
     {#if slides === 0}
       Drag the otter. The board is the tangent line.
-    {:else if prefersReducedMotion.current}
+    {:else if isStill}
       The number is the slope of the wave under the board. Neural networks learn by going down slopes like it.
     {:else}
       Let go on a slope and the otter slides to the bottom. Neural networks learn the same way.
@@ -202,12 +249,23 @@
     overflow: hidden;
     pointer-events: none;
   }
+  /* The still water level at the bottom of a wave. The script measures its width to learn the scale. */
+  .valley {
+    --scale: 1;
+    position: absolute;
+    left: 72%;
+    bottom: var(--depth);
+    width: 100px;
+    height: 0;
+    transform: scale(var(--scale));
+    transform-origin: 0 0;
+  }
   .water {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    left: 0;
+    top: 0;
     max-width: none;
+    overflow: visible;
   }
   .back { fill: var(--river-foam); opacity: 0.55; }
   .front { fill: var(--water); }
@@ -247,40 +305,42 @@
   }
   .otter-grip.held { cursor: grabbing; }
 
+  /* The marks and the words stay the same size when the scene is smaller. */
   .line {
     position: absolute;
     left: -230px;
-    top: -1px;
+    top: calc(-1px / var(--scale));
     width: 460px;
-    height: 2px;
+    height: calc(2px / var(--scale));
     background: linear-gradient(90deg, transparent, var(--ink-orange) 18%, var(--ink-orange) 82%, transparent);
   }
   .grip {
     position: absolute;
-    left: -7px;
-    top: -7px;
-    width: 14px;
-    height: 14px;
+    left: calc(-7px / var(--scale));
+    top: calc(-7px / var(--scale));
+    width: calc(14px / var(--scale));
+    height: calc(14px / var(--scale));
     border-radius: 50%;
     background: var(--ink-orange);
-    border: 2px solid var(--on-color-fg);
-    box-shadow: 0 0 0 7px color-mix(in srgb, var(--ink-orange) 32%, transparent);
+    border: calc(2px / var(--scale)) solid var(--on-color-fg);
+    box-shadow: 0 0 0 calc(7px / var(--scale)) color-mix(in srgb, var(--ink-orange) 32%, transparent);
     box-sizing: border-box;
   }
   .slope {
+    --away: 176px;
     position: absolute;
-    left: 176px;
-    top: -46px;
-    padding: 0.2rem 0.6rem;
+    left: var(--away);
+    bottom: 16px;
+    padding: 0.23em 0.68em;
     border-radius: var(--radius-pill);
     background: var(--demo-card);
     color: var(--site-fg);
     border: 1px solid var(--site-border);
-    font: 600 0.88rem/1.4 var(--font-body);
+    font: 600 calc(0.88rem / var(--scale)) / 1.4 var(--font-body);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .slope.left { left: auto; right: 176px; }
+  .slope.left { left: auto; right: var(--away); }
   .caption {
     position: absolute;
     left: 1.25rem;
@@ -293,9 +353,9 @@
     text-wrap: balance;
   }
   @media (max-width: 899px) {
-    .line { left: -130px; width: 260px; }
-    .slope { left: 84px; top: -58px; }
-    .slope.left { left: auto; right: 84px; }
+    .valley { --scale: 0.65; left: 50%; }
+    /* In two lines, so that there is room for it on either side. */
+    .slope { --away: 92px; bottom: 40px; width: min-content; border-radius: var(--radius-lg); line-height: 1.2; text-align: center; white-space: normal; }
     .caption { font-size: 0.95rem; bottom: 1.1rem; }
   }
 </style>

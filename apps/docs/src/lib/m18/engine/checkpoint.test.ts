@@ -12,10 +12,11 @@ import {
   writeCheckpoint,
   readCheckpoint,
   _CHECKPOINT_INTERNALS,
+  HEADER_BYTES,
   type CheckpointMeta,
 } from './checkpoint';
 
-const { HEADER_BYTES, MAGIC } = _CHECKPOINT_INTERNALS;
+const { MAGIC } = _CHECKPOINT_INTERNALS;
 
 function makeMeta(overrides: Partial<CheckpointMeta> = {}): CheckpointMeta {
   return {

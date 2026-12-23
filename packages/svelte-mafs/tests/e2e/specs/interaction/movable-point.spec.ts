@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * MovablePoint interaction: real pointer drag + keyboard navigation.
+ * MovablePoint interaction: mouse drag + keyboard navigation.
  *
  * Fixture: /examples/fixtures/movablepoint/  (viewBox x=[-5,5] y=[-5,5],
  * 400×400 px, initial x=1 y=2, default step=0.1). The fixture exposes a
@@ -15,18 +15,17 @@ import { test, expect, type Page } from "@playwright/test";
  */
 
 const FIXTURE = "/examples/fixtures/movablepoint/";
-const VIEW_BOX = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 } as const;
-
+/** The chart shows ten units and keeps its shape, so on a phone there is room to spare above and below it. */
 function userToPage(
   svgBox: { x: number; y: number; width: number; height: number },
   userX: number,
   userY: number,
 ) {
-  const sx = ((userX - VIEW_BOX.xMin) / (VIEW_BOX.xMax - VIEW_BOX.xMin)) * svgBox.width;
-  // Mafs flips screen-y via <g scale(1,-1)>, so userY "up" maps to
-  // svgY "up" (lower pixel value).
-  const sy = ((VIEW_BOX.yMax - userY) / (VIEW_BOX.yMax - VIEW_BOX.yMin)) * svgBox.height;
-  return { pageX: svgBox.x + sx, pageY: svgBox.y + sy };
+  const unit = Math.min(svgBox.width, svgBox.height) / 10;
+  return {
+    pageX: svgBox.x + svgBox.width / 2 + userX * unit,
+    pageY: svgBox.y + svgBox.height / 2 - userY * unit,
+  };
 }
 
 async function readoutXY(page: Page): Promise<{ x: number; y: number }> {
@@ -37,64 +36,76 @@ async function readoutXY(page: Page): Promise<{ x: number; y: number }> {
 }
 
 test.describe("MovablePoint interaction", () => {
-  test("pointer drag updates x/y in user space", async ({ page, browserName }) => {
-    // Synthetic PointerEvents land at a slightly drifted x on WebKit's iPhone
-    // profile (-2.435 vs -2). Real touch drag works in the live app; the unit
-    // tests in drag.test.ts cover the math directly. Skipping keeps CI honest
-    // about a synthetic-event-vs-real-touch mismatch rather than papering over
-    // it with a looser tolerance.
-    test.skip(browserName === "webkit", "synthetic pointer drag drifts on iPhone-WebKit");
+  test("follows the mouse, also when it leaves the chart, until it is let go", async ({ page }) => {
     await page.goto(FIXTURE);
     await page.waitForFunction(() => "__fixtureHydrated" in window);
-    const slider = page.getByRole("slider");
-    await expect(slider).toBeVisible();
-    const svg = page.locator("[data-mafs-root]");
-    const box = await svg.boundingBox();
-    if (!box) throw new Error("SVG root has no bounding box");
-
-    // Initial state: x=1 y=2. Drag to user (−2, −1).
-    const start = userToPage(box, 1, 2);
-    const end = userToPage(box, -2, -1);
-
-    // Synthesize PointerEvents directly on the circle rather than driving
-    // page.mouse. Playwright's CDP-based mouse simulation dispatches moves
-    // at cursor coordinates, and SVG pointer-capture-via-setPointerCapture
-    // doesn't reliably redirect those moves back to the circle once the
-    // circle has moved out from under the cursor, so the real-mouse path
-    // partially drags, then stops. Direct event dispatch bypasses that.
-    // Unit tests still cover the drag math (drag.test.ts); this spec's
-    // job is proving `use:drag` is mounted and reaches MovablePoint's
-    // setPos funnel end-to-end.
-    await slider.evaluate((el: SVGCircleElement, args: {
-      startX: number; startY: number; endX: number; endY: number;
-    }) => {
-      const { startX, startY, endX, endY } = args;
-      const fire = (type: string, x: number, y: number) => {
-        const ev = new PointerEvent(type, {
-          pointerId: 99,
-          clientX: x,
-          clientY: y,
-          bubbles: true,
-          cancelable: true,
-        });
-        el.dispatchEvent(ev);
-      };
-      fire("pointerdown", startX, startY);
-      for (let i = 1; i <= 10; i++) {
-        const t = i / 10;
-        fire("pointermove", startX + (endX - startX) * t, startY + (endY - startY) * t);
-      }
-      fire("pointerup", endX, endY);
-    }, { startX: start.pageX, startY: start.pageY, endX: end.pageX, endY: end.pageY });
-
+    const box = (await page.locator("[data-mafs-root]").boundingBox())!;
+    const at = (x: number, y: number) => {
+      const { pageX, pageY } = userToPage(box, x, y);
+      return [pageX, pageY] as const;
+    };
     const readout = page.getByTestId("movable-point-readout");
-    await expect
-      .poll(async () => Number(await readout.getAttribute("data-x")), { timeout: 5_000 })
-      .toBeLessThan(-1);
 
-    const { x, y } = await readoutXY(page);
-    expect(x).toBeCloseTo(-2, 1);
-    expect(y).toBeCloseTo(-1, 1);
+    await page.mouse.move(...at(1, 2));
+    await page.mouse.down();
+    await page.mouse.move(...at(-2, -1), { steps: 10 });
+    await expect.poll(async () => (await readoutXY(page)).x).toBeCloseTo(-2, 1);
+    expect((await readoutXY(page)).y).toBeCloseTo(-1, 1);
+
+    // Below the chart, where there is nothing to hear it.
+    await page.mouse.move(...at(-3, -7), { steps: 5 });
+    await expect.poll(async () => (await readoutXY(page)).x).toBeCloseTo(-3, 1);
+    await page.mouse.up();
+    const left = await readout.getAttribute("data-x");
+    await page.mouse.move(...at(4, 4), { steps: 5 });
+    await page.waitForTimeout(100);
+    await expect(readout).toHaveAttribute("data-x", left!);
+  });
+
+  test("a tap picks it up, and the next tap on the chart puts it down", async ({ page }) => {
+    await page.goto(FIXTURE);
+    await page.waitForFunction(() => "__fixtureHydrated" in window);
+    const box = (await page.locator("[data-mafs-root]").boundingBox())!;
+    const press = (x: number, y: number) => {
+      const { pageX, pageY } = userToPage(box, x, y);
+      return page.mouse.click(pageX, pageY);
+    };
+    const isAt = async (x: number, y: number) => {
+      await page.waitForTimeout(100);
+      const now = await readoutXY(page);
+      expect(now.x).toBeCloseTo(x, 1);
+      expect(now.y).toBeCloseTo(y, 1);
+    };
+
+    await press(-3, -3);
+    await isAt(1, 2);
+    await press(1, 2);
+    await isAt(1, 2);
+    await press(3, -2);
+    await isAt(3, -2);
+    // It was put down, so the next one does nothing.
+    await press(0, 0);
+    await isAt(3, -2);
+
+    // A second tap on the point, or Escape, lets go of it.
+    await press(3, -2);
+    await press(3, -2);
+    await press(0, 0);
+    await isAt(3, -2);
+    await press(3, -2);
+    await page.keyboard.press("Escape");
+    await press(0, 0);
+    await isAt(3, -2);
+
+    // Dragging it doesn't pick it up.
+    const { pageX, pageY } = userToPage(box, 3, -2);
+    await page.mouse.move(pageX, pageY);
+    await page.mouse.down();
+    await page.mouse.move(pageX - 60, pageY, { steps: 5 });
+    await page.mouse.up();
+    const { x } = await readoutXY(page);
+    await press(-4, 4);
+    await isAt(x, -2);
   });
 
   test("arrow keys nudge by step (0.1)", async ({ page }) => {

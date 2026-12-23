@@ -30,8 +30,9 @@ built.vars = {
 const pages = join(state, 'client');
 for (const part of ['client', 'internal']) cpSync(resolve(args.dist, part), pages, { recursive: true });
 built.assets.directory = pages;
-// Next to the original, because the paths inside are relative to it.
-const config = resolve(args.dist, 'server/wrangler.qa.json');
+// Next to the original, because the paths inside are relative to it, and with a
+// name of its own, because two of these can run on one build.
+const config = resolve(args.dist, `server/wrangler.qa-${args.port}.json`);
 writeFileSync(config, JSON.stringify(built));
 
 const env = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' };

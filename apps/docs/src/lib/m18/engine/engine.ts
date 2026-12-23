@@ -22,7 +22,6 @@ import embeddingBwdWpeWgsl from './kernels/embeddingBwdWpe.wgsl?raw';
 import sumOfSquaresWgsl    from './kernels/sumOfSquares.wgsl?raw';
 import scaleInPlaceWgsl    from './kernels/scaleInPlace.wgsl?raw';
 import zeroBufferWgsl      from './kernels/zeroBuffer.wgsl?raw';
-import copyBufferWgsl      from './kernels/copyBuffer.wgsl?raw';
 import addIntoWgsl         from './kernels/addInto.wgsl?raw';
 import adamwStepWgsl       from './kernels/adamwStep.wgsl?raw';
 
@@ -46,7 +45,6 @@ export const SOURCES: KernelSources = {
   sumOfSquares:    sumOfSquaresWgsl,
   scaleInPlace:    scaleInPlaceWgsl,
   zeroBuffer:      zeroBufferWgsl,
-  copyBuffer:      copyBufferWgsl,
   addInto:         addIntoWgsl,
   adamwStep:       adamwStepWgsl,
 };
@@ -73,10 +71,9 @@ export class Engine extends EngineCore {
 
 export type { F32, Tensor, BlockParams, ModelParams, BlockParamData, ModelParamData, KernelSources } from './core';
 
-// Seeded init that matches the nanoGPT reference: every Linear weight ~
-// N(0, 0.02), every Embedding weight ~ N(0, 0.02), LN gamma=1 / beta=0.
-// We can't reproduce torch.manual_seed's exact sequence in JS, so the
-// convergence gate is a trajectory-shape match rather than a bit match.
+// Every matrix starts out as random numbers with a spread of 0.02, and every
+// LayerNorm with gamma = 1 and beta = 0. The numbers come from our own seeded
+// generator, so PyTorch won't give you the same model for the same seed.
 export function seededInitWeights(cfg: ModelConfig, seed: number | string): ModelParamData {
   const rng = seededRng(seed);
   const norm = (n: number, std: number): Float32Array => {

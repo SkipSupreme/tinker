@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { celebrateCorrect } from '../../lib/celebrate';
   import { BROKEN, BROKEN_STOPS, FAULTS, type Fault } from '../../lib/m18/broken';
   import recorded from '../../lib/m18/reference-run.json';
@@ -8,6 +9,7 @@
   import Passage from '../m18/Passage.svelte';
 
   const run = new Run();
+  onMount(() => () => run.abandon());
   let at = $state(0);
   /** The runs that have finished, by number. */
   let logs = $state.raw<Record<number, RunLog>>({});
@@ -25,7 +27,7 @@
     return Math.max(4.4, ...shown.loss.filter(Number.isFinite), ...shown.stops.map((s) => s.loss)) + 0.3;
   });
   // Line breaks are worth seeing here. One of these models writes nothing else.
-  const text = $derived((run.busy ? run.writing || shown.stops.at(-1)?.text : shown.stops.at(-1)?.text)?.replaceAll('\n', '↵\n') ?? '');
+  const text = $derived(shown.stops.at(-1)?.text.replaceAll('\n', '↵\n') ?? '');
 
   async function train(): Promise<void> {
     const which = at;
@@ -84,7 +86,7 @@
 
   <figure>
     <figcaption>{text ? 'What it writes' : 'What it writes will show up here'}</figcaption>
-    <div class="text"><Passage {text} growing={run.writing !== ''} /></div>
+    <div class="text"><Passage {text} growing={run.isWriting} /></div>
   </figure>
 
   {#if !done}
@@ -97,7 +99,7 @@
   {:else}
     <fieldset>
       <legend>What's wrong with it?</legend>
-      {#each Object.entries(FAULTS) as [fault, name] (fault)}
+      {#each Object.entries(FAULTS) as [fault, { name }] (fault)}
         <button
           type="button"
           class="fault"
@@ -111,7 +113,7 @@
     </fieldset>
     <p class="verdict" role="status" bind:this={verdict}>
       {#if solved(at)}<strong>That's it.</strong> {broken.why}
-      {:else if guess}<strong>Not that.</strong> {broken.hint}
+      {:else if guess}<strong>Not that.</strong> {FAULTS[guess].does} {broken.look}
       {:else if isRecorded}This browser won't let a page use the GPU, so these are recordings.{/if}
     </p>
   {/if}
@@ -127,7 +129,8 @@
     background: var(--demo-card);
     box-shadow: var(--shadow-card);
   }
-  .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+  .tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); gap: 0.5rem; }
+  .tab { position: relative; white-space: nowrap; }
   .tab, .fault {
     min-height: 44px;
     padding: 0.4rem 0.6rem;
@@ -139,12 +142,27 @@
     cursor: pointer;
   }
   .tab[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
-  .tick { margin-left: 0.35rem; }
+  /* On the corner, so that the tab stays the size it was. */
+  .tick {
+    position: absolute;
+    top: -0.45rem;
+    right: -0.3rem;
+    display: grid;
+    width: 1.35rem;
+    height: 1.35rem;
+    place-items: center;
+    border: 1.5px solid var(--ok);
+    border-radius: 50%;
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-size: 0.75rem;
+  }
   .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--site-fg-muted); }
   .legend li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .legend i { flex: none; }
   .line { width: 18px; height: 3px; border-radius: 2px; background: var(--ink-red); }
   .grey { background: var(--site-fg-muted); opacity: 0.55; }
-  .spot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-teal); }
+  .spot { width: 9px; height: 9px; margin-inline: 4.5px; border-radius: 50%; background: var(--ink-teal); }
   figure { margin: 0; padding: 0.9rem 1rem; border-radius: var(--radius-lg); background: var(--demo-stage); border: 1px solid var(--demo-card-border); }
   figcaption { font-size: 0.875rem; color: var(--site-fg-muted); }
   .text { height: 9em; margin-top: 0.4rem; }

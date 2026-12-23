@@ -53,6 +53,9 @@ export async function namesOf(db: DB, stepId: string): Promise<string[]> {
 const mostUrgentFirst = (a: FsrsRow, b: FsrsRow) =>
   a.due.getTime() - b.due.getTime() || b.reps - a.reps || b.lapses - a.lapses || a.stepId.localeCompare(b.stepId);
 
+/** Nobody does one question more often than this by hand, and every try is kept. */
+const MOST_ATTEMPTS = 200;
+
 /** Answers can race when someone has two devices, and a few tries settle any race between people. */
 const TRIES = 5;
 
@@ -83,6 +86,8 @@ export async function recordAnswer(db: DB, userId: string, input: AnswerInput, n
 
     const [card, ...copies] = cards.sort(mostUrgentFirst);
     const stepId = card?.stepId ?? names[0];
+    const last = attempts.find((a) => a.stepId === stepId)?.last ?? 0;
+    if (last >= MOST_ATTEMPTS) return;
     // It waited in a browser while a later answer came in from somewhere else.
     const late = !!card?.lastReview && at < card.lastReview;
     // The page was open for a while, and they have reviewed this on another device since.
@@ -96,7 +101,7 @@ export async function recordAnswer(db: DB, userId: string, input: AnswerInput, n
       answerJson: JSON.stringify(input.review ? { answer: input.answer, context: 'review' } : { answer: input.answer }),
       isCorrect: input.isCorrect,
       rating: input.rating,
-      attemptNo: (attempts.find((a) => a.stepId === stepId)?.last ?? 0) + 1,
+      attemptNo: last + 1,
       createdAt: at,
     });
     try {

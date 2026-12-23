@@ -14,6 +14,7 @@ import { unified } from 'unified';
 import { findMistake, gradeNumber, readNumber } from '../src/lib/answer.ts';
 import { renderInline } from '../src/lib/inline-markup.ts';
 import { keepTogether } from '../src/lib/keep-together.ts';
+import { nameFormulas } from '../src/lib/speak.ts';
 
 const ID = /^([a-z][a-z0-9-]*)#([A-Za-z0-9-]+)$/;
 const JSX = new Set(['mdxJsxFlowElement', 'mdxJsxTextElement']);
@@ -91,8 +92,9 @@ const isBlankParagraph = (node) =>
 function render(node) {
   // A <Choice> on one line holds words, not paragraphs.
   const children = node.type === 'mdxJsxTextElement' ? [{ type: 'paragraph', children: node.children }] : node.children;
-  const root = withoutComponents({ type: 'root', children });
-  return renderer.stringify(renderer.runSync(root)).trim();
+  const tree = renderer.runSync(withoutComponents({ type: 'root', children }));
+  if (node.name === 'Choice') nameFormulas(tree);
+  return renderer.stringify(tree).trim();
 }
 
 // Frontmatter is blanked rather than cut, so line numbers stay true.

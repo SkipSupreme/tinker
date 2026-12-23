@@ -2,6 +2,7 @@
 import ThemeToggle from './ThemeToggle.astro';
 import SoundToggle from './SoundToggle.astro';
 import UserMenu from './auth/UserMenu.svelte';
+import peek from '../assets/otter/peek.webp';
 import { authLink } from '../lib/return-path';
 
 const path = Astro.url.pathname;
@@ -15,18 +16,17 @@ const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') 
 <header class="site-header">
   <div class="shell">
     <a href="/" class="brand" aria-label="Tinker home">
-      <img src="/otter/peek.webp" alt="" class="brand-mark" />
+      <img src={peek.src} width={peek.width} height={peek.height} alt="" class="brand-mark" />
       <span class="wordmark">Tinker</span>
     </a>
 
     <div class="spacer"></div>
 
-    <a href="/lessons" class="nav-link" aria-current={here}>Course</a>
-
-    <a href={signIn} class="sign-in">Sign in</a>
+    <nav aria-label="Main"><a href="/lessons/" class="nav-link" aria-current={here}>Course</a></nav>
 
     <SoundToggle />
     <ThemeToggle />
+    <a href={signIn} class="sign-in">Sign in</a>
     <UserMenu client:load />
   </div>
   <slot name="under" />
@@ -79,6 +79,7 @@ const here = /^\/lessons\/?$/.test(path) ? 'page' : path.startsWith('/lessons') 
   /* The otter looks over the bottom edge of the bar, so nothing goes under it. */
   .brand-mark {
     align-self: flex-end;
+    width: auto;
     height: 52px;
     margin-bottom: calc(-1 * var(--bar-pad));
     flex-shrink: 0;

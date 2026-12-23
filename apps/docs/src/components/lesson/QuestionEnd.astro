@@ -12,8 +12,10 @@ const { hint, why, html = false } = Astro.props;
 const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<p class="ask-feedback" data-feedback role="status"></p>
-{why && <p class="ask-why" data-why hidden set:html={render(why)} />}
+<div role="status" data-said>
+  <p class="ask-feedback" data-feedback></p>
+  {why && <p class="ask-why" data-why hidden set:html={render(why)} />}
+</div>
 {
   hint && (
     // It opens by itself after two wrong answers, and then a screen reader has to hear about it.

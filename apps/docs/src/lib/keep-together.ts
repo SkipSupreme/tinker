@@ -8,7 +8,9 @@ export interface MarkupNode {
   type: string;
   value?: string;
   tagName?: string;
-  properties?: { className?: string[]; title?: string };
+  /** Of a component. */
+  name?: string | null;
+  properties?: { className?: string[]; title?: string; ariaLabel?: string };
   children?: MarkupNode[];
 }
 

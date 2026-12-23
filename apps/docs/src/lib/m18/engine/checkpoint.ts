@@ -1,5 +1,7 @@
 // The capstone's .bin file: a 512-byte JSON header padded with spaces, then
-// every weight as a 32-bit float, in nanoGPT's order.
+// every weight as a 32-bit float. The tables come in nanoGPT's order. Each
+// matrix is stored [in, out], because a layer here is x @ W. PyTorch's Linear
+// keeps [out, in], so anyone who loads this file there has to transpose them.
 //
 // Format magic: "tinker-m18-v1". Bumping the version is a breaking change to
 // either the header schema or the parameter layout; readers refuse anything
@@ -8,7 +10,7 @@
 import type { ModelConfig } from './config';
 import type { F32, ModelParamData } from './core';
 
-const HEADER_BYTES = 512;
+export const HEADER_BYTES = 512;
 const MAGIC = 'tinker-m18-v1' as const;
 
 export interface CheckpointMeta {
@@ -181,4 +183,4 @@ export function readCheckpoint(buf: ArrayBuffer, expected: ModelConfig): {
 }
 
 export const CHECKPOINT_FORMAT = MAGIC;
-export const _CHECKPOINT_INTERNALS = { HEADER_BYTES, MAGIC };
+export const _CHECKPOINT_INTERNALS = { MAGIC };

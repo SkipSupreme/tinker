@@ -47,10 +47,10 @@ function finish(card: HTMLElement, level: 'lesson' | 'module', symbols: number, 
 
 export function celebrateLesson(card: HTMLElement): void {
   finish(card, 'lesson', 14, 50);
-  announce('Lesson complete.');
+  announce('Lesson finished.');
 }
 
 export function celebrateModule(card: HTMLElement): void {
   finish(card, 'module', 28, [50, 100, 50]);
-  announce('Module complete.');
+  announce('Module finished.');
 }

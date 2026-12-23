@@ -1,12 +1,11 @@
-// Sum-of-squares reduction over a single buffer.
-//   Input : g [N], a parameter's gradient
-//   Output: out[outIdx], a single f32 slot in a small global "norm² of every
-//                          parameter" buffer the driver readbacks once per step.
-// Workgroup-local two-stage reduction: each WG sums its slice of g into a
-// shared partial; WG 0 then writes to out[outIdx]. To keep this simple at our
-// scale, we use *one* workgroup per call and stride threads through N. With
-// our largest grad buffer being d_model · d_ff = 64·256 = 16,384 f32, a single
-// 64-thread workgroup loops 256 times, which is fine.
+// How long is a list of numbers? Square them all and add them up, and the root of that is
+// how far it is from zero.
+//   Input : g [N], the gradient of one table of weights
+//   Output: out[outIdx], its sum of squares
+// This runs once for each of the 36 tables. JavaScript adds up the 36 sums and takes the
+// root, and that's the length of the whole gradient.
+// One workgroup does a whole table. Each of its 64 threads takes every 64th number, and
+// then they add up what they have in pairs.
 
 const WG: u32 = 64u;
 

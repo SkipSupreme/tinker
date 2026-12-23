@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { renderInline } from '../inline-markup';
 import { createSession, nextItem, recordAnswer, result, type DiagnosticSession } from './engine';
 import { ITEMS, type Level } from './items';
 
 /** Takes the whole quiz, answering each question with `knows`. */
 function take(knows: (level: Level, nthAtLevel: number) => boolean): DiagnosticSession {
-  let s = createSession();
+  let s = createSession(ITEMS);
   for (let item = nextItem(s); item; item = nextItem(s)) {
     const nth = s.answered.filter((a) => a.level === item!.level).length;
     s = recordAnswer(s, item, knows(item.level, nth));
@@ -18,6 +19,8 @@ describe('the questions', () => {
     for (const it of ITEMS) {
       expect(it.choices.filter((c) => c.correct), it.id).toHaveLength(1);
       expect(new Set(it.choices.map((c) => c.text)).size, it.id).toBe(it.choices.length);
+      // Throws on a formula it can't draw, or can't say.
+      for (const text of [it.prompt, ...it.choices.map((c) => c.text)]) expect(renderInline(text), it.id).not.toContain('$\\');
     }
     expect(new Set(ITEMS.map((it) => it.id)).size).toBe(ITEMS.length);
   });
@@ -68,7 +71,7 @@ describe('how long it takes', () => {
     return [Math.min(...ways.map((w) => w[0])), Math.max(...ways.map((w) => w[1]))];
   }
   it('is six to nine questions, which the intro promises', () => {
-    expect(lengths(createSession())).toEqual([6, 9]);
+    expect(lengths(createSession(ITEMS))).toEqual([6, 9]);
   });
 });
 

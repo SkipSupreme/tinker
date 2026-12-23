@@ -1,8 +1,9 @@
 import { waitUntil } from 'cloudflare:workers';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { isAPIError } from 'better-auth/api';
-import { and, eq, like } from 'drizzle-orm';
+import { createAuthMiddleware, isAPIError } from 'better-auth/api';
+import { and, eq, like, lt, notExists } from 'drizzle-orm';
+import { shortName } from '../lib/name';
 import { getDb, reason } from './db';
 import { sendPasswordReset } from './email';
 import * as schema from './schema';
@@ -38,6 +39,17 @@ export function createAuth(env: AuthEnv) {
   const forgetResetLinks = async (userId: string) => {
     const { identifier, value } = schema.verification;
     await db.delete(schema.verification).where(and(eq(value, userId), like(identifier, 'reset-password:%')));
+  };
+
+  /**
+   * Better Auth makes the account and its password one after the other, and D1 can stop
+   * in between. Then the address is taken by somebody who can never sign in.
+   */
+  const forgetHalfAccounts = async (email: string) => {
+    const { user, account } = schema;
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    const passwords = db.select({ id: account.id }).from(account).where(eq(account.userId, user.id));
+    await db.delete(user).where(and(eq(user.email, email.toLowerCase()), lt(user.createdAt, aMinuteAgo), notExists(passwords)));
   };
 
   return betterAuth({
@@ -76,7 +88,17 @@ export function createAuth(env: AuthEnv) {
       },
       onPasswordReset: ({ user }) => forgetResetLinks(user.id),
     },
+    hooks: {
+      before: createAuthMiddleware(async ({ path, body }) => {
+        if (path === '/sign-up/email' && typeof body?.email === 'string') await forgetHalfAccounts(body.email);
+      }),
+    },
     databaseHooks: {
+      // It would keep a whole book.
+      user: {
+        create: { before: async (user) => ({ data: { ...user, name: shortName(user.name) } }) },
+        update: { before: async (user) => ({ data: typeof user.name === 'string' ? { ...user, name: shortName(user.name) } : user }) },
+      },
       // Runs when someone changes their password while signed in.
       account: { update: { after: async ({ userId }) => void (userId && (await forgetResetLinks(userId))) } },
     },

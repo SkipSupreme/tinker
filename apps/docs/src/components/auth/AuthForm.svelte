@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { authRequest, type AuthResult } from '../../lib/auth-request';
+  import { authRequest, problemIn, problemOf, type AuthResult, type Box, type Problem } from '../../lib/auth-request';
   import { checkSession } from '../../lib/auth-state';
+  import { LONGEST_NAME } from '../../lib/name';
   import { authLink } from '../../lib/return-path';
   import { flush } from '../../lib/sync';
   import PasswordField from './PasswordField.svelte';
@@ -31,7 +32,7 @@
       busy: 'Making your account',
     },
     forgot: { title: 'Reset your password', lede: "Tell us your email and we'll send you a link.", button: 'Send the link', busy: 'Sending' },
-    reset: { title: 'Pick a new password', lede: 'This signs you out everywhere else.', button: 'Save it', busy: 'Saving' },
+    reset: { title: 'Pick a new password', lede: "You'll be signed out everywhere, and then you sign in with the new one.", button: 'Save it', busy: 'Saving' },
   };
   const words = $derived(WORDS[mode]);
 
@@ -44,7 +45,9 @@
   let sent = $state(false);
   // svelte-ignore state_referenced_locally (a new link is a new page)
   let token = fromLink;
-  let problem = $state<Exclude<AuthResult, { ok: true }> | null>(null);
+  let problem = $state<Problem | null>(null);
+  /** What a box about which something is wrong points at. */
+  const wrong = (box: Box) => (problem?.boxes.includes(box) ? 'problem' : undefined);
 
   const link = (to: Mode) => authLink(to, returning ? next : null);
 
@@ -67,12 +70,19 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
+    const form = e.currentTarget as HTMLFormElement;
+    const fail = (what: Problem) => {
+      problem = what;
+      busy = false;
+      const [box] = what.boxes;
+      if (box) form.querySelector<HTMLInputElement>(`#${box}`)?.focus();
+    };
+    problem = problemIn(form);
+    if (problem) return fail(problem);
     busy = true;
-    problem = null;
     const result = await ask();
     if (!result.ok) {
-      problem = result;
-      busy = false;
+      fail(result);
     } else if (mode === 'forgot') {
       sent = true;
       busy = false;
@@ -80,8 +90,7 @@
       location.assign('/auth?mode=signin&reset=done');
     } else if ((await checkSession()) === null) {
       // The password was right, and the browser threw the cookie away.
-      problem = { ok: false, code: 'NO_COOKIE', says: "Your browser isn't keeping you signed in. Allow cookies for this site, then try again." };
-      busy = false;
+      fail(problemOf('NO_COOKIE'));
     } else {
       // What they did before signing in goes with them. The next page picks up what doesn't make it in time.
       await Promise.race([flush(), new Promise((go) => setTimeout(go, 3000))]);
@@ -100,11 +109,24 @@
     <p class="lede">{justReset ? 'Your new password is saved. Sign in with it.' : words.lede}</p>
 
     <!-- `post`, so that no browser ever puts a password in the address. -->
-    <form method="post" onsubmit={submit}>
+    <form method="post" novalidate onsubmit={submit}>
       {#if mode !== 'reset'}
         <div class="field">
           <label for="email">Email</label>
-          <input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false" required readonly={busy} bind:value={email} />
+          <input
+            id="email"
+            class="textbox"
+            type="email"
+            name="email"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+            readonly={busy}
+            aria-invalid={!!wrong('email')}
+            aria-describedby={wrong('email')}
+            bind:value={email}
+          />
         </div>
       {/if}
       {#if mode !== 'forgot'}
@@ -113,18 +135,19 @@
           label={mode === 'reset' ? 'New password' : 'Password'}
           autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
           readonly={busy}
+          wrong={wrong('password')}
           bind:value={password}
         />
       {/if}
       {#if mode === 'signup'}
         <div class="field">
           <label for="name">Name <span>(optional, goes on your certificates)</span></label>
-          <input id="name" type="text" name="name" autocomplete="name" maxlength="80" readonly={busy} bind:value={name} />
+          <input id="name" class="textbox" type="text" name="name" autocomplete="name" maxlength={LONGEST_NAME} readonly={busy} bind:value={name} />
         </div>
       {/if}
       <div role="alert">
         {#if problem}
-          <p class="problem">
+          <p class="problem" id="problem">
             {problem.says}
             {#if problem.code.startsWith('USER_ALREADY_EXISTS')}<a href={link('signin')}>Sign in instead</a>{/if}
             {#if problem.code === 'INVALID_TOKEN' && canReset}<a href={link('forgot')}>Ask for a new one</a>{/if}
@@ -152,7 +175,7 @@
     max-width: 26rem;
     margin: clamp(0rem, 6vh, 4rem) auto;
   }
-  h1 { margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.3rem); font-weight: 700; }
+  h1 { margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.3rem); }
   .lede { margin: 0 0 1.75rem; color: var(--site-fg-muted); overflow-wrap: anywhere; }
   .lede strong { color: var(--site-fg); }
   form { display: grid; gap: 1.1rem; }
@@ -160,15 +183,7 @@
   .button:disabled { opacity: 1; cursor: default; }
   label { font-weight: 600; }
   label span { font-weight: 400; color: var(--site-fg-muted); }
-  input {
-    width: 100%;
-    min-height: 48px;
-    padding: 0 0.9rem;
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-md);
-    background: var(--input-bg);
-    color: var(--site-fg);
-  }
+  input { width: 100%; }
   .problem { margin: 0; color: var(--site-error); }
   .other { margin: 1.75rem 0 0; line-height: 2; color: var(--site-fg-muted); }
 </style>

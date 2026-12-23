@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exercise, slide, tick } from './exercise.mjs';
 import { ROOT, targets, urlFor } from './on-bench.mjs';
-import { collector, launch, runAll, share } from './run.mjs';
+import { collector, launch, onException, runAll, share } from './run.mjs';
 
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, out: str, browser: str, workers: str, part: str } });
@@ -19,7 +19,7 @@ async function sweep(browser, name) {
   // hasTouch makes (pointer: coarse) styles apply, which is what a phone gets.
   const page = await browser.newPage({ viewport: { width: 1280, height: 1100 }, reducedMotion: 'reduce', hasTouch: true });
   let where = 'load';
-  page.on('pageerror', (e) => add(where, [{ type: 'exception', detail: e.message.split('\n')[0].slice(0, 160) }]));
+  await onException(page, (detail) => add(where, [{ type: 'exception', detail }]));
   page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && add(where, [{ type: 'console-error', detail: m.text().split('\n')[0].slice(0, 160) }]));
   page.on('response', (r) => r.status() >= 400 && !r.url().endsWith('/favicon.ico') && add(where, [{ type: 'failed-request', detail: `${r.status()} ${new URL(r.url()).pathname}` }]));
   page.on('requestfailed', (r) => !/ABORTED|cancel/i.test(r.failure()?.errorText ?? '') && add(where, [{ type: 'failed-request', detail: `${r.failure()?.errorText} ${new URL(r.url()).pathname}` }]));

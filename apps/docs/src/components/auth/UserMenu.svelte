@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { authRequest } from '../../lib/auth-request';
   import { onSession, signedOut, type SessionUser } from '../../lib/auth-state';
+  import { isKept } from '../../lib/storage';
   import { flush } from '../../lib/sync';
   import { hasUnsent } from '../../lib/work';
 
@@ -56,14 +57,14 @@
     {#if open}
       <div class="menu" id="user-menu">
         <p>{user.email}</p>
-        <a href="/review">Review</a>
-        <a href="/me/bookmarks">Saved lessons and notes</a>
-        <a href="/me">Account</a>
+        <a href="/review/">Review</a>
+        <a href="/me/bookmarks/">Saved lessons and notes</a>
+        <a href="/me/">Your account</a>
         {#if user.role === 'admin'}<a href="/admin">Admin</a>{/if}
         <button type="button" aria-disabled={busy} onclick={signOut}>{busy ? 'Signing out' : warned ? 'Sign out anyway' : 'Sign out'}</button>
         <div role="alert">
           {#if failed}<p>That didn't work. Check your connection and try again.</p>{/if}
-          {#if warned}<p>Some of your latest work isn't in your account yet. It stays in this browser until you sign in here again.</p>{/if}
+          {#if warned}<p>Some of your latest work isn't in your account yet. {isKept() ? 'It stays in this browser until you sign in here again.' : "This browser can't keep it for you, so it will be gone."}</p>{/if}
         </div>
       </div>
     {/if}
@@ -100,6 +101,9 @@
     width: max-content;
     min-width: 13rem;
     max-width: calc(100vw - 2rem);
+    /* It hangs from the bar, and scrolling the page doesn't bring up what is below the window. */
+    max-height: calc(100dvh - var(--nav-height) - 0.5rem);
+    overflow-y: auto;
     padding: 0.5rem;
     border: 1px solid var(--site-border);
     border-radius: var(--radius-lg);

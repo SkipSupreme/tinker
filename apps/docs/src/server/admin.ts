@@ -23,13 +23,5 @@ export async function requireAdmin(
   return { ok: true, userId: u.id, email: u.email, db };
 }
 
-/**
- * Returns a generic 404 response: we deliberately don't 403 admin routes
- * so the surface is invisible to non-admins.
- */
-function notFound(): Response {
-  return new Response('<!doctype html><title>404</title><h1>Not found</h1>', {
-    status: 404,
-    headers: { 'content-type': 'text/html; charset=utf-8' },
-  });
-}
+/** To anybody else these pages don't exist. Without a body, Astro puts the site's own 404 page there. */
+const notFound = () => new Response(null, { status: 404 });

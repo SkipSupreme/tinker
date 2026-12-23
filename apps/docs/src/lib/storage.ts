@@ -3,15 +3,34 @@
  * every browser does when it is full. What it won't keep lasts as long as the
  * page does, and `isKept` is how a page finds out, so that it can say so.
  */
-const refused = new Map<string, string>();
+const refused = new Map<string, { value: string; /** What the browser had for it at the time. */ over: string | null }>();
 
-export function readStored(key: string): string | null {
-  const here = refused.get(key);
-  if (here !== undefined) return here;
+function onDisk(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
+  }
+}
+
+export function readStored(key: string): string | null {
+  const kept = onDisk(key);
+  const here = refused.get(key);
+  // Another tab has got something in since, and that will still be there tomorrow.
+  return here && here.over === kept ? here.value : kept;
+}
+
+/** There may be room now for what didn't fit before. */
+function tryAgain(): void {
+  for (const [key, { value, over }] of refused) {
+    if (onDisk(key) === over) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        return;
+      }
+    }
+    refused.delete(key);
   }
 }
 
@@ -21,11 +40,12 @@ export function store(key: string, value: string | null): boolean {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
-    return true;
   } catch {
-    if (value !== null) refused.set(key, value);
+    if (value !== null) refused.set(key, { value, over: onDisk(key) });
     return false;
   }
+  tryAgain();
+  return true;
 }
 
 let works = false;

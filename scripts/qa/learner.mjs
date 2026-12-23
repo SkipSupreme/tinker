@@ -1,3 +1,6 @@
+/** One of a few options is a radio button, and one of several is a toggle. */
+const isPicked = async (option) => ((await option.getAttribute('aria-checked')) ?? (await option.getAttribute('aria-pressed'))) === 'true';
+
 /** Gets a question wrong, checks that the page says something useful, then gets it right. */
 export async function answer(step, fail) {
   const feedback = step.locator('[data-feedback]');
@@ -11,11 +14,14 @@ export async function answer(step, fail) {
       await check.click();
       if (await settled()) fail('a wrong option was accepted');
       if (!(await feedback.innerText()).trim()) fail('nothing is said about a wrong option');
-      if (await wrong.getAttribute('aria-pressed') === 'true') await wrong.click();
+      if (await step.getAttribute('data-single') !== 'true' && await isPicked(wrong)) await wrong.click();
     }
+    const single = await step.getAttribute('data-single') === 'true';
     for (let i = 0; i < await options.count(); i++) {
       const o = options.nth(i);
-      if ((await o.getAttribute('data-correct') === 'true') !== (await o.getAttribute('aria-pressed') === 'true')) await o.click();
+      // A radio button can't be let go of. Picking the right one does that.
+      if (single && await o.getAttribute('data-correct') !== 'true') continue;
+      if ((await o.getAttribute('data-correct') === 'true') !== await isPicked(o)) await o.click();
     }
   } else {
     const right = Number(await step.getAttribute('data-answer'));

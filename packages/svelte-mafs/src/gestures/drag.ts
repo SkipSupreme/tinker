@@ -11,7 +11,9 @@ export interface DragOptions {
 
 type PointerLike = {
   pointerId: number;
+  pointerType: string;
   button: number;
+  buttons: number;
   clientX: number;
   clientY: number;
 };
@@ -49,6 +51,8 @@ export function drag(
   const onPointerMove = (raw: Event) => {
     const e = raw as unknown as PointerLike;
     if (e.pointerId !== activePointerId) return;
+    // Let go where nobody told us, over a menu for example.
+    if (e.pointerType === "mouse" && e.buttons === 0) return endDrag(raw);
     opts.onDrag?.(toUser(e));
   };
 
@@ -74,7 +78,7 @@ export function drag(
 
   node.addEventListener("pointerdown", onPointerDown);
   node.addEventListener("pointermove", onPointerMove);
-  // Something else has the pointer now, a context menu for example.
+  // Something else has the pointer now.
   node.addEventListener("lostpointercapture", endDrag);
 
   return {

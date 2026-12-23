@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
 import type { LessonRecord } from '../../src/lib/lesson-record';
+import { expect, test, type Page } from './site';
 
 /** scripts/qa walks every lesson from start to end. This is what happens off that path. */
 
@@ -29,6 +29,8 @@ const finish = (page: Page, slugs: string[], record: Partial<LessonRecord> = {})
   );
 /** Everything in the open lesson is done but the first step. */
 async function doAllButTheFirst(page: Page, slug: string): Promise<void> {
+  // Before the script has run, the end of the page may not be there yet.
+  await expect(counter(page)).toContainText('Step 1 of');
   const steps = await page.locator('[data-step]').evaluateAll((all) => all.slice(1).map((s) => (s as HTMLElement).dataset.stepId?.split('#')[1] ?? s.querySelector('.step-title')!.textContent!.trim()));
   await finish(page, [slug], { finished: null, steps });
   await page.reload();
@@ -68,7 +70,7 @@ test('starting over clears the lesson for good, and what was typed in it', async
   await next(page, 1);
   await step(page, 2).locator('[data-input]').fill('12');
   await page.getByRole('button', { name: 'Start this lesson over' }).click();
-  await page.getByRole('button', { name: 'Tap again to clear your answers' }).click();
+  await page.getByRole('button', { name: 'Press again to clear your answers' }).click();
   await expect(counter(page)).toContainText('Step 1 of');
   await page.reload();
   await expect(counter(page)).toContainText('Step 1 of');
@@ -92,9 +94,9 @@ test('giving up on a question says which options were right, in words', async ({
   await page.goto(LESSON);
   await everyStep(page);
   const question = page.locator('[data-step][data-choice]').first();
-  const wrong = question.locator('[data-correct="false"]').first();
-  for (let i = 0; i < 3; i++) {
-    if ((await wrong.getAttribute('aria-pressed')) !== 'true') await wrong.click();
+  // The first one, both, and the second one. The same again wouldn't count.
+  for (const i of [0, 1, 0]) {
+    await question.locator('[data-correct="false"]').nth(i).click();
     await question.locator('[data-check-button]').click();
   }
   await question.getByRole('button', { name: 'Show me the answer' }).click();
@@ -102,12 +104,29 @@ test('giving up on a question says which options were right, in words', async ({
   for (const text of right) await expect(question.locator('[data-feedback]')).toContainText(text);
 });
 
+test('where one answer is right, Tab goes to the options and the arrows go through them', async ({ page }) => {
+  await page.goto('/lessons/drawing-samples/');
+  await everyStep(page);
+  const question = page.locator('[data-choice][data-single="true"]').first();
+  const options = question.getByRole('radio');
+  const last = (await options.count()) - 1;
+  await options.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(options.nth(1)).toBeFocused();
+  await expect(options.nth(1)).toBeChecked();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(options.nth(last)).toBeChecked();
+  await expect(question.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(question.locator('[data-choice-option][tabindex="0"]')).toHaveCount(1);
+});
+
 // The page and the script each have to get this right, and once they didn't agree on what "no" looks like.
 test('a percentage is as good as the number it stands for', async ({ page }) => {
   await page.goto('/lessons/draw-the-graph/');
   await everyStep(page);
   const question = page.locator('[data-check][data-answer="0.64"]');
-  for (const [typed, says] of [['64', "That's the percentage."], ['64%', 'Right.']]) {
+  for (const [typed, says] of [['64', '100 times too big'], ['64%', 'Right.']]) {
     await question.locator('[data-input]').fill(typed);
     await question.locator('[data-check-button]').click();
     await expect(question.locator('[data-feedback]')).toContainText(says);
@@ -123,7 +142,7 @@ test('a hint that opens by itself is read out, even after one that was asked for
   // The focus goes there, and that reads it already.
   await expect(place).toHaveAttribute('aria-live', 'off');
   await page.getByRole('button', { name: 'Start this lesson over' }).click();
-  await page.getByRole('button', { name: 'Tap again to clear your answers' }).click();
+  await page.getByRole('button', { name: 'Press again to clear your answers' }).click();
   await expect(place).toHaveAttribute('aria-live', 'polite');
 });
 
@@ -153,8 +172,90 @@ test('finishing the last lesson of a module says which ones are left, and celebr
   await expect(page).toHaveURL(new RegExp(REST[0]));
   await doAllButTheFirst(page, REST[0]);
   await next(page, 1);
-  await expect(page.getByRole('heading', { name: "That's all of Pre-algebra." })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "That's the whole module." })).toBeVisible();
   await expect(page.locator('[data-finish] .cap')).toBeVisible();
+  // Not back to the second one, which is done.
+  await expect(page.locator('[data-finish] a.go:visible')).toHaveText('Start the next module');
+});
+
+test('the end of a lesson leads to the next one that is not done yet', async ({ page }) => {
+  await page.goto(LESSON);
+  await finish(page, REST.slice(1, 3));
+  await doAllButTheFirst(page, REST[0]);
+  await next(page, 1);
+  const onward = page.locator('[data-finish] a.go:visible');
+  await expect(onward).toHaveText('Next lesson');
+  await expect(onward).toHaveAttribute('href', `/lessons/${REST[3]}/`);
+});
+
+test('checking the same wrong number again is not another try, and an empty box is none at all', async ({ page }) => {
+  await page.goto(LESSON);
+  await next(page, 1);
+  const question = step(page, 2);
+  const check = async (typed: string) => {
+    await question.locator('[data-input]').fill(typed);
+    await question.locator('[data-check-button]').click();
+  };
+  await check(' ');
+  await expect(question.locator('[data-feedback]')).toHaveText('Type a number first.');
+  for (let i = 0; i < 3; i++) await check('5');
+  await expect(question.locator('[data-feedback]')).not.toBeEmpty();
+  await expect(question.locator('[data-hint]')).toBeHidden();
+  await check('6');
+  await expect(question.locator('[data-hint]')).toBeVisible();
+});
+
+test.describe('the offer of a hint', () => {
+  const offer = (page: Page) => page.locator('[data-hint-offer]');
+  const hintOf = (page: Page, n: number) => page.locator('[data-step]:has([data-hint])').nth(n);
+  test.beforeEach(({ page }) => page.clock.install());
+
+  test('comes after a minute, for the question they are on', async ({ page }) => {
+    await page.goto(LESSON);
+    await everyStep(page);
+    const second = hintOf(page, 1);
+    await second.scrollIntoViewIfNeeded();
+    // Something is wrong with it, whichever kind it is.
+    const wrong = second.locator('[data-correct="false"]').first();
+    if (await wrong.count()) await wrong.click();
+    else await second.locator('[data-input]').fill('12345');
+    await second.locator('[data-check-button]').click();
+    await page.clock.runFor(50_000);
+    // Still busy.
+    await page.keyboard.press('Shift');
+    await page.clock.runFor(50_000);
+    await expect(offer(page)).toBeHidden();
+    await page.clock.runFor(15_000);
+    await offer(page).getByRole('button', { name: 'Want a hint?' }).click();
+    await expect(second.locator('[data-hint]')).toBeVisible();
+    await expect(offer(page)).toBeHidden();
+  });
+
+  test('gives the focus back when it is not wanted', async ({ page }) => {
+    await page.goto(LESSON);
+    await next(page, 1);
+    const box = step(page, 2).locator('[data-input]');
+    await box.focus();
+    await page.clock.runFor(65_000);
+    await expect(offer(page)).toBeVisible();
+    await expect(box).toBeFocused();
+    await page.getByRole('button', { name: 'No thanks' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(offer(page)).toBeHidden();
+    await expect(box).toBeFocused();
+  });
+
+  test('waits until they are back', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(document, 'hidden', { get: () => !!(window as any).away }));
+    await page.goto(LESSON);
+    await next(page, 1);
+    await page.evaluate(() => ((window as any).away = true));
+    await page.clock.runFor(100_000);
+    await expect(offer(page)).toBeHidden();
+    await page.evaluate(() => ((window as any).away = false));
+    await page.clock.runFor(65_000);
+    await expect(offer(page)).toBeVisible();
+  });
 });
 
 test('a tab that opened in the background is not a visit', async ({ page }) => {
@@ -193,6 +294,21 @@ test('taps on Continue before the lesson has loaded count as one', async ({ page
   await expect(step(page, 2)).toBeVisible();
 });
 
+test('an early tap on a button that this lesson no longer has does nothing', async ({ page }) => {
+  await page.goto('/lessons');
+  await finish(page, REST.slice(0, 1));
+  let go = () => {};
+  const slow = new Promise<void>((resolve) => (go = resolve));
+  await page.route(PLAYER, async (route) => (await slow, route.continue()));
+  await page.goto(LESSON, { waitUntil: 'commit' });
+  await step(page, 1).locator('[data-continue]').click();
+  go();
+  await expect(counter(page)).toContainText('steps done');
+  await page.waitForTimeout(500);
+  await expect(page.locator('[data-finish]')).not.toBeFocused();
+  await expect(page.locator('[data-finish]')).not.toBeInViewport();
+});
+
 test("a lesson whose script can't load says so, and can still be read", async ({ page }) => {
   let isGone = true;
   await page.route(PLAYER, (route) => (isGone ? route.fulfill({ status: 404 }) : route.continue()));
@@ -200,6 +316,7 @@ test("a lesson whose script can't load says so, and can still be read", async ({
   const note = page.getByText("Part of this page didn't load, so some of its buttons don't work yet.");
   await expect(note).toBeInViewport();
   await expect(page.locator('[data-step]').last()).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   isGone = false;
   await note.getByRole('button', { name: 'Try again' }).click();
   await expect(note).toHaveCount(0);

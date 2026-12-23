@@ -2,6 +2,7 @@
 export const prerender = true;
 import Base from '../../layouts/Base.astro';
 import StartHere from '../../components/course/StartHere.astro';
+import { aboutCourse } from '../../lib/about';
 import { duration, loadCourse } from '../../lib/course';
 
 const course = await loadCourse();
@@ -10,7 +11,8 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
 ---
 
 <Base
-  title="The course"
+  title={course.title}
+  about={aboutCourse(Astro.site!, course)}
   description={`${lessons.length} interactive lessons in ${modules.length} modules, from the number line to a small GPT you train in your browser. Start anywhere.`}
 >
   <header class="top">
@@ -20,12 +22,15 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
       Nothing is locked, so start wherever you like.
     </p>
     <StartHere course={course} note={`Not sure where to start? "Find your level" asks a few questions and picks a module.`} />
-    <a class="review" href="/review" data-review hidden></a>
+    <a class="review" href="/review/" data-review hidden></a>
+    <p class="installed" data-installed hidden>
+      Did you start in Safari? This app can't see what you did there. <a href="/auth?mode=signup">Make an account</a> in Safari, sign in here, and your lessons come along.
+    </p>
   </header>
 
   <div class="find" role="search">
     <label for="find">Find a lesson</label>
-    <input id="find" type="search" placeholder="softmax, slope, dot product" autocomplete="off" enterkeyhint="search" data-find-box />
+    <input id="find" class="textbox" type="search" placeholder="softmax, slope, dot product" autocomplete="off" enterkeyhint="search" data-find-box />
     <p role="status" data-found></p>
   </div>
 
@@ -50,6 +55,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
                     <span data-done />
                   </span>
                 </span>
+                <span class="chevron" aria-hidden="true" />
               </summary>
               <ol>
                 {m.lessons.map((l) => (
@@ -76,8 +82,12 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
 </Base>
 
 <script>
+  import peek from '../../assets/otter/peek.webp';
+  import { onSession } from '../../lib/auth-state';
   import { showDue } from '../../lib/lesson/account';
   import { nextLesson, showProgress } from '../../lib/my-progress';
+  import { hasOwnStorage } from '../../lib/safari';
+  import { items } from '../../lib/work';
 
   const map = document.querySelector<HTMLElement>('[data-map]')!;
   const modules = [...map.querySelectorAll<HTMLDetailsElement>('[data-module]')];
@@ -99,7 +109,7 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   });
 
   /* Progress, and the otter at the module the learner is in. */
-  const otter = Object.assign(new Image(), { src: '/otter/peek.webp', alt: '', className: 'otter' });
+  const otter = Object.assign(new Image(), { src: peek.src, alt: '', className: 'otter', width: peek.width, height: peek.height });
   modules[0].querySelector('[data-stone]')!.appendChild(otter);
   const order = lessons.map((el) => ({ slug: el.dataset.lesson!, module: el.closest<HTMLElement>('[data-module]')!.dataset.module! }));
   showProgress((progress) => {
@@ -122,6 +132,10 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     if (!leaveOpen) for (const m of modules) m.open = m === here;
   });
   void showDue(document.querySelector<HTMLElement>('[data-review]')!);
+
+  if (hasOwnStorage()) {
+    onSession((user) => (document.querySelector<HTMLElement>('[data-installed]')!.hidden = user !== null || items('lesson').length > 0));
+  }
 
   /* Search. Every word typed has to turn up somewhere in the lesson. */
   const box = document.querySelector<HTMLInputElement>('[data-find-box]')!;
@@ -163,7 +177,6 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   .top { max-width: 46rem; }
   h1 {
     margin: 0 0 0.75rem;
-    font-weight: 700;
     font-size: clamp(2.2rem, 5vw, 3.4rem);
     line-height: 1.05;
     letter-spacing: -0.02em;
@@ -173,7 +186,8 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
     margin: 0 0 1.5rem;
     font-size: 1.125rem;
   }
-  .review { margin: 1rem 0 0; font-weight: 600; }
+  .review { display: block; width: fit-content; margin: 1rem 0 0; font-weight: 600; }
+  .installed { max-width: 52ch; margin: 1rem 0 0; }
 
   .find {
     display: flex;
@@ -185,15 +199,20 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   .find label { font-weight: 600; }
   .find input {
     flex: 0 1 22rem;
-    min-width: 0;
-    min-height: 48px;
-    padding: 0 1rem;
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-pill);
-    background: var(--input-bg);
-    color: var(--site-fg);
+    appearance: none;
   }
-  .find input::placeholder { color: var(--site-fg-muted); opacity: 1; }
+  /* The browser's own cross is blue. */
+  .find input::-webkit-search-cancel-button {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    margin-left: 0.5rem;
+    background: var(--site-fg-muted);
+    --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3l10 10M13 3L3 13' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    -webkit-mask: var(--cross) center / contain no-repeat;
+    mask: var(--cross) center / contain no-repeat;
+    cursor: pointer;
+  }
   .find p { margin: 0; color: var(--site-fg-muted); }
 
   /* The river runs down the left, and each module is a stone in it. */
@@ -231,29 +250,51 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   summary::-webkit-details-marker { display: none; }
   .stone {
     position: relative;
+    z-index: 0;
     flex: none;
     display: grid;
     place-items: center;
     width: var(--stone);
     height: var(--stone);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .stone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
     border: 4px solid transparent;
     border-radius: 50%;
     background:
       linear-gradient(var(--site-bg), var(--site-bg)) padding-box,
       conic-gradient(var(--river) calc(var(--done, 0) * 1turn), var(--river-foam) 0) border-box;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
   }
-  .module[data-finished] .stone { background: var(--river); color: var(--river-fg); }
+  .module[data-finished] .stone { color: var(--river-fg); }
+  .module[data-finished] .stone::before { background: var(--river); }
+  /* It looks out from behind the stone, which hides where the picture is cut. */
   .stone :global(.otter) {
     position: absolute;
-    bottom: calc(100% - 8px);
+    bottom: calc(100% - 14px);
     left: 50%;
+    z-index: -2;
     width: 52px;
     max-width: none;
     transform: translateX(-50%);
   }
-  .module-words { display: block; min-width: 0; }
+  .module-words { display: block; flex: 1; min-width: 0; }
+  .chevron {
+    flex: none;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin: 0.55rem 0.5rem 0 0;
+    border: solid var(--site-fg-muted);
+    border-width: 0 2.5px 2.5px 0;
+    transform: rotate(45deg);
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+  [open] > summary .chevron { transform: translateY(0.3rem) rotate(225deg); }
+  summary:hover .chevron { border-color: var(--river); }
   .module h3 { margin: 0; font-size: 1.35rem; }
   summary:hover h3 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
   .module-about { display: block; max-width: 62ch; }
@@ -298,9 +339,25 @@ const hours = Math.round(lessons.reduce((sum, l) => sum + l.minutes, 0) / 60);
   [data-progress='started'] .tick { background: linear-gradient(90deg, var(--river) 50%, transparent 0); border-color: var(--river); }
   [data-progress='finished'] .tick { background: var(--river); border-color: var(--river); }
 
+  /* A contrast theme takes the backgrounds away that these are drawn with. */
+  @media (forced-colors: active) {
+    .stone::before,
+    .tick { forced-color-adjust: none; border-color: transparent; }
+    .stone::before {
+      background:
+        linear-gradient(Canvas, Canvas) padding-box,
+        conic-gradient(CanvasText calc(var(--done, 0) * 1turn), GrayText 0) border-box;
+    }
+    .module[data-finished] .stone { forced-color-adjust: none; color: Canvas; }
+    .module[data-finished] .stone::before { background: CanvasText; }
+    .tick { border-color: GrayText; }
+    [data-progress='started'] .tick { background: linear-gradient(90deg, CanvasText 50%, transparent 0); border-color: CanvasText; }
+    [data-progress='finished'] .tick { background: CanvasText; border-color: CanvasText; }
+  }
+
   @media (max-width: 640px) {
     .map { --stone: 40px; --gap: 0.9rem; }
-    .stone :global(.otter) { width: 44px; }
+    .stone :global(.otter) { width: 44px; bottom: calc(100% - 12px); }
     .lesson-size { grid-column: 2; grid-row: 2; }
   }
 </style>

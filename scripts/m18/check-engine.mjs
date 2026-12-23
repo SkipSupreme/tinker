@@ -14,7 +14,7 @@ try {
     const E = await import('/engine/index.ts');
     const { train, RECIPE } = await import('/train.ts');
     const { referenceModel } = await import('/model.ts');
-    const { RUNS } = await import('/credits.ts');
+    const { CREDITS, RUNS } = await import('/credits.ts');
     const cfg = E.M18_CONFIG;
     const corpus = await E.loadTinyShakespeare();
     const trained = (await referenceModel()).weights;
@@ -91,6 +91,26 @@ try {
       at += g.length;
     }
 
+    // The optimizer against its twin. Three steps, because in the first one Adam's
+    // averages and their early bias cancel out.
+    const together = (arrays) => Float32Array.from(arrays.flatMap((a) => [...a]));
+    const clipNorm = 0.01;
+    engine.loadParameters(trained);
+    const twin = { weights: flat.slice(), m: new Float32Array(flat.length), v: new Float32Array(flat.length) };
+    let clip = 0;
+    for (let t = 1; t <= 3; t++) {
+      await engine.trainStep(x, y, 1e-3, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm });
+      const read = [];
+      for (const table of tables(engine.gradients())) read.push(await engine.readTensor(table));
+      const used = together(read);
+      if (t === 1) {
+        const scale = cpu.gradClipScale(gradients, clipNorm);
+        clip = scale < 1 ? biggest(used, together(gradients).map((g) => g * scale)) / biggest(used, new Float32Array(used.length)) : NaN;
+      }
+      cpu.adamwStep(twin.weights, used, twin.m, twin.v, 1e-3, 0.9, 0.95, 1e-8, 0.1, t);
+    }
+    const adam = biggest(await engine.readWeights(), twin.weights) / biggest(twin.weights, flat);
+
     // An engine that has trained and gets new weights has to go on like a fresh one.
     const step = async (e) => {
       await e.trainStep(x, y, 1e-3, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm: 1 });
@@ -114,6 +134,7 @@ try {
     // Count what one step runs.
     const names = new Map();
     const runs = {};
+    const order = [];
     let counting = false;
     const wrap = (type, method, before) => {
       const real = type.prototype[method];
@@ -126,7 +147,11 @@ try {
     wrap(GPUDevice, 'createComputePipeline', (_, [d], pipeline) => names.set(pipeline, d.label));
     let current;
     wrap(GPUComputePassEncoder, 'setPipeline', (_, [pipeline]) => (current = names.get(pipeline)));
-    wrap(GPUComputePassEncoder, 'dispatchWorkgroups', () => counting && (runs[current] = (runs[current] ?? 0) + 1));
+    wrap(GPUComputePassEncoder, 'dispatchWorkgroups', () => {
+      if (!counting) return;
+      runs[current] = (runs[current] ?? 0) + 1;
+      if (!order.includes(current)) order.push(current);
+    });
 
     const again = [];
     for (let i = 0; i < 2; i++) {
@@ -153,14 +178,20 @@ try {
       const expected = i === 0 ? RUNS : { ...RUNS, scaleInPlace: undefined };
       return Object.keys({ ...expected, ...seen }).filter((k) => expected[k] !== seen[k]).map((k) => `${k} ${seen[k]}, not ${expected[k]}`);
     });
-    return { forward, each, slopes, reload, finite, again: again[0].every((v, i) => Object.is(v, again[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
+    // zeroBuffer tidies up and has the last credit, wherever it ran.
+    const listed = CREDITS.flatMap((act) => act.parts.flatMap((part) => part.shaders));
+    const inOrder = order.filter((k) => k !== 'zeroBuffer').concat('zeroBuffer').join() === listed.join();
+    return { forward, each, slopes, clip, adam, order: inOrder || order.join(' '), reload, finite, again: again[0].every((v, i) => Object.is(v, again[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
   });
   check('GPU and CPU agree on the scores', r.forward < 1e-3, `biggest difference ${r.forward.toExponential(1)}`);
   check('and on all 206,016 gradients', r.each < 1e-3, `biggest difference is ${r.each.toExponential(1)} of the biggest one in its table`);
   check('gradients match the slope of the loss', r.slopes < 0.01, `worst table is off by ${(100 * r.slopes).toFixed(2)}%`);
+  check('a gradient that is too long gets cut the same', r.clip < 1e-3, `biggest difference is ${r.clip.toExponential(1)} of the biggest one`);
+  check('and three steps of AdamW end up in the same place', r.adam < 1e-3, `biggest difference is ${r.adam.toExponential(1)} of the biggest change`);
   check('new weights start clean on an engine that has trained', r.reload === '0 weights differ', r.reload);
   check('huge numbers survive GELU', r.finite, r.finite ? 'no NaN' : 'NaN');
   check('same seed, same bytes', r.again, r.again ? 'all weights match after 30 steps' : 'weights differ');
+  check('the credits have them in the order they ran', r.order === true, r.order === true ? 'zeroBuffer comes last' : r.order);
   check('the credits count right', r.wrong.length === 0, r.wrong.join(', ') || `${r.totals[1]} runs in a step, ${r.totals[0]} with a gradient that is too long`);
 } finally {
   await lab.close();

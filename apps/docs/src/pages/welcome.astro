@@ -1,10 +1,10 @@
 ---
 export const prerender = false;
 import { and, eq, isNull } from 'drizzle-orm';
+import OtterPage from '../components/brand/OtterPage.astro';
 import Base from '../layouts/Base.astro';
-import Tinker from '../components/brand/Tinker.svelte';
 import { loadCourse } from '../lib/course';
-import { openPage, readForm } from '../server/page';
+import { notSaved, openPage, readForm } from '../server/page';
 import { userProfile } from '../server/schema';
 
 const page = await openPage(Astro);
@@ -19,44 +19,36 @@ if (Astro.request.method === 'POST') {
   if (form instanceof Response) return form;
   // Once. Somebody who comes back to this page with the back button has settings of their own by then.
   await db.update(userProfile).set({ marketingOptIn: form.has('news'), onboardedAt: new Date() }).where(and(mine, isNull(userProfile.onboardedAt)));
-  return Astro.redirect(form.get('to') === 'quiz' ? '/diagnostic' : (await loadCourse()).lessons[0].href, 303);
+  return Astro.redirect(form.get('to') === 'quiz' ? '/diagnostic/' : (await loadCourse()).lessons[0].href, 303);
 }
 
 const profile = await db.select().from(userProfile).where(mine).get();
-if (profile?.onboardedAt) return Astro.redirect('/lessons');
+if (profile?.onboardedAt) return Astro.redirect('/lessons/');
 ---
 
 <Base title="Welcome" account={user.id}>
-  <section class="welcome">
-    <Tinker client:load height="min(44vh, 320px)" />
+  <OtterPage>
     <form method="POST">
       <input type="hidden" name="account" value={user.id} />
       <h1>You're in.</h1>
+      <p class="failed" role="alert" set:text={notSaved(Astro.url)} />
       <p>
         If you already know some of this, a quiz of six to nine questions finds the right place to
         start. If it has been years, start at the beginning. Nobody is keeping score.
       </p>
       <div class="go-on">
-        <button class="button go" name="to" value="quiz">Find my level</button>
+        <button class="button go" name="to" value="quiz">Find your level</button>
         <button class="button plain" name="to" value="start">Start at the beginning</button>
       </div>
       <label><input type="checkbox" name="news" /> Email me when there is a new course.</label>
     </form>
-  </section>
+  </OtterPage>
 </Base>
 
 <style>
-  .welcome {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2rem clamp(2rem, 7vw, 5rem);
-    padding: clamp(0rem, 5vh, 4rem) 0;
-  }
-  form { flex: 1 1 20rem; }
-  h1 { font-weight: 700; }
-  p { max-width: 48ch; font-size: 1.125rem; }
-  .go-on { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.75rem 0; }
+  .go-on { margin-bottom: 1.25rem; }
+  .failed { color: var(--site-error); }
+  .failed:empty { display: none; }
   label { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 44px; }
   input { width: 1.15rem; height: 1.15rem; accent-color: var(--river); }
 </style>

@@ -1,9 +1,8 @@
-// Matmul with the right-hand operand transposed. C = A · Bᵀ.
-//   A: [M, K] row-major.
-//   B: [N, K] row-major (i.e. logically [K, N] then transposed → store rows of N indexed by k).
-//   C: [M, N] row-major.
-// Backs unembedding: A = hidden states [B·T, d], B = wte [V, d] (tied embedding),
-// C = logits [B·T, V] computed as logits[i, v] = Σ_k h[i, k] · wte[v, k].
+// Matrix multiplication with the second matrix turned on its side. C = A · Bᵀ.
+//   A: [M, K], B: [N, K], C: [M, N], row by row.
+// Once in a step it compares the 64 numbers at every place with the 65 rows of the
+// embedding, and that makes the scores. The other 16 runs are in the backward pass. There
+// it takes the blame for what came out of a layer and hands it to what went in.
 
 const TILE: u32 = 16u;
 
@@ -28,13 +27,10 @@ fn main(
   let nTiles = (K + TILE - 1u) / TILE;
 
   for (var t: u32 = 0u; t < nTiles; t = t + 1u) {
-    let kA = t * TILE + lid.x;          // A is read at [row, kA]
-    let kB = t * TILE + lid.x;          // B is read at [col, kB] (note: same lid.x both halves)
+    let kA = t * TILE + lid.x;
     let aIdx = lid.y * TILE + lid.x;
     if (row < M && kA < K) { aTile[aIdx] = A[row * K + kA]; } else { aTile[aIdx] = 0.0; }
-    // For Bᵀ we want bTile[t*TILE+r, c] for r in workgroup: store B[col_c, kB] at [r=lid.y, c=lid.x] of the tile ...
-    // Simpler: load b chunk indexed by (col_owned_by_lid.y_offset?) – we instead lay out bTile so the inner loop reads column-major.
-    // Use mapping: bTile[k*TILE + c] := B[(gid.x*TILE + c), (t*TILE + k)].
+    // bTile[k, c] = B[c, k], so the sum below is the same as in matmul.wgsl.
     let cInTile = lid.x;
     let kInTile = lid.y;
     let nLocal = gid.x * TILE + cInTile;

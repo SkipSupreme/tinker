@@ -1,114 +1,104 @@
 /**
- * Allowlist-based HTML sanitizer for outbound email bodies.
+ * What an admin may put in an email. Workers have no DOM, and DOMPurify needs one.
  *
- * Workers don't expose a DOM, so DOMPurify needs a JSDOM shim that would
- * bloat the bundle. The use case is narrow (admin marketing emails) so a
- * hand-rolled allowlist is sufficient.
- *
- * Belt-and-suspenders on top of the admin trust boundary.
+ * It reads the HTML once, from left to right, and writes everything out again itself:
+ * a tag from the list with attributes from the list, or text. Nothing it read is ever
+ * passed on as it was, so taking one thing out can't leave a new tag behind.
  */
-
-const ALLOWED_TAGS = new Set([
-  'a', 'b', 'br', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'hr',
+const TAGS = new Set([
+  'a', 'b', 'blockquote', 'br', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'hr',
   'i', 'img', 'li', 'ol', 'p', 'pre', 's', 'span', 'strong', 'u', 'ul',
-  'blockquote',
 ]);
+const EMPTY = new Set(['br', 'hr', 'img']);
+/** These go with everything in them. */
+const DROPPED = new Set(['embed', 'iframe', 'math', 'noscript', 'object', 'script', 'style', 'svg', 'template', 'textarea', 'title', 'xmp']);
 
-const ALLOWED_ATTRS_BY_TAG: Record<string, Set<string>> = {
-  a: new Set(['href', 'title', 'rel', 'target']),
-  img: new Set(['src', 'alt', 'width', 'height']),
-};
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n' };
+const decode = (text: string) =>
+  text.replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));?/gi, (whole, decimal, hex, name) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? whole;
+    const code = decimal ? Number(decimal) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+  });
+const encode = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const DANGEROUS_SCHEME_RE = /^(j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|data|vbscript|file):/i;
-
-function safeUrl(value: string, schemes: string[]): string | null {
-  const trimmed = value.trim();
-  if (DANGEROUS_SCHEME_RE.test(trimmed)) return null;
-  if (/^[\/#?]/.test(trimmed)) return trimmed;
-  try {
-    const u = new URL(trimmed);
-    if (schemes.includes(u.protocol.replace(':', ''))) return trimmed;
-  } catch {
-    return null;
-  }
-  return null;
+/** An email isn't on any site, so only a whole address leads somewhere. */
+function address(value: string, protocols: readonly string[]): string | null {
+  const url = URL.parse(value.trim());
+  return url && protocols.includes(url.protocol) ? url.href : null;
 }
 
-interface AttrPart { name: string; value: string }
-
-function parseAttrs(raw: string): AttrPart[] {
-  const out: AttrPart[] = [];
-  const re = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(raw)) !== null) {
-    const name = m[1].toLowerCase();
-    const value = m[2] ?? m[3] ?? m[4] ?? '';
-    out.push({ name, value });
+type Attributes = Map<string, string>;
+function attributesOf(tag: string, given: Attributes): string {
+  const kept: Attributes = new Map();
+  const copy = (...names: string[]) => names.forEach((n) => given.has(n) && kept.set(n, given.get(n)!));
+  if (tag === 'a') {
+    const href = address(given.get('href') ?? '', ['http:', 'https:', 'mailto:']);
+    if (href) kept.set('href', href);
+    copy('title');
+    if (given.get('target') === '_blank') kept.set('target', '_blank').set('rel', 'noopener noreferrer');
   }
-  return out;
+  if (tag === 'img') {
+    const src = address(given.get('src') ?? '', ['http:', 'https:']);
+    if (src) kept.set('src', src);
+    copy('alt', 'width', 'height');
+  }
+  return [...kept].map(([name, value]) => ` ${name}="${encode(value)}"`).join('');
 }
 
-function escapeAttrValue(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+/** The attributes of a tag, from behind its name to behind its >. Null if it never ends. */
+function readAttributes(html: string, from: number): { given: Attributes; end: number } | null {
+  const given: Attributes = new Map();
+  const next = /[\s/]*(?:(>)|([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]*)))?|=)/y;
+  for (next.lastIndex = from; ; ) {
+    const found = next.exec(html);
+    if (!found) return null;
+    const [, close, name, double, single, bare] = found;
+    if (close) return { given, end: next.lastIndex };
+    if (name && !given.has(name.toLowerCase())) given.set(name.toLowerCase(), decode(double ?? single ?? bare ?? ''));
+  }
 }
 
-function sanitizeAttrs(tag: string, raw: string): string {
-  const allowed = ALLOWED_ATTRS_BY_TAG[tag];
-  if (!allowed) return '';
-  const parts: string[] = [];
-  for (const { name, value } of parseAttrs(raw)) {
-    if (name.startsWith('on')) continue;
-    if (!allowed.has(name)) continue;
-    if (tag === 'a' && name === 'href') {
-      const safe = safeUrl(value, ['http', 'https', 'mailto']);
-      if (!safe) continue;
-      parts.push(`href="${escapeAttrValue(safe)}"`);
-    } else if (tag === 'img' && name === 'src') {
-      const safe = safeUrl(value, ['http', 'https']);
-      if (!safe) continue;
-      parts.push(`src="${escapeAttrValue(safe)}"`);
-    } else if (tag === 'a' && name === 'target') {
-      if (value === '_blank') parts.push('target="_blank"');
-    } else if (tag === 'a' && name === 'rel') {
-      continue;
-    } else {
-      parts.push(`${name}="${escapeAttrValue(value)}"`);
-    }
-  }
-  if (tag === 'a' && parts.some((p) => p === 'target="_blank"')) {
-    parts.push('rel="noopener noreferrer"');
-  }
-  return parts.length ? ' ' + parts.join(' ') : '';
-}
-
-// Tag names spelled by their character codes so the source file doesn't
-// contain literal "script" / "noscript" tokens (some monorepo tooling
-// matches on those strings).
-const DROP_TAG_NAMES = [
-  String.fromCharCode(115, 99, 114, 105, 112, 116),
-  'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template',
-  String.fromCharCode(110, 111, 115, 99, 114, 105, 112, 116),
-];
+const asText = (html: string) => html.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function sanitizeEmailHtml(html: string): string {
-  const alt = DROP_TAG_NAMES.join('|');
-  const dropTagsRe = new RegExp(`<(${alt})\\b[\\s\\S]*?</\\1\\s*>`, 'gi');
-  const loneDropTagsRe = new RegExp(`</?(${alt})\\b[^>]*>`, 'gi');
-  let s = html.replace(dropTagsRe, '');
-  s = s.replace(loneDropTagsRe, '');
-  return s.replace(/<\/?\s*([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g, (full, rawTag, rawAttrs) => {
-    const tag = String(rawTag).toLowerCase();
-    if (!ALLOWED_TAGS.has(tag)) return '';
-    const isClose = full.startsWith('</');
-    if (isClose) return `</${tag}>`;
-    const attrs = sanitizeAttrs(tag, rawAttrs ?? '');
-    if (tag === 'img' || tag === 'br' || tag === 'hr') {
-      return `<${tag}${attrs} />`;
+  let out = '';
+  let at = 0;
+  /** Goes on behind the first `what`, or at the end of everything if there isn't one. */
+  const skip = (what: RegExp, to: string) => {
+    what.lastIndex = at;
+    const end = html.indexOf(to, what.exec(html)?.index ?? html.length);
+    at = end === -1 ? html.length : end + to.length;
+  };
+  while (at < html.length) {
+    const open = html.indexOf('<', at);
+    if (open === -1) return out + asText(html.slice(at));
+    out += asText(html.slice(at, open));
+    at = open;
+
+    if (html.startsWith('<!--', at)) {
+      skip(/-->/g, '-->');
+      continue;
     }
-    return `<${tag}${attrs}>`;
-  });
+    const start = /<(\/?)([a-z][a-z0-9]*)(?=[\s/>])/iy;
+    start.lastIndex = at;
+    const found = start.exec(html);
+    if (!found) {
+      out += '&lt;';
+      at += 1;
+      continue;
+    }
+    const rest = readAttributes(html, start.lastIndex);
+    if (!rest) return out + asText(html.slice(at));
+    at = rest.end;
+    const tag = found[2].toLowerCase();
+    const closes = found[1] === '/';
+    if (DROPPED.has(tag)) {
+      if (!closes) skip(new RegExp(`</${tag}(?=[\\s/>])`, 'gi'), '>');
+    } else if (TAGS.has(tag)) {
+      if (!closes) out += `<${tag}${attributesOf(tag, rest.given)}${EMPTY.has(tag) ? ' /' : ''}>`;
+      else if (!EMPTY.has(tag)) out += `</${tag}>`;
+    }
+  }
+  return out;
 }

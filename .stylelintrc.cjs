@@ -1,11 +1,9 @@
 /**
- * Stylelint config for Tinker (CQ-1 of /plan-eng-review).
+ * Components take their colors and speeds from the tokens in global.css, which
+ * is the one place that may write them out. A color on an svg attribute isn't CSS,
+ * so src/styles/tokens.test.ts looks for those.
  *
- * Enforces the Quality Bar's "no hex literals in component CSS" rule.
- * Token-definition files (apps/docs/src/styles/*.css) are exempted —
- * named CSS variables MUST be defined somewhere typed.
- *
- * Run: `pnpm lint:css`.
+ * Run: `pnpm lint`.
  */
 const html = require("postcss-html")();
 
@@ -19,15 +17,17 @@ const components = {
   stringify: (node, write) => html.stringify(node, (text, ...rest) => write(restore(text), ...rest)),
 };
 
+/** Ways to write a color down. color-mix() only mixes tokens. */
+const COLORS = ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch"];
+
 module.exports = {
   extends: ["stylelint-config-standard"],
   rules: {
-    // The whole point of this config — block hex literals in components.
-    // DESIGN.md is the contract; global.css is the typed implementation;
-    // components reference tokens. Anything else is a bug.
     "color-no-hex": true,
+    "color-named": "never",
+    "function-disallowed-list": COLORS,
     // DESIGN.md has three speeds: --motion-fast, --motion-normal and --motion-slow.
-    "declaration-property-value-disallowed-list": [{ "/^transition/": ["/\\d\\s*m?s\\b/"] }, {
+    "declaration-property-value-disallowed-list": [{ "/^(transition|animation)/": ["/\\d\\s*m?s\\b/"] }, {
       message: (property) => `Use one of the --motion tokens in "${property}"`,
     }],
 
@@ -78,18 +78,26 @@ module.exports = {
     }],
   },
   overrides: [
-    // Token-definition files: hex literals are allowed (this is where named
-    // tokens are minted). DESIGN.md describes intent in prose; this file is
-    // the typed implementation.
+    // The tokens themselves.
     {
-      files: ["**/styles/global.css", "**/styles/tokens.css"],
+      files: ["**/styles/global.css"],
       rules: {
         "color-no-hex": null,
+        "function-disallowed-list": null,
       },
     },
     // Only on /dev, which never ships.
     {
       files: ["**/pages/dev/**", "**/ThemePlayground.svelte", "**/SkillTreeMap.svelte"],
+      rules: {
+        "color-named": null,
+        "function-disallowed-list": null,
+        "declaration-property-value-disallowed-list": null,
+      },
+    },
+    // The otter blinks and jumps at its own pace.
+    {
+      files: ["**/brand/OtterFigure.svelte", "**/celebrate/TinkerHop.svelte"],
       rules: {
         "declaration-property-value-disallowed-list": null,
       },

@@ -2,6 +2,8 @@
 // check works from rendered boxes instead of source.
 window.__qa = (() => {
   const BROKEN_TEXT = /(^|[^A-Za-z])(NaN|undefined|-?Infinity|\[object Object\])([^A-Za-z]|$)/;
+  /** -0.00, with either minus sign. */
+  const BELOW_ZERO = /(^|[^\d.])[-\u2212]0(\.0+)?(?![\d.])/;
   const GEOMETRY = ['d', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'points', 'transform'];
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
@@ -155,8 +157,16 @@ window.__qa = (() => {
     return left;
   };
 
-  /** The color behind some text, with see-through layers mixed in. Null over a gradient or a picture. */
-  function backdrop(owner, r) {
+  /** The colors in a gradient. The canvas reads each one, whatever way the browser writes it. */
+  const stopsOf = (image) => (image.match(/[a-z-]+\([^()]*\)/g) ?? []).filter((c) => !/^(url|calc|var)/.test(c)).map(rgba);
+  /** An arrow on a menu is a picture too, and there is no text on it. */
+  const isSmall = (el, { backgroundSize }) => {
+    const [w] = backgroundSize.split(' ').map(parseFloat);
+    return backgroundSize.includes('px') && w < el.getBoundingClientRect().width / 2;
+  };
+
+  /** The color behind some text, with see-through layers mixed in. Over a gradient, the one that is hardest to read. Null over a picture. */
+  function backdrop(owner, r, ink) {
     const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
     const layers = [];
     // A label that lets clicks through is missing from the list below, and its own background with it.
@@ -175,7 +185,12 @@ window.__qa = (() => {
       const s = getComputedStyle(el);
       const isShape = el instanceof SVGGeometryElement;
       if (isShape && !paintsFillAt(el, x, y)) continue;
-      if (!isShape && s.backgroundImage !== 'none') return null;
+      if (!isShape && s.backgroundImage !== 'none' && !isSmall(el, s)) {
+        const stops = stopsOf(s.backgroundImage).filter((c) => c[3] > 252);
+        if (stops.length === 0) return null;
+        base = stops.reduce((a, b) => (contrast(b, ink) < contrast(a, ink) ? b : a));
+        break;
+      }
       const c = rgba(isShape ? (s.fill === 'none' ? 'transparent' : s.fill) : s.backgroundColor);
       const alpha = (c[3] / 255) * (isShape ? parseFloat(s.fillOpacity) : 1) * opacityOf(el);
       if (alpha > 0.99) { base = c; break; }
@@ -192,7 +207,7 @@ window.__qa = (() => {
       done.add(owner);
       const s = getComputedStyle(owner);
       const ink = rgba(owner instanceof SVGElement ? s.fill : s.color);
-      const bg = backdrop(owner, r);
+      const bg = backdrop(owner, r, ink);
       if (!bg) continue;
       const alpha = (ink[3] / 255) * (owner instanceof SVGElement ? parseFloat(s.fillOpacity) : 1) * opacityOf(owner);
       const ratio = contrast(over(ink, alpha, bg), bg);
@@ -222,11 +237,16 @@ window.__qa = (() => {
 
   function brokenValues(root) {
     const out = [];
-    const text = root.innerText ?? root.textContent;
-    // A lesson can say "undefined" and mean it, and so can one of the answers to pick from. A widget can't.
-    const prose = [...document.querySelectorAll('[data-step] :is(p, li), .option')].filter((p) => p.matches('.option') || !p.closest('astro-island, form')).map((p) => p.innerText);
-    const m = text.split('\n').find((line) => BROKEN_TEXT.test(line) && !prose.some((p) => p.includes(line.trim())));
-    if (m) out.push({ type: 'broken-value', detail: `shows "${m.trim().slice(0, 80)}"` });
+    // A lesson can say "undefined" and mean it, and so can one of the answers to pick from, or a comment in a program. A widget can't.
+    const widgets = root.closest('astro-island, [data-qa-root]') ? [root] : [...root.querySelectorAll('astro-island')];
+    for (const widget of widgets) {
+      const words = document.createTreeWalker(widget, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) {
+        const { nodeValue: text, parentElement: owner } = words.currentNode;
+        if (!(BROKEN_TEXT.test(text) || BELOW_ZERO.test(text)) || owner.closest('.option, pre i, script, style, .katex-mathml') || !shown(owner)) continue;
+        out.push({ type: 'broken-value', detail: `shows "${text.trim().slice(0, 80)}"` });
+      }
+    }
     for (const el of root.querySelectorAll('svg *')) {
       for (const a of GEOMETRY) {
         const v = el.getAttribute(a);
@@ -235,6 +255,14 @@ window.__qa = (() => {
       if (out.length > 6) break;
     }
     return out;
+  }
+
+  const drawnAndTyped = (root, control) =>
+    [...root.querySelectorAll('canvas')].map((c) => c.toDataURL()).join() + [...root.querySelectorAll('input,select,textarea')].map((i) => (i === control ? '' : `|${i.value}${i.checked ?? ''}`)).join('');
+  function hash(s) {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return h;
   }
 
   // The least DESIGN.md allows. The rest is room for rounding.
@@ -253,9 +281,17 @@ window.__qa = (() => {
       .map(({ label }) => ({ type: 'raw-latex', detail: `shows "${label}" as plain text` }));
   }
 
-  const nameOf = (el) => (el.getAttribute('aria-label') ?? (el.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')) || [...(el.labels ?? [])].map((l) => l.textContent).join(' ') || (/^(BUTTON|A)$/.test(el.tagName) || el.getAttribute('role') === 'button' ? el.textContent : '') || el.title || '';
+  /** What a browser reads out of an element. The drawing of a formula is hidden from it, so only the formula's own name counts. */
+  const spoken = (el) => {
+    if (!el) return '';
+    const copy = el.cloneNode(true);
+    for (const formula of copy.querySelectorAll('.katex')) formula.replaceWith(formula.querySelector('math')?.getAttribute('aria-label') ?? '');
+    for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+    return copy.textContent;
+  };
+  const nameOf = (el) => (el.getAttribute('aria-label') ?? (el.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => spoken(document.getElementById(id))).join(' ')) || [...(el.labels ?? [])].map(spoken).join(' ') || (/^(BUTTON|A)$/.test(el.tagName) || el.getAttribute('role') === 'button' ? spoken(el) : '') || el.title || '';
   function unlabeled(root) {
-    return [...root.querySelectorAll('button, input, select, textarea, [role=slider], [role=button]')]
+    return [...root.querySelectorAll('button, a[href], input, select, textarea, [role=slider], [role=button]')]
       .filter((el) => shown(el))
       .flatMap((el) => {
         const name = nameOf(el).trim();
@@ -328,20 +364,25 @@ window.__qa = (() => {
     names: (root) => unique(unlabeled(root)),
     touch: (root) => unique(touch(root)),
     contrast: (root) => unique(lowContrast(textBoxes(root))),
-    /** How many things there are to look at or to work. */
-    drawn: (root) => [...root.querySelectorAll('svg, canvas, button, input, select, table, pre, .katex')].filter((el) => shown(el) && Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height) > 8).length,
-    /** Changes when anything in `root` does. With a slider or a select, leaves that out, and the number in its own label. */
-    fingerprint: (root, control) => {
+    /** How many things there are to look at or to work. A widget with nothing to say yet can say so with data-quiet. */
+    drawn: (root) => root.querySelectorAll('[data-quiet]').length + [...root.querySelectorAll('svg, canvas, button, input, select, table, pre, .katex')].filter((el) => shown(el) && Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height) > 8).length,
+    /** Changes when anything in `root` does. */
+    fingerprint: (root) => hash(root.innerHTML + drawnAndTyped(root)),
+    /** What `root` shows besides `control` and its label, with the words apart, and which of those are the number that `control` stands at. */
+    around: (root, control) => {
       const all = [...root.querySelectorAll('*')];
       const copy = root.cloneNode(true);
       const twins = [...copy.querySelectorAll('*')];
-      for (const own of control ? [control, ...control.labels] : []) twins[all.indexOf(own)]?.remove();
-      let s = copy.innerHTML;
-      for (const c of root.querySelectorAll('canvas')) s += c.toDataURL();
-      for (const i of root.querySelectorAll('input,select,textarea')) if (i !== control) s += `|${i.value}${i.checked ?? ''}`;
-      let h = 5381;
-      for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-      return h;
+      for (const own of [control, ...control.labels]) twins[all.indexOf(own)]?.remove();
+      const words = [];
+      const walk = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const says = walk.currentNode.nodeValue.trim();
+        const isOwn = control.type === 'range' && says !== '' && (says === control.getAttribute('aria-valuetext') || Number(says.replace('\u2212', '-')) === Number(control.value));
+        words.push({ says, isOwn });
+        walk.currentNode.nodeValue = '';
+      }
+      return { words, rest: hash(copy.innerHTML + drawnAndTyped(root, control)) };
     },
   };
 })();

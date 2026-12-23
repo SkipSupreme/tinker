@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { M18_CONFIG } from './config';
+import { GpuGone } from './core';
 import { Engine } from './engine';
 
 /** A GPU that takes everything and answers nothing. */
@@ -42,6 +43,11 @@ describe('Engine', () => {
     expect(state.destroyed).toBe(true);
   });
 
+  it.each([{ dModel: 128 }, { contextLen: 65 }])('refuses a model that its shaders would only do half of: %o', async (more) => {
+    silentGpu();
+    await expect(Engine.create({ ...M18_CONFIG, ...more })).rejects.toThrow(RangeError);
+  });
+
   // Safari never answers once its GPU process has crashed.
   it('stops waiting for numbers when the GPU is gone', async () => {
     const { state, lose } = silentGpu();
@@ -49,7 +55,7 @@ describe('Engine', () => {
     const table = engine.alloc([4]);
     const reading = engine.readTensor(table);
     lose();
-    await expect(reading).rejects.toThrow(/went away/);
+    await expect(reading).rejects.toThrow(GpuGone);
     expect(state.live).toBe(1);
   });
 });

@@ -16,18 +16,21 @@ const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.titl
 ---
 
 <div class="start" data-start data-order={JSON.stringify(order)}>
-  <div class="row">
+  <div class="go-on">
     <a class="button go" href={first.href} data-start-go>Start learning for free</a>
-    <a class="button plain" href="/diagnostic" data-start-other>Find your level</a>
+    <a class="button plain" href="/diagnostic/" data-start-other>Find your level</a>
   </div>
   <p class="note" data-start-note>{note}</p>
 </div>
 
 <script>
-  import { nextLesson, showProgress } from '../../lib/my-progress';
+  import { onSession } from '../../lib/auth-state';
+  import { nextLesson, showProgress, type Progress } from '../../lib/my-progress';
 
   const all = [...document.querySelectorAll<HTMLElement>('[data-start]')];
-  showProgress((progress) => {
+  let progress: Progress;
+  let hasAccount = false;
+  function show(): void {
     for (const el of all) {
       const order = (JSON.parse(el.dataset.order!) as [string, string, string][]).map(([slug, title, module]) => ({ slug, title, module }));
       const next = nextLesson(order, progress);
@@ -39,30 +42,37 @@ const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.titl
       if (next) {
         const { title } = order.find((l) => l.slug === next)!;
         const isNew = !order.some((l) => progress.lessons.has(l.slug));
+        const isOpen = progress.lessons.has(next);
         go.href = `/lessons/${next}/`;
-        go.textContent = isNew ? 'Start learning' : progress.lessons.has(next) ? 'Continue' : 'Next lesson';
-        note.textContent = isNew ? `The quiz says to start with "${title}".` : `${title}. ${finished} of ${order.length} lessons finished.`;
+        go.textContent = isNew ? 'Start learning' : isOpen ? 'Continue' : 'Next lesson';
+        // The title comes first, because some of them end in a question mark.
+        note.textContent = `"${title}" is ${isNew ? 'where the quiz says to start' : isOpen ? 'where you left off' : 'next'}.`;
+        if (finished > 0) note.textContent += ` ${finished} of ${order.length} lessons finished.`;
       } else {
-        go.href = '/review';
-        go.textContent = 'Review what you know';
-        note.textContent = `All ${order.length} lessons finished.`;
+        go.href = hasAccount ? '/review/' : '/auth?mode=signup';
+        go.textContent = hasAccount ? 'Review what you know' : 'Make an account';
+        note.textContent = `All ${order.length} lessons finished.${hasAccount ? '' : ' An account brings the questions back before you forget them.'}`;
       }
-      if (location.pathname.startsWith('/lessons')) other.hidden = true;
+      if (location.pathname.startsWith('/lessons')) other.classList.replace('plain', 'quiet');
       else {
-        other.href = '/lessons';
+        other.href = '/lessons/';
         other.textContent = 'See the course';
       }
     }
+  }
+  showProgress((now) => {
+    progress = now;
+    show();
+  });
+  onSession((user) => {
+    hasAccount = user !== null;
+    show();
   });
 </script>
 
 <style>
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-md);
-  }
-  .row .button {
+  .go-on { align-items: center; gap: 0.75rem 1rem; margin: 0; }
+  .go-on .button:not(.quiet) {
     min-height: 52px;
     padding-inline: 1.6rem;
     font-size: 1.05rem;
@@ -70,9 +80,5 @@ const order = course.modules.flatMap((m) => m.lessons.map((l) => [l.slug, l.titl
   .note {
     margin: 1rem 0 0;
     color: var(--site-fg-muted);
-  }
-  @media (max-width: 640px) {
-    .row { gap: 0.75rem; }
-    .row .button { flex: 1 1 100%; }
   }
 </style>

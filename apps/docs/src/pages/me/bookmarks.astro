@@ -2,33 +2,39 @@
 export const prerender = false;
 import { and, eq, ne } from 'drizzle-orm';
 import Base from '../../layouts/Base.astro';
-import Tinker from '../../components/brand/Tinker.svelte';
+import OtterPage from '../../components/brand/OtterPage.astro';
 import { loadCourse } from '../../lib/course';
 import { listBookmarks } from '../../server/bookmarks';
 import { openPage } from '../../server/page';
-import { note } from '../../server/schema';
+import { keyIdea, note } from '../../server/schema';
 
 const page = await openPage(Astro);
 if ('signIn' in page) return page.signIn;
 const { db, user } = page;
 
-const [course, bookmarks, notes] = await Promise.all([
+const [course, bookmarks, notes, ideas] = await Promise.all([
   loadCourse(),
   listBookmarks(db, user.id),
   db.select().from(note).where(and(eq(note.userId, user.id), ne(note.body, ''))),
+  db.select().from(keyIdea).where(and(eq(keyIdea.userId, user.id), ne(keyIdea.text, ''))),
 ]);
 // In course order, and without lessons that have since been removed.
 const saved = course.lessons.flatMap((l) => bookmarks.filter((b) => b.lessonSlug === l.slug).slice(0, 1).map((b) => ({ ...l, id: b.id })));
 const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug === l.slug).map((n) => ({ ...l, body: n.body })));
+const remembered = course.modules.flatMap((m) => ideas.filter((i) => i.moduleSlug === m.id).map((i) => ({ ...m, body: i.text })));
+const isEmpty = saved.length + written.length + remembered.length === 0;
 ---
 
 <Base title="Saved lessons and notes" account={user.id}>
   <div class="saved">
-    <h1 tabindex="-1">Saved lessons and notes</h1>
-    <div class="empty" data-empty hidden={saved.length + written.length > 0}>
-      <Tinker client:visible height="220px" />
-      <p>Nothing here yet. Every lesson has a "Save this lesson" button at the bottom and a Notes button in the corner.</p>
+    <div data-empty hidden={!isEmpty}>
+      <OtterPage>
+        <h1 tabindex="-1">Nothing saved yet.</h1>
+        <p>Every lesson has a "Save this lesson" button at the bottom and a Notes button in the corner. What you save and write is kept here.</p>
+        <p class="go-on"><a class="button go" href="/lessons/">Go to the course</a></p>
+      </OtterPage>
     </div>
+    <h1 tabindex="-1" data-title hidden={isEmpty}>Saved lessons and notes</h1>
     {
       saved.length > 0 && (
         <section data-lessons>
@@ -44,6 +50,21 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
             ))}
           </ul>
           <p class="failed" role="alert" data-failed />
+        </section>
+      )
+    }
+    {
+      remembered.length > 0 && (
+        <section>
+          <h2>What you wanted to remember</h2>
+          {remembered.map((m) => (
+            <article>
+              <h3>
+                <a href={m.href}>{m.title}</a>
+              </h3>
+              <p class="note">{m.body}</p>
+            </article>
+          ))}
         </section>
       )
     }
@@ -71,12 +92,14 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
   const failed = document.querySelector('[data-failed]');
   document.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((button) => {
     button.addEventListener('click', async () => {
-      button.disabled = true;
+      // Not `disabled`, which would lose the keyboard's place.
+      if (button.ariaDisabled === 'true') return;
+      button.ariaDisabled = 'true';
       failed!.textContent = '';
       const { status } = await ask(document.documentElement.dataset.account!, 'DELETE', `/api/bookmarks/${encodeURIComponent(button.dataset.remove!)}`);
       // Already gone is as good as removed.
       if (status !== 200 && status !== 404) {
-        button.disabled = false;
+        button.ariaDisabled = 'false';
         failed!.textContent = "That didn't work. Try again in a moment.";
         return;
       }
@@ -84,16 +107,19 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
       const neighbor = row.nextElementSibling ?? row.previousElementSibling;
       row.remove();
       if (!neighbor) document.querySelector('[data-lessons]')!.remove();
-      document.querySelector<HTMLElement>('[data-empty]')!.hidden = !!document.querySelector('.saved section');
+      const isEmpty = !document.querySelector('.saved > section');
+      const [empty, title] = ['[data-empty]', '[data-title]'].map((s) => document.querySelector<HTMLElement>(s)!);
+      empty.hidden = !isEmpty;
+      title.hidden = isEmpty;
       // The button that had the keyboard is gone.
-      (neighbor?.querySelector<HTMLElement>('[data-remove]') ?? document.querySelector<HTMLElement>('h1')!).focus();
+      (neighbor?.querySelector<HTMLElement>('[data-remove]') ?? (isEmpty ? empty.querySelector<HTMLElement>('h1')! : title)).focus();
     });
   });
 </script>
 
 <style>
   .saved { max-width: 46rem; }
-  h1 { font-weight: 700; }
+  h1 { outline: none; }
   h2 { margin: 2.5rem 0 0.5rem; font-size: 1.35rem; }
   ul { margin: 0; padding: 0; list-style: none; }
   li {
@@ -109,8 +135,6 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
   article { padding: 0.5rem 0 1.25rem; border-bottom: 1px solid var(--site-border); }
   h3 { margin: 0.75rem 0 0.35rem; }
   .note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .empty { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 2.5rem; }
-  .empty p { flex: 1 1 16rem; max-width: 44ch; font-size: 1.125rem; }
   .failed { margin: 0.75rem 0 0; color: var(--site-error); }
   .failed:empty { display: none; }
 </style>

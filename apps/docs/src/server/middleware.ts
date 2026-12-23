@@ -67,10 +67,8 @@ export function requireSameOrigin(request: Request, publicSiteUrl: string): Resp
   return jsonError(403, 'forbidden', 'Origin/Referer required for state-changing request');
 }
 
-// Authenticated JSON often carries PII (e.g. /api/me/state returns the user's
-// email). no-store keeps it out of the browser disk cache and any heuristic
-// intermediary cache; these are credentialed same-origin fetches that should
-// never be reused.
+// What these answers say is about one person, so neither the browser nor anything
+// on the way may keep a copy.
 const JSON_HEADERS = {
   'content-type': 'application/json',
   'cache-control': 'no-store',

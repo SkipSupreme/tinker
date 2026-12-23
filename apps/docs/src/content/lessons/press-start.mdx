@@ -17,20 +17,27 @@ transformer: "This is the one. It has 206,016 numbers. Nearly all of them starte
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import RunnerPanel from '../../components/demos/RunnerPanel.svelte';
+import Meanwhile from '../../components/m18/Meanwhile.svelte';
 
 <Step title="Train it">
 Type any word you like as the seed, or keep ours, and press **Train it**.
 
 <RunnerPanel client:visible />
 
-Your model is reading Shakespeare's plays and trying to guess the next letter. A recent laptop needs a minute or two, and you don't have to sit and stare at it. It writes on the page under the chart, and it starts with noise. Read on, and look back at that page now and then.
+Your model is reading Shakespeare's plays and trying to guess the next letter. Every so often it writes a page, and the first one is pure noise. A recent laptop needs a minute or two, and you don't have to sit and stare at it. Read on, and we'll tell you how it's getting along.
+
+(On a phone, stay on this page. The run stops if you switch apps or lock the screen.)
 </Step>
 
 <Step title="What the chart says">
-The height is the **loss**, which is how surprised the model is, on average, by the letter that really came next. The blue line is for the text it's training on. The teal dots are for the last tenth of the plays, which it never trains on. The gray line is a run we recorded, so you can see where yours is heading.
+The height is the **loss**, which is how surprised the model is, on average, by the letter that really came next. The blue line is for the text it's training on. Every step puts a point on the pale, jagged one, and the thick one smooths them out. The gray line is how that went in a run we recorded, so you can see where yours is heading.
 
-It started close to 4.17. That's $\ln 65$, what you score when you give all 65 characters the same chance, so it's the right place for a model that knows nothing. When you build one of these yourself, check that number first. If the loss starts somewhere else, something is wired up wrong.
+The teal dots are for the last tenth of the plays, which it never trains on. The dashed lines are scores to beat, and the next lesson says where they come from.
+
+Your line started close to 4.17, which is $\ln 65$. You score that when you give all 65 characters the same chance, so it's the right place for a model that knows nothing. When you build one of these yourself, check that number first. If the loss starts somewhere else, something is wired up wrong.
 </Step>
 
 <StepCheck
@@ -47,19 +54,21 @@ It started close to 4.17. That's $\ln 65$, what you score when you give all 65 c
     28: "That shrinks 65 in step with the loss. Logarithms don't shrink in step. Undo the logarithm instead.",
   }}
 >
-At the start, your model is as unsure as somebody choosing between 65 characters. Our run ended with a loss of 1.79. How many equally likely characters is that like choosing between?
+At the start, your model is as unsure as somebody choosing between 65 characters. On the plays it never trained on, our run ended with a loss of 1.79. How many equally likely characters is that like choosing between?
 </StepCheck>
 
 <Step title="What one step does">
-The chart counts steps. Here's what your GPU does in each one:
+<Meanwhile client:load />
 
-1. It picks 32 pieces of text at random, 64 characters each.
-2. It guesses the next character at every position, which makes 2,048 guesses.
-3. It scores the guesses and averages the scores. That's one point on the blue line.
-4. It works out, for each of the 206,016 weights, which way to move it and how hard.
+The chart counts steps. Here's what happens in each one:
+
+1. The page picks 32 pieces of text at random, 64 characters each.
+2. Your model guesses the next character at every position, which makes 2,048 guesses.
+3. The guesses get scored, and the average of the scores is one point on the pale line.
+4. For each of the 206,016 weights, the GPU works out which way to move it and how hard.
 5. It moves them all.
 
-That's a forward pass, a loss, a backward pass and Adam. You've worked through each of those on its own. This is the first time all four have been in the same room.
+You know these by name. Forward pass, loss, backward pass, Adam. You read this loop line by line in module 17, and now it's running.
 </Step>
 
 <StepCheck
@@ -74,6 +83,7 @@ That's a forward pass, a loss, a backward pass and Adam. You've worked through e
     0.1275: "That's one piece for each step. Every step reads 32 of them.",
     0.0638: "That counts the pieces. Each piece is 64 characters long.",
     3.67: "That divides by all of the text. The tenth behind the teal dots doesn't get trained on.",
+    4096000: "That's how many characters the whole run reads. How many times does 1,003,854 go into that?",
   }}
 >
 There are 1,003,854 characters to train on. A run is 2,000 steps, and each step reads 32 pieces of 64 characters. How many times over does your model read the whole thing?
@@ -93,28 +103,30 @@ The guessing is the forward pass. On the GPU it's a row of small programs, and e
 9. Multiply, going back down to 64.
 10. Add again.
 
-That's the block you put together in module 16. In front of the first one, one program looks up the numbers for each character and its place. After the last one, one program normalizes and one compares the result with all 65 characters.
+You put this block together in module 16. In front of the first one, a program looks up the numbers for each character and its place. After the last one, another normalizes and another compares the result with all 65 characters.
+
+That makes 43 programs from the text to the guesses. The backward pass and Adam bring a whole training step to 226.
 </Step>
 
-<StepCheck
-  id="press-start#kernel-dispatch-count-4-blocks"
-  title="Count the programs"
-  prompt="programs ="
-  answer={43}
-  hint="How many run inside the four blocks, and how many outside them?"
-  why="Four blocks of 10, and 3 outside. A whole training step runs 240, or 276 when the gradient is too long and has to be scaled down. Most of that is the backward pass and Adam. Every table's gradient also has to be emptied first and measured afterward, and some numbers get copied, because the backward pass will want them again."
-  mistakes={{
-    40: "That's the four blocks. There are a few more, in front of them and after them.",
-    13: "That's one block and the three outside it. The model has four blocks.",
-    52: "That runs the three outside programs once for every block. They only run once.",
-    48: "That's how many run while it trains. Five of those only copy numbers for the backward pass, and they aren't on the list.",
-  }}
+<StepChoice
+  id="press-start#which-program-looks-back"
+  title="Who looks back?"
+  single
+  hint="Which of them needs numbers from more than one place in the text?"
+  why="The others would give the same result if every character sat in a room of its own. Take the attention out and your model only ever sees the last letter, so it could never do much better than a table of pairs, which scores 2.48."
 >
-Your model has 4 blocks. Going by that list, how many programs run on the way from the text to the guesses?
-</StepCheck>
+In every block, nine of the ten programs work on each character by itself. Which one lets it find out what came before?
+
+<Choice why="That works with the 64 numbers of one character. It takes their average and evens out their spread.">Normalize</Choice>
+<Choice correct>Do the attention</Choice>
+<Choice why="Every character goes through that alone, with the same weights as all the others.">Multiply, going from 64 numbers up to 256</Choice>
+<Choice why="Both lists that it adds belong to the same character.">Add the result to what was there</Choice>
+</StepChoice>
 
 <Step title="How a web page gets your GPU">
-It asks. These three lines are JavaScript:
+<Meanwhile client:load />
+
+It asks. That takes three statements of JavaScript:
 
 ```js
 const adapter = await navigator.gpu.requestAdapter();
@@ -125,6 +137,7 @@ const program = device.createShaderModule({ code });
 The first asks the browser for a GPU, the second opens a connection to it, and the third hands over one of the programs. The programs themselves are written in a small language called WGSL. This is the one that adds, in steps 5 and 10 of every block:
 
 ```wgsl
+@compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = gid.x;
   if (i >= dims.x) { return; }
@@ -132,15 +145,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 ```
 
-It adds two numbers. The GPU runs one copy of it for every number in the list, a great many of them at the same time, and that's where the speed comes from. In the last lesson you can read all the others.
+It adds two numbers, and `dims.x` is how many there are to add. The GPU runs one copy of it for each of them, a great many at the same time, and that's where the speed comes from. You can read all the others in the credits, at the end of this module.
 
-Your browser downloads the plays once, about a megabyte. After that nothing comes in and nothing goes out. The training happens on your own chip.
+Your browser downloads the plays once, about a megabyte. After that the training needs nothing from the network. It happens on your own chip.
 </Step>
 
 <Step title="What you've got now">
-When the line gets to the right-hand edge, your model is trained, and it's saved in this browser. The next four lessons use it. If you train another one, that one takes its place.
+When the line gets to the right-hand edge, your model is trained, and it's saved in this browser. The next four lessons use it. If you train another one, that one takes its place. (If your browser won't let a page use the GPU, they use ours.)
 
-GPT-3 came out in 2020 and has 175 billion weights. Yours has 206,016, so you'd need about 850,000 of these to match it. The parts are the same, though, and you know what every one of them is for.
+GPT-3 came out in 2020 and has 175 billion weights. Yours has 206,016, so you'd need about 850,000 of these to match it. The parts are the same, though, and you've built every one of them.
 
 Next, you go back to the noise at the beginning and read your way forward.
 </Step>

@@ -2,24 +2,19 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { bookmark } from './schema';
 import type { DB } from './db';
 
-export async function createBookmark(
-  db: DB,
-  userId: string,
-  lessonSlug: string,
-  anchor: string | null,
-): Promise<{ id: string; created: boolean }> {
+export async function createBookmark(db: DB, userId: string, lessonSlug: string): Promise<{ id: string; created: boolean }> {
   for (;;) {
     const id = crypto.randomUUID();
     const inserted = await db
       .insert(bookmark)
-      .values({ id, userId, lessonSlug, anchor, createdAt: new Date() })
+      .values({ id, userId, lessonSlug, createdAt: new Date() })
       .onConflictDoNothing()
       .returning({ id: bookmark.id });
     if (inserted.length > 0) return { id, created: true };
     const existing = await db
       .select({ id: bookmark.id })
       .from(bookmark)
-      .where(and(eq(bookmark.userId, userId), eq(bookmark.lessonSlug, lessonSlug), anchor === null ? isNull(bookmark.anchor) : eq(bookmark.anchor, anchor)))
+      .where(and(eq(bookmark.userId, userId), eq(bookmark.lessonSlug, lessonSlug), isNull(bookmark.anchor)))
       .get();
     if (existing) return { id: existing.id, created: false };
     // Another tab removed it between the two statements, so there is room for it now.
@@ -40,6 +35,6 @@ export async function listBookmarks(db: DB, userId: string) {
   return db
     .select()
     .from(bookmark)
-    .where(eq(bookmark.userId, userId))
+    .where(and(eq(bookmark.userId, userId), isNull(bookmark.anchor)))
     .orderBy(desc(bookmark.createdAt));
 }

@@ -47,6 +47,29 @@ describe('accounts', () => {
     expect(await db.client.select().from(userTbl)).toHaveLength(1);
   });
 
+  it('gives an address back when the account on it never got a password', async () => {
+    const add = (id: string, email: string, createdAt: Date) => db.client.insert(userTbl).values({ id, email, createdAt, updatedAt: createdAt });
+    const [now, before] = [new Date(), new Date(Date.now() - 120_000)];
+    // D1 went away in the middle of these, and one of them may still be going on.
+    await add('half', EMAIL, before);
+    await add('right-now', 'bob@example.com', now);
+    expect((await browser(db).signUp('Bob@example.com', OLD)).ok).toBe(false);
+    const ada = browser(db);
+    expect((await ada.signUp('Ada@example.com', OLD)).status).toBe(200);
+    expect(await ada.whoami()).toBe(EMAIL);
+    expect((await db.client.select().from(userTbl)).map((u) => u.id)).not.toContain('half');
+  });
+
+  it('keeps a name to the length of its box', async () => {
+    const ada = browser(db);
+    const long = '🦦'.repeat(500);
+    await ada.post('/sign-up/email', { email: EMAIL, password: OLD, name: `  ${long}` });
+    const name = async () => (await db.client.select().from(userTbl))[0].name;
+    expect(await name()).toBe('🦦'.repeat(80));
+    expect((await ada.post('/update-user', { name: 'Ada '.repeat(500) })).status).toBe(200);
+    expect(await name()).toBe('Ada '.repeat(20).trim());
+  });
+
   it('changes a password when the old one is right, and signs the other devices out', async () => {
     const [laptop, phone] = [browser(db), browser(db)];
     await laptop.signUp(EMAIL, OLD);

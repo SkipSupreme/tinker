@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './site';
 
 /**
  * What the site is like on a cheap phone with a slow connection. The numbers for
@@ -19,17 +19,18 @@ const PAGES = [
 
 for (const { name, path, slider } of PAGES) {
   test(`${name} is quick on a slow phone`, async ({ page }) => {
-    test.skip(!process.env.RUN_PERF, 'pnpm test:perf runs this one');
+    test.skip(process.env.RUN_PERF !== '1', 'pnpm test:perf runs this one');
     test.setTimeout(60_000);
     const devtools = await page.context().newCDPSession(page);
     await devtools.send('Network.enable');
     await devtools.send('Network.emulateNetworkConditions', PHONE.connection);
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: PHONE.processor });
     await page.addInitScript(() => {
-      const seen = { painted: 0, answers: 0 };
+      // Not 0, which would pass if the browser never said.
+      const seen = { painted: NaN, answers: NaN };
       Object.assign(window, { seen });
       new PerformanceObserver((list) => (seen.painted = list.getEntries().at(-1)!.startTime)).observe({ type: 'largest-contentful-paint', buffered: true });
-      new PerformanceObserver((list) => (seen.answers = Math.max(seen.answers, ...list.getEntries().map((e) => e.duration)))).observe({
+      new PerformanceObserver((list) => (seen.answers = Math.max(seen.answers || 0, ...list.getEntries().map((e) => e.duration)))).observe({
         type: 'event',
         durationThreshold: 16,
       } as PerformanceObserverInit);

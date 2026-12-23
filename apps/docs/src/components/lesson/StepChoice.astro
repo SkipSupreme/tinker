@@ -31,15 +31,15 @@ interface Props {
 const { id, title, single = false, hint, why, html = false } = Astro.props;
 ---
 
-<section data-step data-step-id={id} data-choice data-single={String(single)}>
+<section data-step role="group" aria-label={title ?? 'Question'} data-step-id={id} data-choice data-single={String(single)}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
   </div>
   <div class="ask">
+    {!single && <p class="ask-note">More than one can be right.</p>}
     <div class="ask-line">
       <button type="button" class="button go" data-check-button>Check</button>
-      {!single && <span class="ask-note">More than one can be right.</span>}
     </div>
     <QuestionEnd hint={hint} why={why} html={html} />
   </div>

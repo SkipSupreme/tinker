@@ -5,6 +5,7 @@
  */
 import katex from 'katex';
 import { SHORT_CODE, SHORT_ENDING } from './keep-together.ts';
+import { speak } from './speak.ts';
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ENTITIES[c]);
@@ -13,7 +14,7 @@ const prose = (s: string) => s.split(SHORT_ENDING).map((piece, i) => (i % 2 ? `<
 
 const SPANS: { mark: string; html: (inner: string) => string }[] = [
   { mark: '`', html: (s) => `<code>${escape(s)}</code>` },
-  { mark: '$', html: (s) => katex.renderToString(s, { throwOnError: true }) },
+  { mark: '$', html: (s) => katex.renderToString(s, { throwOnError: true }).replace('<math ', `<math aria-label="${escape(speak(s))}" `) },
   { mark: '**', html: (s) => `<strong>${renderInline(s)}</strong>` },
   { mark: '*', html: (s) => `<em>${renderInline(s)}</em>` },
 ];

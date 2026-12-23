@@ -24,7 +24,7 @@ if (userId === null) Astro.response.status = 400;
     {
       userId === null ? (
         <>
-          <h1>This link has expired.</h1>
+          <h1>This link is broken, or too old.</h1>
           <p>
             You can turn the emails off <a href="/me#settings">in your account</a>.
           </p>
@@ -50,6 +50,5 @@ if (userId === null) Astro.response.status = 400;
 
 <style>
   section { max-width: 34rem; margin: clamp(0rem, 8vh, 5rem) auto; }
-  h1 { font-weight: 700; }
   p { font-size: 1.125rem; }
 </style>

@@ -4,9 +4,10 @@ import { eq } from 'drizzle-orm';
 import Base from '../layouts/Base.astro';
 import ChangePassword from '../components/auth/ChangePassword.svelte';
 import { loadCourse } from '../lib/course';
+import { LONGEST_NAME, shortName } from '../lib/name';
 import { remembered } from '../lib/words';
 import { finishedOn, getCompletedLessonDates } from '../server/certificates';
-import { openPage, readForm } from '../server/page';
+import { notSaved, openPage, readForm } from '../server/page';
 import { userProfile } from '../server/schema';
 import { countRetainedSkills, getDueQuestions } from '../server/steps';
 
@@ -19,14 +20,14 @@ if (Astro.request.method === 'POST') {
   if (form instanceof Response) return form;
   // Only what they changed. The page can have been open since before they changed the other one somewhere else.
   const settings = {
-    ...(form.get('name') !== form.get('name-was') && { displayName: String(form.get('name') ?? '').trim().slice(0, 80) || null }),
+    ...(form.get('name') !== form.get('name-was') && { displayName: shortName(String(form.get('name') ?? '')) || null }),
     ...(form.has('news') !== form.has('news-was') && { marketingOptIn: form.has('news') }),
   };
   if (Object.keys(settings).length > 0) {
     await db.insert(userProfile).values({ userId: user.id, ...settings }).onConflictDoUpdate({ target: userProfile.userId, set: settings });
   }
   // Going back to a GET means a reload does not send the form again.
-  return Astro.redirect('/me?saved=1#settings', 303);
+  return Astro.redirect('/me/?saved#settings', 303);
 }
 
 const [course, completed, retained, due, profile] = await Promise.all([
@@ -57,9 +58,9 @@ const certificates = [
         {finished === 0 ? 'No lessons finished yet.' : `${finished} of ${course.lessons.length} lessons finished.`}
         {retained > 0 && ` ${remembered(retained)}`}
       </p>
-      <p class="links">
-        <a class="button plain" href="/lessons">Go to the course</a>
-        {due.length > 0 && <a class="button plain" href="/review">{due.length === 1 ? 'Review one question' : `Review ${due.length} questions`}</a>}
+      <p class="go-on">
+        <a class="button plain" href="/lessons/">Go to the course</a>
+        {due.length > 0 && <a class="button plain" href="/review/">{due.length === 1 ? 'Review one question' : `Review ${due.length} questions`}</a>}
       </p>
     </section>
 
@@ -86,12 +87,12 @@ const certificates = [
         {profile?.marketingOptIn && <input type="hidden" name="news-was" value="on" />}
         <label class="field">
           <span>Name on certificates</span>
-          <input type="text" name="name" maxlength="80" autocomplete="name" value={name} />
+          <input class="textbox" type="text" name="name" required maxlength={LONGEST_NAME} autocomplete="name" value={name} />
         </label>
         <label class="check"><input type="checkbox" name="news" checked={profile?.marketingOptIn ?? false} /> Email me when there is a new course.</label>
         <div class="end">
           <button class="button plain">Save</button>
-          <span role="status" data-saved>{Astro.url.searchParams.has('saved') && 'Saved.'}</span>
+          <span role="status" data-saved>{notSaved(Astro.url)}</span>
         </div>
       </form>
     </section>
@@ -103,14 +104,14 @@ const certificates = [
 
     <section>
       <h2>Delete your account</h2>
-      <p>This removes your progress, notes and saved lessons for good.</p>
+      <p>This removes everything in it for good: your progress and certificates, your reviews, and everything you wrote or saved.</p>
       <button type="button" class="button plain" data-delete>Delete my account</button>
     </section>
   </div>
 
   <dialog aria-labelledby="delete-title" data-dialog>
     <h2 id="delete-title">Delete your account?</h2>
-    <p>Your progress, notes and saved lessons go with it. There is no way to get them back.</p>
+    <p>Your progress and certificates, your reviews, and everything you wrote or saved go with it. There is no way to get them back.</p>
     <p class="failed" role="alert" data-failed></p>
     <div class="end">
       <button type="button" class="button plain" data-keep>Keep it</button>
@@ -123,9 +124,12 @@ const certificates = [
   import { signedOut } from '../lib/auth-state';
   import { ask } from '../lib/sync';
 
-  // "Saved." is about what was sent, not about what is being typed, and a reload saves nothing.
+  const saved = document.querySelector('[data-saved]')!;
+  // Screen readers only read out what changes, so this isn't in the page the server sends.
+  if (new URLSearchParams(location.search).has('saved')) setTimeout(() => (saved.textContent = 'Saved.'), 100);
+  // It is about what was sent, not about what is being typed, and a reload saves nothing.
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
-  document.querySelector('[data-settings]')!.addEventListener('input', () => (document.querySelector('[data-saved]')!.textContent = ''));
+  document.querySelector('[data-settings]')!.addEventListener('input', () => (saved.textContent = ''));
 
   const dialog = document.querySelector<HTMLDialogElement>('[data-dialog]')!;
   const failed = dialog.querySelector<HTMLElement>('[data-failed]')!;
@@ -136,7 +140,9 @@ const certificates = [
   });
   dialog.querySelector('[data-keep]')!.addEventListener('click', () => dialog.close());
   really.addEventListener('click', async () => {
-    really.disabled = true;
+    // Not `disabled`, which would lose the keyboard's place.
+    if (really.ariaDisabled === 'true') return;
+    really.ariaDisabled = 'true';
     // The one this page is about, even if somebody else has signed in since it opened.
     const account = document.documentElement.dataset.account!;
     const { status } = await ask(account, 'DELETE', '/api/me');
@@ -145,32 +151,23 @@ const certificates = [
       location.assign('/');
       return;
     }
-    really.disabled = false;
+    really.ariaDisabled = 'false';
     failed.textContent = "That didn't go through. Reload the page to see whether your account is still there.";
   });
 </script>
 
 <style>
   .me { max-width: 40rem; }
-  h1 { margin: 0 0 0.25rem; font-weight: 700; }
+  h1 { margin: 0 0 0.25rem; }
   header p { margin: 0; color: var(--site-fg-muted); overflow-wrap: anywhere; }
   section { margin-top: 2.5rem; padding-top: 1.75rem; border-top: 1px solid var(--site-border); }
   section { scroll-margin-top: calc(var(--nav-height) + 1rem); }
   h2 { margin: 0 0 0.75rem; font-size: 1.35rem; }
-  .links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0 0; }
+  .go-on { margin-top: 1.25rem; }
   ul { margin: 0; padding: 0; list-style: none; }
   li a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
   form { display: grid; gap: 1rem; max-width: 24rem; }
   .field { display: grid; gap: 0.35rem; font-weight: 600; }
-  .field input {
-    min-height: 48px;
-    padding: 0 0.9rem;
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-md);
-    background: var(--input-bg);
-    color: var(--site-fg);
-    font-weight: 400;
-  }
   .check { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; }
   .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--river); }
   .end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
@@ -184,8 +181,8 @@ const certificates = [
     color: var(--site-fg);
     box-shadow: var(--shadow-xl);
   }
-  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
-  .danger { --face: var(--site-error); --words: var(--site-bg); --edge: var(--site-error); }
+  dialog::backdrop { background: color-mix(in srgb, var(--mascot-ink) 45%, transparent); }
+  .danger { --face: var(--site-error); --words: var(--site-bg); --edge: color-mix(in srgb, var(--site-error) 72%, var(--mascot-ink)); }
   .failed { margin: 0 0 1rem; color: var(--site-error); }
   .failed:empty { display: none; }
 </style>

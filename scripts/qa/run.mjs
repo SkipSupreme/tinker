@@ -7,6 +7,45 @@ export const launch = (browser = 'chromium') => {
   return engine.launch();
 };
 
+/**
+ * Hands `fail` whatever a page throws, from the next page it opens on.
+ *
+ * A chart takes its height from its width, so the observer that told it the width has more
+ * to say in the same frame. The browser reports that as an error, delivers the rest a frame
+ * later, and nothing is lost ("deliver resize loop error" in https://www.w3.org/TR/resize-observer/).
+ * It only counts when it doesn't stop, because then the widget flickers. The page counts these
+ * itself. With 95 of them in December 2026, Playwright passed on one from WebKit and none from Chromium.
+ */
+export async function onException(page, fail) {
+  page.on('pageerror', ({ message }) => {
+    const [line] = message.split('\n');
+    if (!line.startsWith('ResizeObserver loop')) fail(line.slice(0, 200));
+  });
+  await page.addInitScript(() => {
+    let inARow = 0;
+    let last = 0;
+    /** What changed size last. */
+    let who;
+    const Native = ResizeObserver;
+    window.ResizeObserver = class extends Native {
+      constructor(tell) {
+        super((entries, observer) => {
+          who = entries.at(-1).target;
+          tell(entries, observer);
+        });
+      }
+    };
+    /** The widget's file, on a lesson page. On the bench there is only one. */
+    const nameOf = (el) => /[^/]+(?=\.svelte|\.[\w-]+\.js)/.exec(el.closest('astro-island')?.getAttribute('component-url') ?? '')?.[0] ?? `<${el.localName}>`;
+    addEventListener('error', ({ message }) => {
+      if (!message?.startsWith('ResizeObserver loop')) return;
+      inARow = performance.now() - last < 250 ? inARow + 1 : 1;
+      last = performance.now();
+      if (inARow === 20) setTimeout(() => { throw new Error(`${nameOf(who)} changes its own size over and over`); });
+    });
+  });
+}
+
 /** One machine's part of the work. With 2/5 it's every fifth target, from the second one on. */
 export function share(targets, part = '1/1') {
   const [mine, of] = part.split('/').map(Number);

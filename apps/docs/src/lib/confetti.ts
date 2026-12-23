@@ -43,7 +43,7 @@ export interface BurstOptions {
   count?: number;
   /** Spread multiplier on travel distance. Default 1.0. */
   spread?: number;
-  /** Animation duration in ms. Default ~960 jittered. */
+  /** How long a piece is in the air, in ms. Between 1500 and 2000 when left out. */
   duration?: number;
 }
 

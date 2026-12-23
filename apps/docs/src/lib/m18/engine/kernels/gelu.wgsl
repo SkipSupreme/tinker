@@ -1,5 +1,5 @@
-// gelu (tanh approximation): y = 0.5 · x · (1 + tanh(√(2/π) · (x + 0.044715 · x³)))
-// Matches torch.nn.GELU(approximate='tanh') and the M18 nanoGPT reference.
+// GELU, the way GPT-2 did it: y = 0.5 · x · (1 + tanh(√(2/π) · (x + 0.044715 · x³)))
+// In PyTorch that's torch.nn.GELU(approximate='tanh').
 
 const C: f32 = 0.7978845608028654; // sqrt(2 / pi)
 
@@ -13,6 +13,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i >= dims.x) { return; }
   let v = x[i];
   let u = C * (v + 0.044715 * v * v * v);
-  // Some GPUs get tanh(80) wrong. In f32 it is exactly 1 long before 20.
+  // On an Apple GPU tanh(45) comes out as NaN. In f32 it's exactly 1 long before 20.
   y[i] = 0.5 * v * (1.0 + tanh(clamp(u, -20.0, 20.0)));
 }

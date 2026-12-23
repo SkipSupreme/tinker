@@ -1,7 +1,7 @@
 ---
 title: Your checkpoint
 module: m18-capstone
-summary: Your model is one small file, and the word you typed decided every bit of it. Open it up and find out what each of its 206,016 numbers is for.
+summary: Your model is one small file, and the word you typed decided every bit of it. Open it up and see where each of its 206,016 numbers goes.
 estimatedMinutes: 15
 order: 3
 prereqs:
@@ -12,7 +12,7 @@ conceptsCovered:
   - what-a-checkpoint-holds
   - bytes-and-floats
   - weights-and-optimizer-state
-transformer: "The file is your model. Give someone those 824,576 bytes and the code from the last lesson, and they have all of it."
+transformer: "The file is your model. Give someone those 824,576 bytes and the code in the credits, two lessons from here, and they have all of it."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -35,21 +35,21 @@ Your run leaves two things to chance, the weights it starts from and the pieces 
 </Step>
 
 <StepChoice
-  id="your-checkpoint#what-the-seed-decides"
-  title="What the seed decides"
-  hint="Which of these are left to chance?"
-  why="Those two are drawn at random, and the seed is where the randomness comes from. The rest is settled before you press the button."
+  id="your-checkpoint#same-seed-other-rate"
+  title="Same word, other recipe"
+  hint="Which of these are drawn at random, before the learning rate gets a say?"
+  why="Both of those are drawn with random numbers, and the seed gives the same ones every time. Everything that comes after the first step depends on how long the steps are."
 >
-You change the seed and leave everything else alone. Which of these change?
+You train with the seed `hamlet`. Then you double the learning rate and train with `hamlet` again. What's the same in both runs?
 
-<Choice correct>The weights the model starts from</Choice>
-<Choice why="That comes from the shape of the model, which is 4 blocks and 64 numbers for each character. The seed only fills the numbers in.">How many weights it has</Choice>
+<Choice correct>The weights it starts from</Choice>
 <Choice correct>Which pieces of text it reads</Choice>
-<Choice why="That's in the recipe, and you left the recipe alone.">The learning rate</Choice>
+<Choice why="Every step was twice as long, so the second run ended up somewhere else.">The weights it ends up with</Choice>
+<Choice why="The dice are the same, but the chances come from the weights, and those are different now.">What it writes at the end</Choice>
 </StepChoice>
 
 <Step title="What goes in the file">
-When your run finished, the page wrote its weights to a file. It starts with 512 bytes of plain text that say which model this is. After that come the weights, one after another, and nothing else.
+When your run finished, the page wrote its weights to a file. People call a file like that a **checkpoint**. Yours starts with 512 bytes of plain text that say which model this is. After that come the weights, one after another, and nothing else.
 
 Each weight is a 32-bit number, and there are 8 bits in a byte.
 </Step>
@@ -65,19 +65,20 @@ Each weight is a 32-bit number, and there are 8 bits in a byte.
     824064: "That's all the weights. There are 512 bytes of text in front of them.",
     206528: "That gives each weight one byte. It has 32 bits, and 8 of those make a byte.",
     6593024: "That gives each weight 32 bytes. It's 32 bits, which is 4 bytes.",
+    6592512: "That gives each weight 32 bytes. It's 32 bits, which is 4 bytes.",
   }}
 >
-Your model has 206,016 weights. How many bytes is the file?
+Your model has 206,016 weights, and each is a 32-bit number. The file puts 512 bytes of text in front of them. How many bytes is the file?
 </StepCheck>
 
 <Step title="Open it up">
-This is your file. Drag along it, and see what each number is for.
+This is your file. Drag along it, and see where each number belongs.
 
 <WeightsFile client:visible />
 
-The pairs of letters and digits are bytes, written in base 16. Four of them make one number, and those are the four that are lit up.
+The pairs of letters and digits are bytes, written in base 16. Four of them make one number, and those are the four that are lit up. (They're stored last byte first, in case you want to check one by hand.)
 
-You can point at any of them and say exactly what it's there for. Ask why it came out as that number and not some other one, though, and nobody can tell you. Nobody chose it. It got pushed around 2,000 times, and that's where it was when the run ended.
+You can point at any of them and say where it goes and what it gets multiplied by. Ask why it came out as that number and not some other one, though, and there's no answer. It got pushed around 2,000 times, and that's where it was when the run ended.
 </Step>
 
 <StepCheck
@@ -99,11 +100,11 @@ Weight number 0 starts at byte 512. At which byte does weight number 1,000 start
 <Step title="What the file leaves out">
 The file is all you need to use your model. You couldn't quite carry on training from it, though. Adam keeps two running averages for every weight, the ones from module 10, and they're gone once the run is over. A file you could carry on from would be three times as big.
 
-It doesn't get much smaller, either. Zip up the plays it learned from and they shrink by 61%, because English repeats itself. Zip up your model and you save 7%. Trained weights look a lot like random numbers, even though they aren't.
+You can't make it much smaller. Zip up the plays it learned from and they shrink by 61%, because English repeats itself. Zip up your model and you save 7%. Trained weights look a lot like random numbers, even though they aren't.
 </Step>
 
 <Step title="Keep it">
-Press **Download it** and put the file somewhere safe. **Open a model file** will read it on any computer, in any browser, and then that browser has your model too.
+Press **Download it** and put the file somewhere safe, because a browser doesn't keep things forever. Safari throws out what a site has saved when you haven't been back for a week. **Open a model file** will read it on any computer, in any browser, and then that browser has your model too.
 
 It can sit there forever without saying a word. A model only does something when you hand it some text and ask what comes next, and that's the next lesson.
 </Step>

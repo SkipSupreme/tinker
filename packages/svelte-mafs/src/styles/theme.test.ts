@@ -14,8 +14,6 @@ describe("core.css", () => {
     "--mafs-green",
     "--mafs-yellow",
     "--mafs-orange",
-    "--mafs-purple",
-    "--mafs-pink",
   ];
 
   it.each(tokens)("defines %s", (token) => {

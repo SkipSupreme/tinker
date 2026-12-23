@@ -20,6 +20,8 @@ export interface Props extends Frontmatter {
   frontmatter?: Frontmatter;
   /** The id of whoever the page is about, for the ones that are about somebody. */
   account?: string;
+  /** What the page is, as lib/about.ts writes it for search engines. */
+  about?: object[];
 }
 
 const fm = Astro.props.frontmatter ?? {};
@@ -30,15 +32,12 @@ const description =
   'Learn the math behind machine learning by playing with it, from the number line to a small GPT you train in your own browser.';
 const prose = Astro.props.prose ?? fm.prose ?? false;
 const fullWidth = Astro.props.fullWidth ?? fm.fullWidth ?? false;
-// Keep the internal /dev/ audit surface (widget lab, engine smokes, harnesses)
-// out of search indexes. It's already excluded from the sitemap; this also
-// stops a stray inbound link from getting it crawled. Pages can opt in
-// explicitly via the `noindex` prop too.
-const noindex =
-  Astro.props.noindex ?? fm.noindex ?? Astro.url.pathname.startsWith('/dev/');
+const noindex = Astro.props.noindex ?? fm.noindex ?? Astro.url.pathname.startsWith('/dev/');
+const address = new URL(Astro.url.pathname, Astro.site);
+const { about } = Astro.props;
 const mainClass = [prose ? 'prose' : '', fullWidth ? 'full-width' : ''].filter(Boolean).join(' ');
 
-const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
+const fullTitle = title.startsWith('Tinker') ? title : `${title} · Tinker`;
 ---
 
 <!doctype html>
@@ -55,18 +54,18 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
         global.css stays the single source of truth, and re-syncs on toggle. */}
     <meta name="theme-color" />
     <meta name="description" content={description} />
-    {noindex && <meta name="robots" content="noindex" />}
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={address} />}
     <meta name="generator" content={Astro.generator} />
-    <meta property="og:title" content={titleWithSuffix} />
+    <meta property="og:site_name" content="Tinker" />
+    <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    {!noindex && <meta property="og:url" content={address} />}
     <meta property="og:image" content={new URL('/og.png', Astro.site)} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="An otter in black glasses surfing a wave. The board is the tangent line." />
-    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/png" href="/favicon-96.png" sizes="96x96" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -74,7 +73,9 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
     <Font cssVariable="--font-inter" preload={[{ subset: 'latin' }]} />
     <Font cssVariable="--font-fraunces" preload={[{ subset: 'latin', style: 'normal' }]} />
     <Font cssVariable="--font-nunito" />
-    <title>{titleWithSuffix}</title>
+    <title>{fullTitle}</title>
+    <slot name="head" />
+    {about && <script is:inline type="application/ld+json" set:html={JSON.stringify({ '@context': 'https://schema.org', '@graph': about }).replaceAll('<', '\\u003c')} />}
 
     {/* FOUC-free theme init + browser-chrome sync. Runs before first paint, so
         it CANNOT depend on global.css being parsed yet (Astro injects that

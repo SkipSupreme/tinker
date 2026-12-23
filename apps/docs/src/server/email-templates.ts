@@ -10,7 +10,7 @@ ${body}
 export const dropTemplate = ({ bodyHtml, unsubUrl }: { bodyHtml: string; unsubUrl: string }) =>
   page(`${bodyHtml}
 <hr style="margin:32px 0;border:none;border-top:1px solid ${COLORS['--site-border']}">
-<p style="color:${COLORS['--site-fg-muted']};font-size:13px">You asked Tinker to email you about new things. <a href="${unsubUrl}" style="color:${COLORS['--site-fg-muted']}">Unsubscribe</a></p>`);
+<p style="color:${COLORS['--site-fg-muted']};font-size:13px">You asked Tinker to email you about new courses. <a href="${unsubUrl}" style="color:${COLORS['--site-fg-muted']}">Unsubscribe</a></p>`);
 
 export const resetTemplate = (link: string) =>
   page(`<p>Someone asked to reset the password for this address on Tinker. If that was you, pick a new one here.</p>

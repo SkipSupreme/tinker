@@ -32,7 +32,11 @@
 <script>
   const btn = document.getElementById('theme-toggle')!;
   const root = document.documentElement;
-  const sync = () => btn.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  const sync = () => {
+    const isDark = root.dataset.theme === 'dark';
+    btn.setAttribute('aria-pressed', String(isDark));
+    btn.title = isDark ? 'Turn dark mode off' : 'Turn dark mode on';
+  };
   sync();
   btn.addEventListener('click', () => {
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';

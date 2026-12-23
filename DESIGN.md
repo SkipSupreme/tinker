@@ -2,7 +2,7 @@
 
 This is the final design. Check any visual, sound, motion or wording decision against it. If the code and this file disagree, one of them is a bug.
 
-Token values live in `apps/docs/src/styles/global.css`, which is the only file allowed to contain a hex color. `src/styles/tokens.test.ts` fails the build when a color pair becomes hard to read.
+Token values live in `apps/docs/src/styles/global.css`, and components never write a color or a speed of their own. No stylesheet reaches the emails or the color of the browser's own bars, so `server/email-templates.ts` and `Base.astro` have copies. `pnpm lint` finds colors that crept into a component. `src/styles/tokens.test.ts` compares the copies, and fails when two colors get too close to read or to tell apart.
 
 ## What Tinker is
 
@@ -18,15 +18,15 @@ Each of these comes with a way to tell when we broke it.
 
 1. **Hands before words.** The learner moves the thing first, and the paragraph after it explains what just happened. Broken when a paragraph describes a change the learner could have made themselves.
 
-2. **If it is orange, you can move it.** The otter is orange, and so is every handle and slider. The home page teaches this in the first five seconds by letting you drag the otter. Broken when an orange thing ignores your finger, or when you have to hunt for what moves.
+2. **Orange is yours.** An orange dot with a halo is something you can drag. Plain orange follows from it, the way a tangent line follows its point. The home page teaches this in the first five seconds by letting you drag the otter. Broken when something with a halo ignores your finger, or when you have to hunt for what moves.
 
 3. **The math stays true.** We make hard things reachable. We never make them wrong. When a picture simplifies, the text says so. Broken when a careful reader finds a number, a label or a claim that does not hold.
 
 4. **A wrong answer is information.** It costs nothing, locks nothing and is never counted against you. It gets a hint about the actual mistake. Broken when a learner feels judged, or guesses because looking is slower.
 
-5. **Quiet until you do something.** Sound, motion and confetti answer an action. The otter breathes and the river moves on the home page, and nothing else moves by itself. Broken when something happens that the learner did not cause.
+5. **Quiet until you do something.** Sound, motion and confetti answer an action. Two things get to start by themselves. The river on the home page moves for five seconds and comes to rest with the otter in a valley, where the slope reads 0.00. A model that has loaded writes a few lines, because you came to see that. Broken when anything else happens that the learner did not cause.
 
-6. **One idea on screen.** A step makes one point, a widget shows one relationship, and a page has one green button. Broken when a caption needs the word "also".
+6. **One idea on screen.** A step makes one point, a widget shows one relationship, and there is one green button in sight. Broken when a caption needs the word "also".
 
 ## The otter
 
@@ -36,38 +36,44 @@ The artwork is `mascot.png` at the repo root, which git ignores. `scripts/brand/
 
 | Component | Where the otter is |
 |---|---|
-| `Nav.astro` | A small head beside the name, on every page. |
-| `brand/OtterSurf.svelte` | Home page. It surfs a wave, and the board is the tangent line. |
-| `brand/Tinker.svelte` | Pages where nothing else is going on: 404, welcome, empty lists, certificates. |
-| `celebrate/TinkerHop.svelte` | The end of a lesson. The end of a module adds a graduation cap. |
+| `brand/OtterSurf.svelte` | The home page. It surfs a wave, and the board is the tangent line. |
+| `brand/OtterPage.astro` | Beside a few words and a way on: a page that isn't there, the welcome page, an empty list, the end of a review. It dozes off when there is nothing left to do. |
+| `celebrate/TinkerHop.svelte` | The end of a lesson. The end of a module adds a graduation cap, and so does the certificate. |
 | `lesson/StuckHint.svelte` | Looks in with a hint when someone has been stuck for a while. |
-| `brand/OtterFigure.svelte` | The picture itself, plus the blink, the shades and the cap. The others use it. |
+| `Nav.astro`, the course page | Just the head, beside the name and on the module you are in. |
 
-The otter stays out of lesson text and widgets. Once someone is doing math, the math is the only character. It also stays off error, consent and account-deletion screens.
+`brand/OtterFigure.svelte` is the picture itself, with the blink, the shades and the cap.
+
+The otter stays out of lesson text and widgets. Once someone is doing math, the math is the only character. It also stays off anything that went wrong, and off the dialog that deletes an account.
 
 It can be poked. A tap makes it hop with a burst of math symbols, typing "tinker" makes it bounce, the Konami code darkens its glasses for ten seconds, and every tenth tap gets a bigger burst. These stay undocumented in the product.
 
 ## Color
 
-The otter is warm, so everything around it is cool. The page is river water and white, and the otter's orange is the only warm color on the chrome.
+The otter is warm, so everything around it is cool. The page is river water and white, and the otter's orange is the only strong warm color outside the charts. Sand and butter are barely there.
 
 ### Brand and page
 
 | Token | Role |
 |---|---|
-| `--river` | Links, active navigation, progress, small accents. |
-| `--water` | The river the otter surfs on. Deep enough in both themes for white foam and white words. |
-| `--band-river` | Pale water behind the hero and closing sections. |
-| `--band-sand`, `--band-mint`, `--band-butter` | Course map, success, and "where this shows up" notes. |
+| `--river`, `--river-fg` | Links, active navigation, progress, an option that is on, and the words on it. |
+| `--water`, `--river-foam` | The river the otter surfs on, deep enough in both themes for white words, and its foam. |
+| `--band-river` | Pale water behind the hero, the top of a lesson, a question and the certificate. |
+| `--band-butter` | A hint, and a note that something didn't load. |
+| `--band-mint`, `--band-sand` | The end of a lesson, and one section of the home page. |
 | `--site-bg`, `--site-surface`, `--demo-card`, `--demo-stage` | Page, quiet panel, widget card, chart area. |
 | `--site-fg`, `--site-fg-muted`, `--site-border` | Text, secondary text, lines. |
 | `--input-bg`, `--input-border` | Boxes to type in and options to pick. The border has 3:1 contrast with everything it can sit on, because it is the only thing that says where to press. |
+| `--site-focus` | The ring around what the keyboard is on, 2px wide and 3px away. |
+| `--site-error` | A form that wasn't sent, and the button that deletes an account. A wrong answer in a lesson is `--ink-red`. |
 
-Dark mode is the same river at night. It has its own values and is never an automatic inversion. The class `at-night` gives one element those values on any page. The credits at the end of the course use it, because credits roll on black.
+Dark mode is the same river at night. It has its own values and is never an automatic inversion. The class `at-night` gives one element those values on any page. The credits at the end of the course use it, because credits roll on black. Paper is always white.
+
+A contrast theme, such as the ones in Windows, replaces all of these colors and drops every background. So nothing may be said by a background alone. One block in `global.css` gives charts, sliders, bars and whatever is switched on a color from the theme.
 
 ### Green
 
-`--cta` is the one button that moves you forward, and `--ok` is a right answer. Nothing else is green. A page has one green button at a time.
+`--cta` is the one button that moves you forward, and `--ok` is a right answer or a goal you have met. Nothing else is green.
 
 ### Chart inks
 
@@ -79,7 +85,7 @@ Dark mode is the same river at night. It has its own values and is never an auto
 | `--ink-teal` | The third series, or a target. |
 | `--ink-sun` | Highlights and fills. Too pale for a thin line or a small dot on white. |
 
-Every pair passes a color-blindness check at full severity, in both themes. Coral used to sit next to red, and even people with typical vision could not tell them apart, so coral is gone.
+Every pair stays apart for somebody with only two kinds of cones, in both themes, and a test checks it. Coral used to sit next to red, and even people with full color vision could not tell them apart, so coral is gone.
 
 - Words use the `-text` version, for example `--ink-sea-text`. The plain inks are too light to read.
 - Words on a solid ink fill use the `-text` ink as the background and `--on-ink` for the words.
@@ -99,25 +105,34 @@ Every pair passes a color-blindness check at full severity, in both themes. Cora
 | Math | KaTeX, through `$...$` in lessons and `<Tex>` in widgets |
 
 - Sentence case everywhere. CSS never changes the case of text. In math, `x` and `X` are different things, and an uppercase label once turned `a_n` into `A_N`.
-- Body text is 16px or larger. Nothing in HTML is under 12px. Axis numbers use the formula typeface at 14px, so they match the math beside them, and may shrink to 11.5px on a phone.
+- Text is 16px. Small print is 14 or 15, a lead is 18, and headings start at 20. Nothing in HTML is under 12px, which is for a letter in a cell or a number under a bar.
+- Axis numbers use the formula typeface at 14px, so they match the math beside them, and may shrink to 11.5px on a phone. Thousands get a comma.
 - Numbers that change use `font-variant-numeric: tabular-nums`, so the line does not jitter. Put it on the number and never on a whole sentence.
-- Monospace is for code, for the letters a model reads and writes, and for vectors and matrices. A number in a sentence or a readout is set in Inter like the rest.
+- Monospace is for code, for the letters a model reads and writes one at a time, and for vectors and matrices. A number in a sentence or a readout is set in Inter like the rest.
+- A page that a model wrote is set in Fraunces, like a page of a book.
 - Headings are plain. No single word in italics or a second color.
 - No small label above every heading. A label has to tell the reader something the heading does not.
+- The title of a lesson inside a sentence is in quotes. Some titles are questions, so put it where no full stop follows: `"What is a derivative?" is where you left off.`
 
 ## Space and shape
 
-The unit is 4px: `--space-2xs` (2) through `--space-3xl` (64). Prose is at most `--max-prose` (68ch) wide.
+There is no spacing grid. Space is set by eye, in `rem` so that it grows with the text. Prose is at most `--max-prose` (68ch) wide.
 
-Corners are `--radius-sm` (4) for code, `--radius-md` (8) for inputs, `--radius-lg` (12) for panels, `--radius-card` (20) for widgets, and a pill for buttons. Widgets share one soft shadow, `--shadow-card`. Shadows are never colored.
+Corners are `--radius-sm` (4) for code in a sentence, `--radius-md` (8) for text boxes and blocks of code, `--radius-lg` (12) for panels, `--radius-card` (20) for widgets and questions, and `--radius-pill` for buttons. Bars and swatches have 2 or 3px. Widgets share one soft shadow, `--shadow-card`, with a touch of river in it.
 
-**Buttons.** There are three, in `global.css`. `button go` is green, sits on a 4px shelf and travels down onto it when pressed. `button plain` does the same in the card color. `button quiet` looks like a link and is for the lesser choice, such as a reset. Every button is at least 44px tall on a touch screen.
+**Buttons.** What does something is a `.button`, in `global.css`. `button go` is green, sits on a 4px shelf and travels down onto it when pressed. `button plain` does the same in the card color. `button quiet` looks like a link and is for the lesser choice, such as a reset. The one that deletes an account is red. Every button is at least 44px tall on a touch screen. Two that end a page go into a `.go-on`, which makes them as wide as each other on a phone.
 
-**Options.** A choice between a few things is a row of pills with an `--input-border` outline. The one that is on is filled with `--river`. A widget may fill it with an ink instead when the choice belongs to something drawn in that ink.
+**Options.** One of a few things to choose from is a `.pill`, with an `--input-border` outline and `aria-pressed`. The one that is on is filled with `--river`. A widget may fill it with an ink instead when the choice belongs to something drawn in that ink. An option that needs two lines is a card. Something that is on or off reads "On" and "Off", in that order.
+
+**Boxes to type in** are a `.textbox`, 48px high, with a label that stays when you type. When a form can't be sent, one red line above the button says what to do about it, in our words. The box it is about gets a red edge and the focus.
+
+**Questions** sit on a `--band-river` panel. Options with one right answer are radio buttons, so the arrow keys go through them.
 
 ## Motion
 
 `--motion-fast` (120ms) for hover and press, `--motion-normal` (240ms) for a state change, `--motion-slow` (480ms) for something entering. Ease with `--ease-out`.
+
+The otter keeps its own time. A hop takes 520ms and the bounce at the end of a lesson 900, because an animal that moves in 240ms looks like a button.
 
 With reduced motion on, nothing moves by itself: the river holds still, the otter stops breathing, confetti does not fire. Dragging still works, because the learner is doing the moving.
 
@@ -177,7 +192,7 @@ A question keeps its `id` for life, because people's review schedules hang on it
 Write the way a good tutor talks across a table: someone who knows the subject, likes you, and does not perform.
 
 - Say the thing. "The slope is how fast you go up" beats "Slope can be thought of as a measure of steepness."
-- Talk to one person, as "you". "We" is for something you are doing together.
+- Talk to one person, as "you". "We" is for something you are doing together, or for the people who make the site when something broke on our side.
 - Short sentences when it is hard. Longer ones when it is not.
 - Have an opinion. "This is the most useful identity in the course" is allowed, and so is "this notation is bad, and everyone uses it anyway".
 - Name the mistake people make. "Most people multiply here. That is the trap."
@@ -191,9 +206,9 @@ Write the way a good tutor talks across a table: someone who knows the subject, 
 
 A widget is finished when all of this is true. `node scripts/qa/widgets.mjs` checks most of it.
 
-1. **It teaches one thing** that the text around it names, and the learner can tell what to try without reading the text.
+1. **It teaches one thing** that the text around it names. Its first line is bold and says what to try, so the learner can start without reading the text. If there is something to find, `Goals.svelte` lists it and ticks it off.
 2. **Every control works** by mouse, touch and keyboard, has a name for screen readers, and changes something you can see.
-3. **Handles look the same everywhere:** a dot in the color of the thing it moves, with an orange halo and a 44px touch area. They track the finger exactly.
+3. **Handles look the same everywhere:** a dot in the color of the thing it moves, with an orange halo and a 44px touch area. They track the finger exactly. Somebody who can't hold and drag taps the handle, then taps where it should go. A screen reader hears the coordinates, or the words in `says` when those mean more, such as "10%".
 4. **The numbers are right,** including at the ends of every slider and in every preset. No `NaN`, no `-0.00`, no "undefined". A picture of something a model learned comes from a model that learned it, or says that it was arranged by hand.
 5. **Nothing covers anything.** Labels do not collide, get cut off or sit on a line. It fits a 375px phone.
 6. **Charts are not squashed.** Circles look round, and right angles look right, whenever the shape carries meaning.
@@ -206,7 +221,7 @@ Until its script has loaded, a widget is a picture of itself. The next step's wi
 
 ## Accessibility
 
-Text is at least 4.5:1 on what is behind it, and marks are at least 3:1. Focus is always visible. Dialogs and menus close with Escape. Locked steps cannot be reached with the keyboard. Results are announced to screen readers. The site works at 200% zoom.
+Text is at least 4.5:1 on what is behind it, and marks are at least 3:1. Focus is always visible. Dialogs and menus close with Escape. Locked steps cannot be reached with the keyboard. Results are announced to screen readers. Formulas have a name in words, which `lib/speak.ts` writes. The site works at 200% zoom, with a contrast theme, and on paper, where a lesson prints with every step open and no buttons. `apps/docs/A11Y.md` lists what a person has to check.
 
 ## Safari's toolbar
 
@@ -227,3 +242,6 @@ Safari 26 tints its toolbar from the page and ignores `theme-color`. Keep `.site
 | 2026-12-22 | Streaks, XP totals and badges dropped from this document. Mastery and "what is ready to review" replace them. |
 | 2026-12-22 | Vectors are rows through the whole course. The lessons used to promise rows and teach columns. |
 | 2026-12-22 | The capstone shows what the learner's own model did, and falls back to a run we recorded. Nothing in it is made up. |
+| 2026-12-23 | The river comes to rest. It used to move for as long as the page was open. |
+| 2026-12-23 | A handle can be picked up with a tap and put down with another, for hands that can't drag. |
+| 2026-12-23 | Purple and pink are gone from the chart engine too, so nobody can pick them by accident. |

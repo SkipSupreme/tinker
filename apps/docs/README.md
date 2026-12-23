@@ -29,7 +29,7 @@ Drag either dot and watch the number.
 <StepCheck id="slopes#rise-over-run" title="Your turn" answer={0.75} prompt="slope ="
   hint="How far up, for each step across?"
   why="It goes up 3 for every 4 across, so $\frac{3}{4}$."
-  mistakes={{ 1.33: "That's run over rise. Slope is rise over run." }}
+  mistakes={{ '4/3': "That's run over rise. Slope is rise over run." }}
 >
 A line goes through (0, 0) and (4, 3). What is its slope?
 </StepCheck>
@@ -45,7 +45,7 @@ A line goes through (0, 0) and (4, 3). What is its slope?
 ```bash
 pnpm -F docs test                  # unit tests, and the API against SQLite in memory
 pnpm -F docs exec astro check      # types. The build doesn't check them
-pnpm lint                          # CSS: tokens only, no hex
+pnpm lint                          # CSS: colors and speeds come from tokens
 pnpm test:e2e                      # after a build: the main pages, and the charts against saved pictures
 ```
 

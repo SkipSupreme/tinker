@@ -3,27 +3,20 @@ import { glob } from 'astro/loaders';
 import { z } from 'zod';
 
 /**
- * Content hierarchy: Course → Arc → Module → Lesson.
- *
- * - A Course is the whole product ("Machine Learning, Backpropagation and
- *   AI: The Math"). The course file owns the arc list.
- * - A Module is a unit of ~1–5 lessons teaching one cluster of concepts
- *   (e.g. "Single-variable calculus: derivatives & chain rule").
- * - A Lesson is one read-in-one-sitting interactive MDX page.
- *
- * Arcs are declared inline on the Course rather than as their own
- * collection: they're structural grouping, not authored content.
+ * A course has arcs, an arc has modules, and a module has four to six lessons.
+ * The course's file lists the arcs with their modules. A lesson says which
+ * module it is in, and `order` says where.
  */
 
+/** The text of a lesson is compiled into its page. Without this the server would carry the source of all of them as well. */
+const retainBody = false;
+
 const courses = defineCollection({
-  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/courses' }),
+  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/courses', retainBody }),
   schema: z.object({
     title: z.string(),
-    subtitle: z.string(),
+    /** For search engines. */
     summary: z.string(),
-    hero: z.string().optional(),
-    heroEndpoint: z.string().optional(),
-    status: z.enum(['alpha', 'beta', 'shipped']).default('alpha'),
     arcs: z
       .array(
         z.object({
@@ -38,7 +31,7 @@ const courses = defineCollection({
 });
 
 const modules = defineCollection({
-  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/modules' }),
+  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/modules', retainBody }),
   schema: z.object({
     course: z.string(),
     arc: z.string(),
@@ -53,7 +46,7 @@ const modules = defineCollection({
 });
 
 const lessons = defineCollection({
-  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/lessons' }),
+  loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/lessons', retainBody }),
   schema: z.object({
     title: z.string(),
     /** Module id, e.g. `m5-calculus`. References modules collection. */

@@ -9,6 +9,7 @@ import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { keepTogether } from './src/lib/keep-together.ts';
+import { nameOptions } from './src/lib/speak.ts';
 
 // Markdown and MDX have separate processor pipelines. Keep both configured so
 // LaTeX braces are consumed by remark-math before MDX treats them as JSX
@@ -19,22 +20,36 @@ const mathProcessor = () =>
   unified({
     smartypants: false,
     remarkPlugins: [remarkMath],
-    rehypePlugins: [rehypeKatex, keepTogether],
+    rehypePlugins: [rehypeKatex, keepTogether, nameOptions],
   });
 
 // https://astro.build/config
 export default defineConfig({
   site: 'https://learntinker.com',
+  // A page's styles come with it, so nothing waits for a second trip to the server.
+  build: { inlineStylesheets: 'always' },
   // Downloaded once at build time and served from our own domain, so reading a
-  // lesson sends nothing to Google and text does not jump when a font arrives.
+  // lesson sends nothing to Google. Until a font arrives, another one stands in
+  // that takes up the same room, so the text doesn't jump.
   fonts: [
+    // Two entries, because Astro fits the stand-in to the first file it gets, and
+    // letters that are mostly Latin should fit best. It serves them as one family.
     {
       provider: fontProviders.google(),
       name: 'Inter',
       cssVariable: '--font-inter',
       weights: ['400 700'],
       styles: ['normal'],
-      subsets: ['latin', 'latin-ext', 'greek'],
+      subsets: ['latin'],
+      fallbacks: ['ui-sans-serif', 'system-ui', 'sans-serif'],
+    },
+    {
+      provider: fontProviders.google(),
+      name: 'Inter',
+      cssVariable: '--font-inter',
+      weights: ['400 700'],
+      styles: ['normal'],
+      subsets: ['latin-ext', 'greek'],
       fallbacks: ['ui-sans-serif', 'system-ui', 'sans-serif'],
     },
     {
@@ -44,7 +59,9 @@ export default defineConfig({
       weights: ['500 800'],
       styles: ['normal', 'italic'],
       subsets: ['latin', 'latin-ext'],
-      fallbacks: ['ui-serif', 'Georgia', 'serif'],
+      // Astro measures the thinnest cut, and headings are bold. global.css has a stand-in that fits those.
+      optimizedFallbacks: false,
+      fallbacks: ['Times for Fraunces', 'ui-serif', 'Georgia', 'serif'],
     },
     {
       provider: fontProviders.google(),
@@ -53,6 +70,8 @@ export default defineConfig({
       weights: [800],
       styles: ['normal'],
       subsets: ['latin'],
+      // It only ever writes the name of the site.
+      options: { experimental: { glyphs: ['Tinker'] } },
       fallbacks: ['ui-sans-serif', 'system-ui', 'sans-serif'],
     },
   ],
@@ -62,21 +81,15 @@ export default defineConfig({
     // `{...}` expressions. Astro 7 supports processor overrides directly.
     mdx({ processor: mathProcessor() }),
     sitemap({
-      // Dev routes and auth/me/admin pages don't belong in the sitemap; they
-      // either require auth, return JSON, or are internal QA fixtures.
-      filter: (page) =>
-        !page.includes('/dev/') &&
-        !page.includes('/examples/') &&
-        !page.includes('/admin') &&
-        !page.includes('/api/') &&
-        !page.includes('/me') &&
-        !page.includes('/auth') &&
-        !page.includes('/signin') &&
-        !page.includes('/signup') &&
-        !page.includes('/welcome'),
+      // Everything else is about one person or for one person. scripts/finish-build.mjs checks the list.
+      filter(page) {
+        const { pathname } = new URL(page);
+        return pathname === '/' || pathname === '/diagnostic/' || pathname.startsWith('/lessons/');
+      },
     }),
   ],
-  adapter: cloudflare(),
+  // Pictures are made ahead of time, so nobody can ask the Worker to resize one.
+  adapter: cloudflare({ imageService: 'passthrough' }),
   output: 'server',
   markdown: {
     processor: mathProcessor(),

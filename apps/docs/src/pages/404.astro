@@ -1,32 +1,16 @@
 ---
 export const prerender = true;
+import OtterPage from '../components/brand/OtterPage.astro';
 import Base from '../layouts/Base.astro';
-import Tinker from '../components/brand/Tinker.svelte';
 ---
 
 <Base title="No page here" noindex>
-  <section class="lost">
-    <Tinker client:load asleep height="min(44vh, 320px)" />
-    <div>
-      <h1>There is no page here.</h1>
-      <p>The link is old, or it has a typo in it. Tinker was napping and missed it too.</p>
-      <p class="go-on">
-        <a class="button go" href="/lessons">Go to the course</a>
-        <a class="button plain" href="/">Home</a>
-      </p>
-    </div>
-  </section>
+  <OtterPage asleep>
+    <h1>There is no page here.</h1>
+    <p>The link is old, or it has a typo in it. Tinker was napping and missed it too.</p>
+    <p class="go-on">
+      <a class="button go" href="/lessons/">Go to the course</a>
+      <a class="button plain" href="/">Home</a>
+    </p>
+  </OtterPage>
 </Base>
-
-<style>
-  .lost {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2rem clamp(2rem, 7vw, 5rem);
-    padding: clamp(0rem, 5vh, 4rem) 0;
-  }
-  .lost > div { flex: 1 1 20rem; }
-  p { max-width: 44ch; font-size: 1.125rem; }
-  .go-on { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.75rem 0 0; }
-</style>

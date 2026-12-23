@@ -48,11 +48,16 @@ export const stopsFor = (steps: number): number[] => [0, 0.0125, 0.025, 0.05, 0.
 
 export type TrainEvent =
   | { kind: 'step'; loss: number }
-  | { kind: 'writing'; text: string }
+  /** The look it is taking, one letter further on. */
+  | { kind: 'writing'; stop: Stop }
   | { kind: 'stop'; stop: Stop };
 
-/** Loss on the last tenth of the text. Every call uses the same pieces of it. */
-export async function heldOutLoss(engine: Engine, corpus: CorpusBundle, batch: number, batches = 20): Promise<number> {
+/** How many pieces of the last tenth the dots are measured on. */
+const HELD_OUT = 640;
+
+/** Loss on the last tenth of the text. Every run and every recipe is measured on the same pieces of it. */
+export async function heldOutLoss(engine: Engine, corpus: CorpusBundle, batch: number): Promise<number> {
+  const batches = HELD_OUT / batch;
   const where = seededRng('held out');
   let total = 0;
   for (let i = 0; i < batches; i++) {
@@ -79,19 +84,20 @@ export async function* train(engine: Engine, corpus: CorpusBundle, recipe: Recip
   const text = recipe.text ? corpus.trainIds.subarray(0, recipe.text) : corpus.trainIds;
   engine.loadParameters(seededInitWeights(engine.cfg, seed));
   engine.initTraining(batch);
+  // The first pieces of text reuse the numbers that drew the first weights.
+  // It does no harm, and changing it would change every run we recorded.
   const where = seededRng(seed);
 
   for (let step = 0; ; step++) {
     const last = step === steps || enough();
     if (stops.includes(step) || (last && stops.length > 0)) {
-      const loss = await heldOutLoss(engine, corpus, batch);
+      let stop: Stop = { step, loss: await heldOutLoss(engine, corpus, batch), text: PROMPT };
       // The same prompt and the same dice every time, so only the model differs.
-      let written = PROMPT;
       for await (const { id } of write(onGpu(engine), encode(PROMPT), 240, KNOBS, seededRng(`${seed}:text`))) {
-        written += decode([id]);
-        yield { kind: 'writing', text: written };
+        stop = { ...stop, text: stop.text + decode([id]) };
+        yield { kind: 'writing', stop };
       }
-      yield { kind: 'stop', stop: { step, loss, text: written } };
+      yield { kind: 'stop', stop };
     }
     // Someone may have said so while it was writing.
     if (last || enough()) return;

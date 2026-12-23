@@ -10,7 +10,6 @@ export const prerender = false;
 
 const Body = z.object({
   lesson_slug: z.string().min(1).max(200),
-  anchor: z.string().max(200).nullable().optional(),
 });
 
 export const POST: APIRoute = async ({ request }) => {
@@ -38,12 +37,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   return withApiErrors('bookmarks/post', ctx.session.user.id, async () => {
-    const r = await createBookmark(
-      ctx.db,
-      ctx.session.user.id,
-      parsed.data.lesson_slug,
-      parsed.data.anchor ?? null,
-    );
+    const r = await createBookmark(ctx.db, ctx.session.user.id, parsed.data.lesson_slug);
     return jsonOk(r, r.created ? 201 : 200);
   });
 };

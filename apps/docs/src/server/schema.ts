@@ -21,7 +21,7 @@ export const session = sqliteTable('session', {
   userAgent: text('user_agent'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-});
+}, (t) => [index('session_by_user').on(t.userId)]);
 
 export const account = sqliteTable('account', {
   id: text('id').primaryKey(),
@@ -37,7 +37,7 @@ export const account = sqliteTable('account', {
   password: text('password'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-}, (t) => [unique().on(t.providerId, t.accountId)]);
+}, (t) => [unique().on(t.providerId, t.accountId), index('account_by_user').on(t.userId)]);
 
 export const verification = sqliteTable('verification', {
   id: text('id').primaryKey(),
@@ -46,7 +46,7 @@ export const verification = sqliteTable('verification', {
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-});
+}, (t) => [index('verification_by_identifier').on(t.identifier)]);
 
 export const userProfile = sqliteTable('user_profile', {
   userId: text('user_id').primaryKey().references(() => user.id, { onDelete: 'cascade' }),
@@ -70,10 +70,7 @@ export const lessonView = sqliteTable('lesson_view', {
   restarts: integer('restarts').notNull().default(0),
   /** The names of the steps they have done since the last time. */
   steps: text('steps', { mode: 'json' }).$type<string[]>().notNull().default([]),
-}, (t) => [
-  primaryKey({ columns: [t.userId, t.lessonSlug] }),
-  index('lesson_view_by_course_recency').on(t.userId, t.courseSlug, t.lastSeenAt),
-]);
+}, (t) => [primaryKey({ columns: [t.userId, t.lessonSlug] })]);
 
 // Nothing writes here any more. stepCheck holds the answers.
 export const exerciseAnswer = sqliteTable('exercise_answer', {
@@ -125,9 +122,7 @@ export const emailDrop = sqliteTable('email_drop', {
   sentByUserId: text('sent_by_user_id').references(() => user.id),
 });
 
-// Better Auth's rate limiter writes `lastRequest` as a raw `Date.now()`
-// number, so we store the column as a plain integer (millis-since-epoch),
-// not a Drizzle timestamp_ms. See migration 0002.
+/** Better Auth writes `lastRequest` as a plain Date.now(), so it isn't a timestamp_ms here. */
 export const rateLimit = sqliteTable('rate_limit', {
   id: text('id').primaryKey(),
   key: text('key').notNull().unique(),
@@ -148,17 +143,15 @@ export const stepCheck = sqliteTable('step_check', {
   attemptNo: integer('attempt_no').notNull().default(1),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 }, (t) => [
-  index('step_check_by_user_step').on(t.userId, t.stepId),
-  index('step_check_by_user_lesson').on(t.userId, t.lessonSlug),
   // This is also what keeps fsrs_card right. steps.ts writes both in one
   // transaction, so when two answers race, the second one fails as a whole.
   uniqueIndex('step_check_user_step_attempt').on(t.userId, t.stepId, t.attemptNo),
 ]);
 
-// When each question comes back, as ts-fsrs works it out. One row per (user,
-// step). The `state` integer follows its enum: 0=new, 1=learning, 2=review,
-// 3=relearning. lesson_slug/module_slug are denormalized from step_id for query
-// speed; step_id_alias handles renames.
+/**
+ * When each question comes back, as ts-fsrs works it out. `state` follows its enum: 0 is
+ * new, 1 learning, 2 review and 3 relearning.
+ */
 export const fsrsCard = sqliteTable('fsrs_card', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   stepId: text('step_id').notNull(),
@@ -174,17 +167,13 @@ export const fsrsCard = sqliteTable('fsrs_card', {
   lapses: integer('lapses').notNull().default(0),
   state: integer('state').notNull().default(0),
   lastReview: integer('last_review', { mode: 'timestamp_ms' }),
-}, (t) => [
-  primaryKey({ columns: [t.userId, t.stepId] }),
-  index('fsrs_card_by_user_module_due').on(t.userId, t.moduleSlug, t.due),
-]);
+}, (t) => [primaryKey({ columns: [t.userId, t.stepId] })]);
 
-// Result of the M0 adaptive placement diagnostic. One row per (user, course):
-// "where this learner should start." Retaking upserts (latest wins). Not a
-// gate — the learner can start anywhere; this only sets the recommended entry.
-// strandScores is a JSON blob ({ strands, frontier }) kept for later difficulty
-// calibration once there's response data; entryModule/entryLevel are the
-// columns the app actually reads.
+/**
+ * Where the quiz said to start, the last time somebody took it. They can start anywhere
+ * else. `strandScores` is JSON with { strands, frontier }. Nothing reads it yet. It is there
+ * to find out one day which questions are too hard for their level.
+ */
 export const placement = sqliteTable('placement', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   courseSlug: text('course_slug').notNull(),
@@ -203,8 +192,10 @@ export const keyIdea = sqliteTable('key_idea', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.moduleSlug] })]);
 
-// Authoring artifact, not user data: a global old->new step id rename
-// history. No user FK because aliases apply across all users.
+/**
+ * The names questions used to have, for everybody. They aren't followed twice, so
+ * when a question is renamed again, its older rows have to get the newest name too.
+ */
 export const stepIdAlias = sqliteTable('step_id_alias', {
   oldStepId: text('old_step_id').primaryKey(),
   newStepId: text('new_step_id').notNull(),

@@ -36,6 +36,7 @@ export interface CourseArc {
 export interface Course {
   id: string;
   title: string;
+  summary: string;
   arcs: CourseArc[];
   modules: CourseModule[];
   /** All of them, first to last. */
@@ -59,7 +60,7 @@ export async function loadCourse(id = COURSE): Promise<Course> {
     return {
       id: m.id,
       anchor,
-      href: `/lessons#${anchor}`,
+      href: `/lessons/#${anchor}`,
       number: m.data.order,
       title: m.data.title,
       summary: m.data.summary,
@@ -83,12 +84,10 @@ export async function loadCourse(id = COURSE): Promise<Course> {
     modules: modules
       .filter((m) => arc.modules.includes(m.id))
       .sort(byOrder)
-      .map(toModule)
-      // The placement quiz is listed as a module and has no lessons.
-      .filter((m) => m.lessons.length > 0),
+      .map(toModule),
   }));
   const inOrder = arcs.flatMap((a) => a.modules);
-  return { id, title: course.data.title, arcs, modules: inOrder, lessons: inOrder.flatMap((m) => m.lessons) };
+  return { id, title: course.data.title, summary: course.data.summary, arcs, modules: inOrder, lessons: inOrder.flatMap((m) => m.lessons) };
 }
 
 /** `45 min`, `2 h`, `1 h 45 min`, to the nearest five minutes. */

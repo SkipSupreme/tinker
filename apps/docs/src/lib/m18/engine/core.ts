@@ -4,6 +4,9 @@ import type { ModelConfig } from './config';
 
 export type F32 = Float32Array;
 
+/** The GPU was taken away, by a sleeping laptop for example. */
+export class GpuGone extends Error {}
+
 export interface Tensor {
   buffer: GPUBuffer;
   shape: readonly number[];
@@ -53,7 +56,6 @@ export interface KernelSources {
   sumOfSquares:    string;
   scaleInPlace:    string;
   zeroBuffer:      string;
-  copyBuffer:      string;
   addInto:         string;
   adamwStep:       string;
 }
@@ -77,7 +79,6 @@ export interface Pipelines {
   sumOfSquares:    GPUComputePipeline;
   scaleInPlace:    GPUComputePipeline;
   zeroBuffer:      GPUComputePipeline;
-  copyBuffer:      GPUComputePipeline;
   addInto:         GPUComputePipeline;
   adamwStep:       GPUComputePipeline;
 }
@@ -105,23 +106,27 @@ export class EngineCore {
    * What went wrong on the GPU, if anything did. WebGPU doesn't throw. It
    * carries on, and every number it gives back from then on is worthless.
    */
-  private broken: string | null = null;
+  private broken: Error | null = null;
   /** Rejects when the GPU is gone. Safari never answers a read after its GPU process has crashed. */
   private readonly gone: Promise<never>;
   params!: ModelParams;
-  // Temporary buffers (uniforms, readbacks, scratch tokBufs) created during a
-  // single forward / trainStep / valLoss call. They cannot be destroyed until
-  // queue.submit() + every readback await have resolved, after which the call
-  // site invokes destroyTemps() to keep WebGPU memory bounded across long runs.
+  // Uniforms that belong to one step: the clipping scale and Adam's settings.
+  // They have to live until the GPU has the work, and then trainStep calls
+  // destroyTemps(), or a long run would fill the memory with them.
   private temps: GPUBuffer[] = [];
   private dims = new Map<string, GPUBuffer>();
 
   constructor(device: GPUDevice, cfg: ModelConfig, sources: KernelSources) {
+    // Both causalSdpa shaders and both embeddingBwd shaders have 64 threads and
+    // give each of them one place or one number. Past that they'd leave some out.
+    if (cfg.dModel > 64 || cfg.contextLen > 64) {
+      throw new RangeError(`The shaders go up to 64 places with 64 numbers each, not ${cfg.contextLen} with ${cfg.dModel}.`);
+    }
     this.device = device; this.cfg = cfg;
-    device.addEventListener('uncapturederror', ({ error }) => (this.broken ??= error.message));
+    device.addEventListener('uncapturederror', ({ error }) => (this.broken ??= new Error(error.message)));
     this.gone = device.lost.then(({ message }) => {
-      this.broken ??= `the GPU went away: ${message}`;
-      throw new Error(this.broken);
+      this.broken ??= new GpuGone(message);
+      throw this.broken;
     });
     this.gone.catch(() => {});
 
@@ -158,7 +163,6 @@ export class EngineCore {
       sumOfSquares:    compile(sources.sumOfSquares, 'sumOfSquares'),
       scaleInPlace:    compile(sources.scaleInPlace, 'scaleInPlace'),
       zeroBuffer:      compile(sources.zeroBuffer, 'zeroBuffer'),
-      copyBuffer:      compile(sources.copyBuffer, 'copyBuffer'),
       addInto:         compile(sources.addInto, 'addInto'),
       adamwStep:       compile(sources.adamwStep, 'adamwStep'),
     };
@@ -168,7 +172,7 @@ export class EngineCore {
   /** The numbers in a buffer, once the GPU gets there. Throws instead of giving back worthless ones. */
   private async read(buffer: GPUBuffer): Promise<F32> {
     await Promise.race([buffer.mapAsync(GPUMapMode.READ), this.gone]);
-    if (this.broken) throw new Error(this.broken);
+    if (this.broken) throw this.broken;
     const numbers = new Float32Array(buffer.getMappedRange()).slice();
     buffer.unmap();
     return numbers;
@@ -299,7 +303,6 @@ export class EngineCore {
     } finally {
       for (const buffer of [tokBuf, readback]) buffer.destroy();
       for (const tensor of [x, tmp, lnOut, qkv, attn, proj, ffn1, ffn1A, ffn2, logits]) tensor.buffer.destroy();
-      this.destroyTemps();
     }
   }
 
@@ -443,23 +446,23 @@ export class EngineCore {
     try { c.acts.tgt.destroy(); } catch { /* ok */ }
     this.destroyTensor(c.acts.emb);
     for (const b of c.acts.blocks) {
-      this.destroyTensor(b.xIn);     this.destroyTensor(b.ln1Out);
+      this.destroyTensor(b.ln1Out);
       this.destroyTensor(b.qkv);     this.destroyTensor(b.attnOut);
       this.destroyTensor(b.projOut); this.destroyTensor(b.xMid);
       this.destroyTensor(b.ln2Out);  this.destroyTensor(b.ffn1Pre);
       this.destroyTensor(b.ffn1Act); this.destroyTensor(b.ffn2Out);
       this.destroyTensor(b.xOut);
     }
-    this.destroyTensor(c.acts.lnFIn); this.destroyTensor(c.acts.lnFOut);
+    this.destroyTensor(c.acts.lnFOut);
     this.destroyTensor(c.acts.logits);
     const bk = c.back;
     this.destroyTensor(bk.dlogits); this.destroyTensor(bk.lossPer);
-    this.destroyTensor(bk.dRes);    this.destroyTensor(bk.dXIn);
-    this.destroyTensor(bk.dProj);   this.destroyTensor(bk.dAttn);
+    this.destroyTensor(bk.dRes);
+    this.destroyTensor(bk.dAttn);
     this.destroyTensor(bk.dQkv);    this.destroyTensor(bk.dLn1);
-    this.destroyTensor(bk.dLn2);    this.destroyTensor(bk.dFfn2);
+    this.destroyTensor(bk.dLn2);
     this.destroyTensor(bk.dFfn1A);  this.destroyTensor(bk.dFfn1P);
-    this.destroyTensor(bk.dLnF);    this.destroyTensor(bk.dEmb);
+    this.destroyTensor(bk.dLnF);
     this.destroyTensor(bk.dResAcc); this.destroyTensor(bk.lnStats);
     // Per-parameter grad / m / v buffers — owned by trainCtx, not params.
     this.disposeModelParams(c.grads);
@@ -509,7 +512,6 @@ export class EngineCore {
       tok: tokBuf, tgt: tgtBuf,
       emb: this.alloc([N, d]),
       blocks: Array.from({ length: cfg.nLayer }, () => ({
-        xIn:     this.alloc([N, d]),
         ln1Out:  this.alloc([N, d]),
         qkv:     this.alloc([N, 3 * d]),
         attnOut: this.alloc([N, d]),
@@ -521,7 +523,6 @@ export class EngineCore {
         ffn2Out: this.alloc([N, d]),
         xOut:    this.alloc([N, d]),
       })),
-      lnFIn:  this.alloc([N, d]),
       lnFOut: this.alloc([N, d]),
       logits: this.alloc([N, cfg.vocabSize]),
     };
@@ -531,17 +532,13 @@ export class EngineCore {
       dlogits: this.alloc([N, cfg.vocabSize]),
       lossPer: this.alloc([N]),
       dRes:    this.alloc([N, d]),     // residual-stream gradient (mutates)
-      dXIn:    this.alloc([N, d]),
-      dProj:   this.alloc([N, d]),
       dAttn:   this.alloc([N, d]),
       dQkv:    this.alloc([N, 3 * d]),
       dLn1:    this.alloc([N, d]),
       dLn2:    this.alloc([N, d]),
-      dFfn2:   this.alloc([N, d]),
       dFfn1A:  this.alloc([N, cfg.dFF]),
       dFfn1P:  this.alloc([N, cfg.dFF]),
       dLnF:    this.alloc([N, d]),
-      dEmb:    this.alloc([N, d]),
       dResAcc: this.alloc([N, d]),     // helper for residual-add of LN-bwd output
       lnStats: this.alloc([N, 2]),     // mean and 1/σ of each row, from lnBwd to lnBwdParams
     };
@@ -670,7 +667,6 @@ export class EngineCore {
 
     const losses = await this.read(ctx.lossReadback);
     let s = 0; for (let i = 0; i < N; i++) s += losses[i];
-    this.destroyTemps();
     return s / N;
   }
 
@@ -682,29 +678,28 @@ export class EngineCore {
 
     this.dispatchEmbedding(pass, acts.tok, this.params.wte, this.params.wpe, acts.emb, N, d, T);
 
-    let prevX: Tensor = acts.emb;
     for (let l = 0; l < cfg.nLayer; l++) {
-      const blk = this.params.blocks[l]; const a = acts.blocks[l];
-      // Persist the block input as xIn (needed for residual + LN1 backward).
-      this.copyTensor(pass, prevX, a.xIn, N * d);
+      const blk = this.params.blocks[l]; const a = acts.blocks[l]; const xIn = this.into(acts, l);
 
-      this.dispatchLayerNorm(pass, a.xIn, blk.ln1Gamma, blk.ln1Beta, a.ln1Out, N, d);
+      this.dispatchLayerNorm(pass, xIn, blk.ln1Gamma, blk.ln1Beta, a.ln1Out, N, d);
       this.dispatchMatmul(pass, a.ln1Out, blk.wQKV, a.qkv, N, d, 3 * d);
       this.dispatchSdpa(pass, a.qkv, a.attnOut, B, T, d, cfg.nHead);
       this.dispatchMatmul(pass, a.attnOut, blk.wAttnOut, a.projOut, N, d, d);
-      this.dispatchResidual(pass, a.xIn, a.projOut, a.xMid, N * d);
+      this.dispatchResidual(pass, xIn, a.projOut, a.xMid, N * d);
 
       this.dispatchLayerNorm(pass, a.xMid, blk.ln2Gamma, blk.ln2Beta, a.ln2Out, N, d);
       this.dispatchMatmul(pass, a.ln2Out, blk.wFFN1, a.ffn1Pre, N, d, cfg.dFF);
       this.dispatchGelu(pass, a.ffn1Pre, a.ffn1Act, N * cfg.dFF);
       this.dispatchMatmul(pass, a.ffn1Act, blk.wFFN2, a.ffn2Out, N, cfg.dFF, d);
       this.dispatchResidual(pass, a.xMid, a.ffn2Out, a.xOut, N * d);
-
-      prevX = a.xOut;
     }
-    this.copyTensor(pass, prevX, acts.lnFIn, N * d);
-    this.dispatchLayerNorm(pass, acts.lnFIn, this.params.lnFGamma, this.params.lnFBeta, acts.lnFOut, N, d);
+    this.dispatchLayerNorm(pass, this.into(acts, cfg.nLayer), this.params.lnFGamma, this.params.lnFBeta, acts.lnFOut, N, d);
     this.dispatchMatmulRhsT(pass, acts.lnFOut, this.params.wte, acts.logits, N, d, cfg.vocabSize);
+  }
+
+  /** What goes into a block. The one after the last is what goes into the final norm. */
+  private into(acts: Activations, l: number): Tensor {
+    return l === 0 ? acts.emb : acts.blocks[l - 1].xOut;
   }
 
   // ── Backward chain ─────────────────────────────────────────────────────────
@@ -712,6 +707,7 @@ export class EngineCore {
   private runBackward(pass: GPUComputePassEncoder, B: number, N: number): void {
     const cfg = this.cfg; const T = cfg.contextLen; const d = cfg.dModel; const V = cfg.vocabSize;
     const ctx = this.trainCtx!; const { acts, back } = ctx;
+    const lnFIn = this.into(acts, cfg.nLayer);
 
     // 1. Loss backward: dlogits.
     this.dispatchSoftmaxCEBwd(pass, acts.logits, acts.tgt, back.dlogits, back.lossPer, N, V);
@@ -724,23 +720,23 @@ export class EngineCore {
     this.dispatchMatmulLhsT(pass, back.dlogits, acts.lnFOut, ctx.grads.wte, N, V, d);
 
     // 3. Final LN backward.
-    this.dispatchLnBwd(pass, back.dLnF, acts.lnFIn, this.params.lnFGamma, back.dRes, N, d);
-    this.dispatchLnBwdParams(pass, back.dLnF, acts.lnFIn, ctx.grads.lnFGamma, ctx.grads.lnFBeta, N, d);
+    this.dispatchLnBwd(pass, back.dLnF, lnFIn, this.params.lnFGamma, back.dRes, N, d);
+    this.dispatchLnBwdParams(pass, back.dLnF, lnFIn, ctx.grads.lnFGamma, ctx.grads.lnFBeta, N, d);
 
     // 4. Per block, walk in reverse.
     for (let l = cfg.nLayer - 1; l >= 0; l--) {
       const blk = this.params.blocks[l]; const a = acts.blocks[l]; const g = ctx.grads.blocks[l];
+      const xIn = this.into(acts, l);
 
-      // Residual2: x_out = x_mid + ffn2_out.
-      // dx_mid = dRes (in place); dffn2 = dRes (copy out before overwriting).
-      this.copyTensor(pass, back.dRes, back.dFfn2, N * d);
+      // Residual2: x_out = x_mid + ffn2_out, so dRes is the gradient of both.
+      // It has to be read for ffn2_out before LN2 adds to it below.
 
       // FFN2 matmul backward.
       // Forward: ffn2Out = ffn1Act · wFFN2  (A=[N,dFF], B=[dFF,d])
-      // dA = dFfn2 · wFFN2ᵀ  (matmulRhsT: A=[N,d], B=[dFF,d], C=[N,dFF]) → dFfn1A
-      // dB = ffn1Actᵀ · dFfn2  (matmulLhsT: A=[N,dFF], B=[N,d], C=[dFF,d]) → dWFFN2
-      this.dispatchMatmulRhsT(pass, back.dFfn2, blk.wFFN2, back.dFfn1A, N, d, cfg.dFF);
-      this.dispatchMatmulLhsT(pass, a.ffn1Act, back.dFfn2, g.wFFN2, N, cfg.dFF, d);
+      // dA = dRes · wFFN2ᵀ  (matmulRhsT: A=[N,d], B=[dFF,d], C=[N,dFF]) → dFfn1A
+      // dB = ffn1Actᵀ · dRes  (matmulLhsT: A=[N,dFF], B=[N,d], C=[dFF,d]) → dWFFN2
+      this.dispatchMatmulRhsT(pass, back.dRes, blk.wFFN2, back.dFfn1A, N, d, cfg.dFF);
+      this.dispatchMatmulLhsT(pass, a.ffn1Act, back.dRes, g.wFFN2, N, cfg.dFF, d);
 
       // GELU backward: dffn1_pre = geluBwd(dffn1_act, ffn1_pre).
       this.dispatchGeluBwd(pass, back.dFfn1A, a.ffn1Pre, back.dFfn1P, N * cfg.dFF);
@@ -757,15 +753,14 @@ export class EngineCore {
       this.dispatchLnBwdParams(pass, back.dLn2, a.xMid, g.ln2Gamma, g.ln2Beta, N, d);
       this.dispatchAddInto(pass, back.dResAcc, back.dRes, N * d);
 
-      // Residual1: x_mid = x_in + proj_out → dproj = dRes; dxIn = dRes.
-      this.copyTensor(pass, back.dRes, back.dProj, N * d);
+      // Residual1: x_mid = x_in + proj_out, so dRes is the gradient of both again.
 
       // Attn-out matmul backward.
       // Forward: projOut = attnOut · wAttnOut  (A=[N,d], B=[d,d])
-      // dA = dProj · wAttnOutᵀ  (matmulRhsT: A=[N,d], B=[d,d], C=[N,d]) → dAttn
-      // dB = attnOutᵀ · dProj  (matmulLhsT: A=[N,d], B=[N,d], C=[d,d]) → dWAttnOut
-      this.dispatchMatmulRhsT(pass, back.dProj, blk.wAttnOut, back.dAttn, N, d, d);
-      this.dispatchMatmulLhsT(pass, a.attnOut, back.dProj, g.wAttnOut, N, d, d);
+      // dA = dRes · wAttnOutᵀ  (matmulRhsT: A=[N,d], B=[d,d], C=[N,d]) → dAttn
+      // dB = attnOutᵀ · dRes  (matmulLhsT: A=[N,d], B=[N,d], C=[d,d]) → dWAttnOut
+      this.dispatchMatmulRhsT(pass, back.dRes, blk.wAttnOut, back.dAttn, N, d, d);
+      this.dispatchMatmulLhsT(pass, a.attnOut, back.dRes, g.wAttnOut, N, d, d);
 
       // SDPA backward: writes dQkv from qkv + dAttn (must zero dQkv first since it accumulates).
       this.dispatchZero(pass, back.dQkv.buffer, N * 3 * d);
@@ -779,25 +774,22 @@ export class EngineCore {
       this.dispatchMatmulLhsT(pass, a.ln1Out, back.dQkv, g.wQKV, N, d, 3 * d);
 
       // LN1 backward: writes to dResAcc, then add to dRes.
-      this.dispatchLnBwd(pass, back.dLn1, a.xIn, blk.ln1Gamma, back.dResAcc, N, d);
-      this.dispatchLnBwdParams(pass, back.dLn1, a.xIn, g.ln1Gamma, g.ln1Beta, N, d);
+      this.dispatchLnBwd(pass, back.dLn1, xIn, blk.ln1Gamma, back.dResAcc, N, d);
+      this.dispatchLnBwdParams(pass, back.dLn1, xIn, g.ln1Gamma, g.ln1Beta, N, d);
       this.dispatchAddInto(pass, back.dResAcc, back.dRes, N * d);
     }
 
     // 5. Embedding backward: dRes is now the gradient on the post-embedding tensor.
     //    dWte already holds the unembedding-bwd contribution; embeddingBwdWte
     //    ADDS the scatter-add contribution. dWpe is fresh (assignment).
-    this.copyTensor(pass, back.dRes, back.dEmb, N * d);
-    this.dispatchEmbeddingBwdWte(pass, back.dEmb, acts.tok, ctx.grads.wte, N, V, d);
-    this.dispatchEmbeddingBwdWpe(pass, back.dEmb, ctx.grads.wpe, N, T, d);
+    this.dispatchEmbeddingBwdWte(pass, back.dRes, acts.tok, ctx.grads.wte, N, V, d);
+    this.dispatchEmbeddingBwdWpe(pass, back.dRes, ctx.grads.wpe, N, T, d);
   }
 
   private runZeroGrads(pass: GPUComputePassEncoder, ctx: TrainContext): void {
-    // Most grad buffers are written via assignment by their producing kernels,
-    // so they don't need clearing. The exceptions are wte (tied, accumulates
-    // unembedding bwd + embedding bwd), wpe (single writer but clearer to
-    // zero), and dQkv (sdpaBwd accumulates). Zero everything for simplicity;
-    // total bytes ≈ 800 KB so the pass is cheap.
+    // Every shader but one overwrites the gradient it makes. embeddingBwdWte adds
+    // to what matmulLhsT left there. Emptying all of them is simpler than knowing
+    // which, and it is under a megabyte. (runBackward empties dQkv.)
     for (const slot of ctx.flat) this.dispatchZero(pass, slot.grad.buffer, slot.n);
   }
 
@@ -964,8 +956,7 @@ export class EngineCore {
     pass.dispatchWorkgroups(Math.ceil(slot.n / 64));
   }
 
-  /** target += delta (elementwise). Uses addInto kernel; distinct buffers
-   *  required (WGSL forbids same-buffer read+read_write in one pass). */
+  /** target += delta */
   private dispatchAddInto(pass: GPUComputePassEncoder, delta: Tensor, target: Tensor, n: number): void {
     const u = this.uniform([n]);
     const bg = this.bg(this.pipelines.addInto, [
@@ -976,23 +967,12 @@ export class EngineCore {
     pass.setBindGroup(0, bg);
     pass.dispatchWorkgroups(Math.ceil(n / 64));
   }
-
-  private copyTensor(pass: GPUComputePassEncoder, src: Tensor, dst: Tensor, n: number): void {
-    const u = this.uniform([n]);
-    const bg = this.bg(this.pipelines.copyBuffer, [
-      { binding: 0, resource: src.buffer }, { binding: 1, resource: dst.buffer },
-      { binding: 2, resource: u },
-    ]);
-    pass.setPipeline(this.pipelines.copyBuffer);
-    pass.setBindGroup(0, bg);
-    pass.dispatchWorkgroups(Math.ceil(n / 64));
-  }
 }
 
 // ── Training-context types ────────────────────────────────────────────────────
 
 interface BlockActivations {
-  xIn: Tensor; ln1Out: Tensor; qkv: Tensor; attnOut: Tensor; projOut: Tensor;
+  ln1Out: Tensor; qkv: Tensor; attnOut: Tensor; projOut: Tensor;
   xMid: Tensor; ln2Out: Tensor; ffn1Pre: Tensor; ffn1Act: Tensor; ffn2Out: Tensor;
   xOut: Tensor;
 }
@@ -1001,14 +981,14 @@ interface Activations {
   tok: GPUBuffer; tgt: GPUBuffer;
   emb: Tensor;
   blocks: BlockActivations[];
-  lnFIn: Tensor; lnFOut: Tensor; logits: Tensor;
+  lnFOut: Tensor; logits: Tensor;
 }
 
 interface BackwardScratch {
   dlogits: Tensor; lossPer: Tensor;
-  dRes: Tensor; dXIn: Tensor; dProj: Tensor; dAttn: Tensor; dQkv: Tensor;
-  dLn1: Tensor; dLn2: Tensor; dFfn2: Tensor; dFfn1A: Tensor; dFfn1P: Tensor;
-  dLnF: Tensor; dEmb: Tensor;
+  dRes: Tensor; dAttn: Tensor; dQkv: Tensor;
+  dLn1: Tensor; dLn2: Tensor; dFfn1A: Tensor; dFfn1P: Tensor;
+  dLnF: Tensor;
   dResAcc: Tensor;
   lnStats: Tensor;
 }

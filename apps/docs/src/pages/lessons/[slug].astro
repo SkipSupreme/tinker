@@ -13,16 +13,16 @@ export async function getStaticPaths() {
       const at = course.lessons.indexOf(lesson);
       return {
         params: { slug: lesson.slug },
-        props: { entry: entryOf.get(lesson.slug)!, lesson, module, prev: course.lessons[at - 1], next: course.lessons[at + 1] },
+        props: { course, entry: entryOf.get(lesson.slug)!, lesson, module, prev: course.lessons[at - 1], after: course.lessons.slice(at + 1) },
       };
     }),
   );
 }
 
-const { entry, lesson, module, prev, next } = Astro.props;
+const { course, entry, lesson, module, prev, after } = Astro.props;
 const { Content } = await render(entry);
 ---
 
-<Lesson lesson={lesson} module={module} prev={prev} next={next} transformer={entry.data.transformer}>
+<Lesson course={course} lesson={lesson} module={module} prev={prev} after={after} transformer={entry.data.transformer}>
   <Content />
 </Lesson>

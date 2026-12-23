@@ -40,7 +40,9 @@
     overflow-wrap: anywhere;
   }
   .more {
-    -webkit-mask: linear-gradient(black 75%, transparent);
-    mask: linear-gradient(black 75%, transparent);
+    -webkit-mask: linear-gradient(var(--site-fg) 75%, transparent);
+    mask: linear-gradient(var(--site-fg) 75%, transparent);
   }
+  /* A mask cuts off the ring around it too. */
+  .more:focus-visible { -webkit-mask: none; mask: none; }
 </style>

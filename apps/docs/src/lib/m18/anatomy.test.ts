@@ -21,7 +21,7 @@ describe('the map of a saved model', () => {
       return flat[found[0]];
     };
     const e = VOCAB.indexOf('e');
-    expect(named('Token embedding', 'Number 12 of the 64 that stand for e')).toBe(params.wte[e * 64 + 11]);
+    expect(named('Token embedding', 'Number 12 of the 64 that stand for "e"')).toBe(params.wte[e * 64 + 11]);
     expect(named('Positions', 'Number 1 of the 64 that say "place 64"')).toBe(params.wpe[63 * 64]);
     // Key 3 of head 2, from input 5: row 4, column 64 + 16 + 2.
     expect(named('Block 3, attention', "Takes input 5 into number 3 of head 2's key")).toBe(params.blocks[2].wQKV[4 * 192 + 82]);

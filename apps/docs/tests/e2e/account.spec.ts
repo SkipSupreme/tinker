@@ -1,5 +1,5 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makeAccount } from '../support/account';
+import { expect, test, type BrowserContext, type Page } from './site';
 
 /**
  * What someone with an account sees on the pages that are built ahead of time,
@@ -57,7 +57,7 @@ test('starting over is not undone by an account that answers late', async ({ pag
   await page.goto(LESSON);
   await page.locator('[data-step]').first().locator('[data-continue]').click();
   await page.getByRole('button', { name: 'Start this lesson over' }).click();
-  await page.getByRole('button', { name: 'Tap again to clear your answers' }).click();
+  await page.getByRole('button', { name: 'Press again to clear your answers' }).click();
   go();
   await expect.poll(() => server.lessons[SLUG].restarts).toBe(1);
   await expect(counter(page)).toContainText('Step 1 of');
@@ -134,6 +134,26 @@ test.describe('notes', () => {
     await expect(box(page)).toHaveValue('from the phone, later');
   });
 
+  test('are never in the way of a hint, or the other way round', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await page.clock.install();
+    await page.goto(LESSON);
+    await page.locator('[data-step]').first().locator('[data-continue]').click();
+    await open(page);
+    await expect(box(page)).toBeFocused();
+    const offer = page.locator('[data-hint-offer]');
+    await page.clock.runFor(100_000);
+    await expect(offer).toBeHidden();
+    // Back to the question, with the notes still open.
+    await page.locator('[data-step][data-state="open"]').focus();
+    await page.clock.runFor(65_000);
+    await expect(offer).toBeVisible();
+    await page.clock.runFor(1_000);
+    const [notes, otter] = [(await page.getByRole('dialog').boundingBox())!, (await offer.boundingBox())!];
+    expect(notes.y + notes.height).toBeLessThanOrEqual(otter.y);
+    expect(notes.y).toBeGreaterThanOrEqual(0);
+  });
+
   test('are safe without a connection, say so, and arrive when it is back', async ({ page }) => {
     await page.goto(LESSON);
     await open(page);
@@ -152,7 +172,7 @@ test('a takeaway that could not be read is never offered as an empty box', async
   // The box is on the last lesson of a module, once it is finished.
   const last = 'variables-expressions-equations';
   server.lessons[last] = finished;
-  server.keyIdea = 'Do the same to both sides.';
+  server.keyIdea = { text: 'Do the same to both sides.', written_at: Date.now() - 60_000 };
   let fail = true;
   server.meanwhile = ({ path }) => void (server.down = fail && path.endsWith('/key-idea'));
   await page.goto(`/lessons/${last}/`);
@@ -165,9 +185,24 @@ test('a takeaway that could not be read is never offered as an empty box', async
   await form.getByRole('textbox').fill('What you do to one side, do to the other.');
   await form.getByRole('button', { name: 'Save it' }).click();
   await expect(form.getByText('Saved.')).toBeVisible();
-  expect(server.keyIdea).toBe('What you do to one side, do to the other.');
+  expect(server.keyIdea.text).toBe('What you do to one side, do to the other.');
   await form.getByRole('textbox').fill('Something else');
   await expect(form.getByText('Saved.')).toBeHidden();
+});
+
+test('signing out says so when this browser cannot keep what has not arrived', async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+  });
+  await page.goto(LESSON);
+  await expect(page.getByRole('button', { name: 'Your account' })).toBeVisible();
+  server.meanwhile = ({ path }) => void (server.down = path === '/api/progress');
+  await page.locator('[data-step]').first().locator('[data-continue]').click();
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText("This browser can't keep it for you, so it will be gone.")).toBeVisible();
 });
 
 test('signing out warns about work that has not arrived, and keeps it for next time', async ({ page }) => {

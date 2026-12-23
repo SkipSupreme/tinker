@@ -1,3 +1,13 @@
+/* Stands in for Fraunces until it arrives. At this size its bold letters take up the same room. */
+@font-face {
+  font-family: 'Times for Fraunces';
+  src: local('Times New Roman');
+  size-adjust: 118%;
+  ascent-override: 82.9%;
+  descent-override: 21.6%;
+  line-gap-override: 0%;
+}
+
 :root {
   /* Page. Every value here is explained in DESIGN.md. */
   --site-bg: #fcfdfd;
@@ -11,12 +21,10 @@
   --site-code-fg: #17181a;
   --site-focus: var(--ink-sea);
   --site-error: #b91c1c;
-  --site-error-bg: #fef2f2;
 
   /* River: the brand color. Links, active nav, progress, section accents. */
   --river: #0b6b7a;
   --river-fg: #ffffff;
-  --river-deep: #084f5b;
   --river-foam: #8cc5cd;
   --water: #0b6b7a;
 
@@ -64,13 +72,8 @@
   --input-bg: #ffffff;
   --input-border: #768b91;
 
-  --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.04);
-  --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.06);
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 18px 36px -20px rgba(0, 0, 0, 0.18);
   --shadow-xl: 0 24px 48px -28px rgba(0, 0, 0, 0.25);
-  --shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.06);
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.04), 0 20px 40px -28px rgba(8, 79, 91, 0.32);
 
   /* astro.config.mjs downloads these at build time and defines --font-inter,
@@ -79,15 +82,6 @@
   --font-display: var(--font-fraunces);
   --font-wordmark: var(--font-nunito);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-
-  --space-2xs: 2px;
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
-  --space-2xl: 48px;
-  --space-3xl: 64px;
 
   --motion-fast: 120ms;
   --motion-normal: 240ms;
@@ -110,62 +104,57 @@
   --radius-pill: 999px;
 }
 
-/* .at-night gives one element the dark values on any page. */
-:root[data-theme="dark"],
-.at-night {
-  --site-bg: #0b1418;
-  --site-fg: #eaf0f1;
-  --site-fg-muted: #9fb0b6;
-  --site-border: #22333a;
-  --site-surface: #121e23;
-  --site-code-bg: #121e23;
-  --site-code-fg: #eaf0f1;
-  --site-error: #f87171;
-  --site-error-bg: #241315;
+/* .at-night gives one element the dark values on any page. Paper is white whatever the theme. */
+@media screen {
+  :root[data-theme="dark"],
+  .at-night {
+    --site-bg: #0b1418;
+    --site-fg: #eaf0f1;
+    --site-fg-muted: #9fb0b6;
+    --site-border: #22333a;
+    --site-surface: #121e23;
+    --site-code-bg: #121e23;
+    --site-code-fg: #eaf0f1;
+    --site-error: #f87171;
 
-  --river: #63cddb;
-  --river-fg: #0b1418;
-  --river-deep: #0f3a44;
-  --river-foam: #2c7c8a;
-  --water: #0e3d48;
+    --river: #63cddb;
+    --river-fg: #0b1418;
+    --river-foam: #2c7c8a;
+    --water: #0e3d48;
 
-  --ok: #4ade80;
-  --ok-text: #5fe08e;
+    --ok: #4ade80;
+    --ok-text: #5fe08e;
 
-  --ink-red: #f7577c;
-  --ink-orange: #fb8f33;
-  --ink-sun: #ffd84f;
-  --ink-teal: #74dccc;
-  --ink-sea: #47a0ea;
-  --ink-red-text: #ff86a5;
-  --ink-orange-text: #ffa45e;
-  --ink-sun-text: #ffd84f;
-  --ink-teal-text: #74dccc;
-  --ink-sea-text: #74bbf2;
-  --on-ink: #0b1418;
+    --ink-red: #f7577c;
+    --ink-orange: #fb8f33;
+    --ink-sun: #ffd84f;
+    --ink-teal: #74dccc;
+    --ink-sea: #47a0ea;
+    --ink-red-text: #ff86a5;
+    --ink-orange-text: #ffa45e;
+    --ink-sun-text: #ffd84f;
+    --ink-teal-text: #74dccc;
+    --ink-sea-text: #74bbf2;
+    --on-ink: #0b1418;
 
-  --band-white: #0b1418;
-  --band-river: #0a2027;
-  --band-sand: #14191a;
-  --band-mint: #0f2019;
-  --band-butter: #201c10;
+    --band-white: #0b1418;
+    --band-river: #0a2027;
+    --band-sand: #14191a;
+    --band-mint: #0f2019;
+    --band-butter: #201c10;
 
-  --demo-card: #17242a;
-  --demo-card-border: #26363d;
-  --demo-stage: #0f1b20;
-  --input-bg: #0f1b20;
-  --input-border: #5f7881;
+    --demo-card: #17242a;
+    --demo-card-border: #26363d;
+    --demo-stage: #0f1b20;
+    --input-bg: #0f1b20;
+    --input-border: #5f7881;
 
-  --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.32);
-  --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.45);
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.45);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 18px 36px -20px rgba(0, 0, 0, 0.55);
-  --shadow-xl: 0 24px 48px -28px rgba(0, 0, 0, 0.65);
-  --shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.55);
-  --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.32), 0 20px 40px -28px rgba(0, 0, 0, 0.7);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
+    --shadow-xl: 0 24px 48px -28px rgba(0, 0, 0, 0.65);
+    --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.32), 0 20px 40px -28px rgba(0, 0, 0, 0.7);
 
-  color-scheme: dark;
+    color-scheme: dark;
+  }
 }
 
 /* Charts take their colors from the page. The extra :root outranks the
@@ -186,8 +175,6 @@
   --mafs-green: var(--ink-teal);
   --mafs-yellow: var(--ink-sun);
   --mafs-orange: var(--ink-orange);
-  --mafs-pink: var(--ink-orange);
-  --mafs-purple: var(--ink-sea);
 }
 
 /* Chrome ignores touch-action on inline boxes, and svg shapes are inline, so a
@@ -211,12 +198,12 @@ input[type="range"]:active { cursor: grabbing; }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--site-fg) 20%, transparent);
+  background: color-mix(in srgb, var(--site-fg) 50%, transparent);
 }
 input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--site-fg) 20%, transparent);
+  background: color-mix(in srgb, var(--site-fg) 50%, transparent);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -284,7 +271,7 @@ html {
   background: var(--site-bg);
   color: var(--site-fg);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 100%;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -348,61 +335,6 @@ main.full-width {
   color: var(--site-fg);
 }
 
-/* Widget lab audit pages are intentionally broad: every demo owns its
-   internals, but the audit shell still needs to prevent horizontal overflow
-   and cramped controls across desktop, tablet, and mobile captures. */
-main.full-width [data-widget] {
-  width: min(100%, 1280px);
-  margin: 0 auto;
-  padding: clamp(0.75rem, 3vw, 1.5rem);
-  overflow-x: hidden;
-}
-
-main.full-width [data-widget] > astro-island,
-main.full-width [data-widget] > astro-island > * {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-}
-
-main.full-width [data-widget] :where(.demo, .widget, .stage, .plot, .chart, .panel, .controls, .ctl-row, .header, .actions, .buttons, .presets) {
-  min-width: 0;
-  max-width: 100%;
-}
-
-main.full-width [data-widget] :where(svg, canvas) {
-  display: block;
-  max-width: 100%;
-}
-
-main.full-width [data-widget] :where(input[type='range']) {
-  width: 100%;
-  min-width: 0;
-}
-
-main.full-width [data-widget] :where(button, select, input, label) {
-  max-width: 100%;
-}
-
-main.full-width [data-widget] :where(button) {
-  white-space: normal;
-}
-
-@media (max-width: 640px) {
-  main.full-width [data-widget] {
-    padding: 0.75rem;
-  }
-
-  main.full-width [data-widget] :where(.demo, .widget) {
-    border-radius: var(--radius-md) !important;
-    padding: 0.85rem !important;
-  }
-
-  main.full-width [data-widget] :where(.stage) {
-    border-radius: var(--radius-md) !important;
-  }
-}
-
 h1,
 h2,
 h3,
@@ -413,7 +345,7 @@ h4 {
   letter-spacing: -0.01em;
 }
 
-h1 { font-size: clamp(2rem, 4vw, 3rem); margin: 0 0 1rem; }
+h1 { font-size: clamp(2rem, 4vw, 3rem); font-weight: 700; margin: 0 0 1rem; }
 h2 { font-size: 1.6rem; margin: 2.5rem 0 0.75rem; }
 h3 { font-size: 1.2rem; margin: 1.75rem 0 0.5rem; }
 
@@ -429,8 +361,10 @@ a:hover { text-decoration-thickness: 2px; }
 :focus-visible {
   outline: 2px solid var(--site-focus);
   outline-offset: 3px;
-  border-radius: var(--radius-sm);
 }
+a:focus-visible { border-radius: var(--radius-sm); }
+
+::selection { background: var(--river); color: var(--river-fg); }
 
 code,
 kbd,
@@ -515,7 +449,7 @@ pre code { background: transparent; border: 0; padding: 0; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-sm);
+  gap: 0.5rem;
   min-height: 48px;
   padding: 0.5rem 1.4rem;
   border: 1.5px solid var(--edge);
@@ -523,6 +457,7 @@ pre code { background: transparent; border: 0; padding: 0; }
   background: var(--face);
   color: var(--words);
   box-shadow: 0 var(--shelf, 4px) 0 var(--edge);
+  font-size: 1rem;
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
@@ -534,7 +469,7 @@ pre code { background: transparent; border: 0; padding: 0; }
 .button.plain { --face: var(--demo-card); --words: var(--site-fg); --edge: var(--input-border); }
 .button:hover { transform: translateY(-1px); --shelf: 5px; text-decoration: none; }
 .button:active { transform: translateY(3px); --shelf: 1px; }
-.button:disabled { opacity: 0.55; cursor: not-allowed; transform: none; --shelf: 4px; }
+.button:is(:disabled, [aria-disabled='true']) { opacity: 0.55; cursor: not-allowed; transform: none; --shelf: 4px; }
 .button.quiet {
   --words: var(--river);
   min-height: 44px;
@@ -542,12 +477,55 @@ pre code { background: transparent; border: 0; padding: 0; }
   border: 0;
   background: none;
   box-shadow: none;
+  font-size: inherit;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 .button.quiet:hover { transform: none; text-decoration-thickness: 2px; }
+
+/* The way on from a page. On a phone the buttons are as wide as each other. */
+.go-on {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.75rem 0 0;
+}
+@media (max-width: 640px) {
+  .go-on > .button:not(.quiet) { flex: 1 1 100%; }
+}
+
+/* One of a few options. aria-pressed says whether it's on. What does something is a .button. */
+.pill {
+  min-height: 44px;
+  padding: 0.4rem 1rem;
+  border: 1.5px solid var(--input-border);
+  border-radius: var(--radius-pill);
+  background: var(--demo-card);
+  color: var(--site-fg);
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.pill:hover:enabled:not([aria-disabled='true']) { border-color: var(--river); }
+.pill[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+.pill:is(:disabled, [aria-disabled='true']) { border-color: var(--site-border); color: var(--site-fg-muted); cursor: default; }
+
+/* A box to type in. Whoever uses it decides how wide it is. */
+.textbox {
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--site-fg);
+  font: inherit;
+  font-weight: 400;
+}
+.textbox[aria-invalid='true'] { border-color: var(--site-error); }
+::placeholder { color: var(--site-fg-muted); opacity: 1; }
 
 hr {
   border: 0;
@@ -578,6 +556,31 @@ li + li { margin-top: 0.25rem; }
 }
 .skip-link:focus { top: 0.75rem; }
 
+/* A contrast theme takes every background color away. What draws with one gets it back, or a color of the theme. */
+@media (forced-colors: active) {
+  :root [data-mafs-root],
+  :root .mafs-labels {
+    --site-fg: CanvasText;
+    --mafs-fg: CanvasText;
+    --mafs-line-color: CanvasText;
+    --mafs-grid-color: color-mix(in srgb, CanvasText 25%, Canvas);
+    --mafs-halo: Canvas;
+  }
+  [aria-pressed='true']:not(.option) {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+  input[type="range"]::-webkit-slider-runnable-track { background: CanvasText; }
+  input[type="range"]::-moz-range-track { background: CanvasText; }
+  /* Bars, swatches and the like. */
+  .widget :empty:not(input, textarea, select, .katex *) { forced-color-adjust: none; }
+}
+
+@media print {
+  .site-header, .site-footer, .skip-link { display: none; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :root {
     scroll-behavior: smooth;
@@ -596,8 +599,8 @@ li + li { margin-top: 0.25rem; }
 
 /* Used by lib/celebrate.ts. Both answer something the learner did, so they stay
    on with reduced motion, as a fade and a color change instead of movement. */
-.halo-pulse { animation: halo-pulse 320ms var(--ease-out); }
-.wrong-shake { animation: wrong-shake 240ms linear; }
+.halo-pulse { animation: halo-pulse var(--motion-slow) var(--ease-out); }
+.wrong-shake { animation: wrong-shake var(--motion-normal) linear; }
 @keyframes halo-pulse {
   from { outline: 0 solid color-mix(in srgb, var(--ok) 70%, transparent); }
   to { outline: 14px solid transparent; }

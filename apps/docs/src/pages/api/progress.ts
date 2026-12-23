@@ -1,9 +1,9 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import type { LessonRecord } from '../../lib/lesson-record';
+import { MOST_STEPS, type LessonRecord } from '../../lib/lesson-record';
 import { getEnv } from '../../server/env';
 import { loadLessonPlaces, withApiErrors } from '../../server/lesson-slugs';
-import { jsonError, requireCsrf, requireSession } from '../../server/middleware';
+import { jsonError, jsonOk, requireCsrf, requireSession } from '../../server/middleware';
 import { mergeProgress } from '../../server/progress';
 import { checkRateLimit } from '../../server/ratelimit';
 
@@ -16,12 +16,17 @@ const Lesson = z.object({
   lastSeen: Time,
   finished: Time.nullable(),
   restarts: z.number().int().min(0).max(1e6),
-  // Far more than a lesson has. The account keeps the names that steps used to have too.
-  steps: z.array(z.string().min(1).max(200)).max(500),
+  // Whatever comes in stays in the account, so there is a limit to it.
+  steps: z.array(z.string().min(1).max(200)).max(MOST_STEPS),
+  guest: z.literal(true).optional(),
 }) satisfies z.ZodType<LessonRecord & { slug: string }>;
 const Body = z.object({ lessons: z.array(z.unknown()).max(200) });
 
-/** What lib/sync.ts sends: everything a browser knows about some lessons. Sending it twice changes nothing. */
+/**
+ * What lib/sync.ts sends: everything a browser knows about some lessons. Sending it
+ * twice changes nothing. The answer names the lessons it couldn't read, so that the
+ * browser holds on to those.
+ */
 export const POST: APIRoute = async ({ request }) => {
   const env = getEnv();
   const csrf = requireCsrf(request);
@@ -39,15 +44,22 @@ export const POST: APIRoute = async ({ request }) => {
 
   return withApiErrors('progress', userId, async () => {
     const places = await loadLessonPlaces();
+    const misread: string[] = [];
     // One it can't read, or a lesson that is gone, is no reason to refuse the others.
     const lessons = parsed.data.lessons.flatMap((raw) => {
       const lesson = Lesson.safeParse(raw);
-      const place = lesson.success && places.get(lesson.data.slug);
+      if (!lesson.success) {
+        const slug = (raw as { slug?: unknown } | null)?.slug;
+        if (typeof slug === 'string' && places.has(slug)) misread.push(slug);
+        return [];
+      }
+      const place = places.get(lesson.data.slug);
       if (!place) return [];
       const { slug, ...record } = lesson.data;
       return [{ ...place, lessonSlug: slug, record }];
     });
+    if (misread.length) console.error(`[api progress] user=${userId} sent something unreadable about`, misread.join(', '));
     await mergeProgress(ctx.db, userId, lessons);
-    return new Response(null, { status: 204 });
+    return jsonOk({ misread });
   });
 };

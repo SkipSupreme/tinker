@@ -1,28 +1,43 @@
 ---
 import 'katex/dist/katex.min.css';
+import formulaFont from 'katex/dist/fonts/KaTeX_Main-Regular.woff2?url';
 import '../styles/lesson.css';
 import TinkerHop from '../components/celebrate/TinkerHop.svelte';
 import NotesDrawer from '../components/lesson/NotesDrawer.svelte';
 import SrAnnouncer from '../components/lesson/SrAnnouncer.svelte';
 import StuckHint from '../components/lesson/StuckHint.svelte';
-import type { CourseLesson, CourseModule } from '../lib/course';
+import { aboutLesson } from '../lib/about';
+import type { Course, CourseLesson, CourseModule } from '../lib/course';
 import { renderInline } from '../lib/inline-markup';
 import { authLink } from '../lib/return-path';
 import Base from './Base.astro';
 
 interface Props {
+  course: Course;
   lesson: CourseLesson;
   module: CourseModule;
   prev?: CourseLesson;
-  next?: CourseLesson;
+  /** The rest of the course. */
+  after: CourseLesson[];
   /** Where the idea shows up in the transformer, as inline markdown. */
   transformer: string;
 }
-const { lesson, module, prev, next, transformer } = Astro.props;
+const { course, lesson, module, prev, after, transformer } = Astro.props;
+const next = after.at(0);
 const moduleEnd = lesson.number === module.lessons.length;
+/** What the finish card can send them to: whatever is left of the module, or the start of the next one. */
+const onward = after.slice(0, module.lessons.length - lesson.number + 1);
+const lastModule = after.every((l) => module.lessons.includes(l));
+const others = module.lessons.filter((l) => l !== lesson);
 ---
 
-<Base title={lesson.title} description={lesson.summary} fullWidth>
+<Base
+  title={`${lesson.title} · ${module.title}`}
+  description={lesson.summary.replaceAll('`', '')}
+  about={aboutLesson(Astro.site!, course, module, lesson)}
+  fullWidth
+>
+  <link slot="head" rel="preload" as="font" type="font/woff2" href={formulaFont} crossorigin />
   <div
     slot="under-nav"
     class="lesson-track"
@@ -65,63 +80,60 @@ const moduleEnd = lesson.number === module.lessons.length;
         <div>
           <h2 id="finish-title">
             <span data-for="lesson">That's the lesson.</span>
-            <span data-for="module" hidden>That's all of{module.title.split(' ').map((word) => <Fragment>{' '}<span class="word">{word}</span></Fragment>)}.</span>
+            <span data-for="module" hidden>That's the whole module.</span>
           </h2>
+          <h3>Where this shows up in the transformer</h3>
+          <p set:html={renderInline(transformer)} />
           {
-            next ? (
-              <>
-                <p>
-                  {moduleEnd ? 'The next module starts with' : 'Next is'} <strong>{next.title}</strong>, about {next.minutes} minutes.
-                </p>
-                <a class="button go" href={next.href}>{moduleEnd ? 'Start the next module' : 'Next lesson'}</a>
-              </>
-            ) : (
-              <>
-                <p data-for="lesson">It's the last one in the course.</p>
-                <p data-for="module" hidden>You trained a transformer, and you know what every part of it is for. That was the last lesson in the course.</p>
-                <a class="button go" href="/me">See what you've finished</a>
-              </>
+            moduleEnd && (
+              <form class="key-idea-form" data-key-idea-form hidden>
+                <label for="key-idea-input">In one sentence, what do you want to remember from this module six months from now?</label>
+                <textarea id="key-idea-input" class="textbox" rows="2" maxlength="500" />
+                <div>
+                  <button class="button plain">Save it</button>
+                  <span role="status" />
+                </div>
+              </form>
             )
           }
           {
-            moduleEnd && (
-              <div class="finish-left" data-for="lesson">
-                <p>Still to do in {module.title}:</p>
-                <ul>
-                  {module.lessons.slice(0, -1).map((l) => (
-                    <li data-left={l.slug}>
-                      <a href={l.href}>{l.title}</a>
-                    </li>
-                  ))}
-                </ul>
+            onward.map((l) => {
+              const inModule = module.lessons.includes(l);
+              return (
+                <div data-next-up={l.slug} hidden={l !== next}>
+                  <p>
+                    {inModule ? 'Next is' : 'The next module starts with'} "{l.title}", about {l.minutes} minutes.
+                  </p>
+                  <a class="button go" href={l.href}>{inModule ? 'Next lesson' : 'Start the next module'}</a>
+                </div>
+              );
+            })
+          }
+          {
+            lastModule && (
+              <div data-next-up="" hidden={!!next}>
+                <p data-for="lesson">That was the last one in the course.</p>
+                <p data-for="module" hidden>That was the last one in the course. You know what every part of a transformer is for.</p>
+                <a class="button go" href="/lessons/" data-all-done>See what you've finished</a>
               </div>
             )
           }
+          <div class="finish-left" data-left-over hidden>
+            <p>Still to do in this module:</p>
+            <ul>
+              {others.map((l) => (
+                <li data-left={l.slug}>
+                  <a href={l.href}>{l.title}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
           <a class="finish-link" href="/review" data-due hidden></a>
           <p class="finish-account">
-            <a href={authLink('signup', next?.href ?? '/me')}>Make a free account</a> to keep your progress on every device.
+            <a href={authLink('signup', next?.href ?? '/me')}>Make a free account</a> to keep your progress on every device.<span data-forgetful hidden> Without one, this browser forgets it when you stay away for a week.</span>
           </p>
         </div>
       </section>
-
-      <div class="after">
-        <aside class="transformer-note">
-          <h2>Where this shows up in the transformer</h2>
-          <p set:html={renderInline(transformer)} />
-        </aside>
-        {
-          moduleEnd && (
-            <form class="key-idea-form" data-key-idea-form hidden>
-              <label for="key-idea-input">In one sentence, what do you want to remember from {module.title} six months from now?</label>
-              <textarea id="key-idea-input" rows="2" maxlength="500" />
-              <div>
-                <button class="button plain">Save it</button>
-                <span role="status" />
-              </div>
-            </form>
-          )
-        }
-      </div>
 
       <nav class="lesson-nav" aria-label="Lessons">
         {prev && <a href={prev.href} rel="prev"><span>Previous</span>{prev.title}</a>}
@@ -142,6 +154,17 @@ const moduleEnd = lesson.number === module.lessons.length;
 
 <script>
   import { startLesson } from '../lib/lesson/player';
+  import { forgetsInAWeek } from '../lib/safari';
 
-  startLesson(document.querySelector<HTMLElement>('[data-lesson-slug]')!);
+  const lesson = document.querySelector<HTMLElement>('[data-lesson-slug]')!;
+  lesson.querySelector<HTMLElement>('[data-forgetful]')!.hidden = !forgetsInAWeek();
+  // A browser that translates a page swaps its words for new ones, and a widget would go on writing to the old ones.
+  for (const el of lesson.querySelectorAll<HTMLElement>('[data-step] astro-island, .katex, code')) el.translate = false;
+  try {
+    startLesson(lesson);
+  } finally {
+    // If that fails, it is still something to read. And WhileLoading.astro has kept a tap that came too early.
+    lesson.removeAttribute('data-waiting');
+    lesson.dispatchEvent(new Event('astro:hydrate'));
+  }
 </script>

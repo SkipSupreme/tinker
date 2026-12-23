@@ -9,7 +9,7 @@
  *
  * Nothing here is random. To vary the questions, pass createSession a shuffled list.
  */
-import { ITEMS, LEVELS, CLEARED_ALL, type DiagnosticItem, type Level } from './items';
+import { LEVELS, CLEARED_ALL, type DiagnosticItem, type Level } from './items';
 
 const ALL_LEVELS = Object.keys(LEVELS).map(Number) as Level[];
 const TOP = Math.max(...ALL_LEVELS);
@@ -27,7 +27,7 @@ export interface DiagnosticSession {
   done: boolean;
 }
 
-export function createSession(items: DiagnosticItem[] = ITEMS): DiagnosticSession {
+export function createSession(items: DiagnosticItem[]): DiagnosticSession {
   return { lo: 0, hi: TOP + 1, target: START_LEVEL, answered: [], pool: items, done: false };
 }
 

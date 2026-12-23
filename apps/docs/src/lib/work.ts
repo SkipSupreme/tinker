@@ -23,6 +23,13 @@ export interface Answer {
   /** On the review page, not in a lesson. */
   review: boolean;
 }
+/** The one thing somebody wants to remember from a module. */
+export interface Idea {
+  /** Empty if they took it back. */
+  text: string;
+  /** In ms, by this device's clock. The newest one counts, on whichever device they wrote it. */
+  written_at: number;
+}
 /** Where the quiz put somebody. The rest of it is only for the server. */
 export interface Placement {
   entry_module: string;
@@ -45,8 +52,8 @@ export interface Work {
   placement: Placement;
   /** By lesson. */
   note: Note;
-  /** By module: the one thing they want to remember from it. */
-  idea: string;
+  /** By module. */
+  idea: Idea;
   /** By lesson: a program somebody is writing. This one never leaves the browser. */
   code: string;
 }
@@ -161,28 +168,42 @@ export function lessonPage(slug: string): LessonPage {
   };
 }
 
-export function addAnswer(answer: Answer): void {
-  write('answer', crypto.randomUUID(), answer);
-  const all = items('answer').sort((a, b) => a.data.answered_at - b.data.answered_at);
+export function addAnswer(answer: Answer, whose = owner()): void {
+  write('answer', crypto.randomUUID(), answer, whose);
+  const all = items('answer', whose).sort((a, b) => a.data.answered_at - b.data.answered_at);
   all.slice(0, Math.max(0, all.length - MOST_ANSWERS)).forEach(drop);
 }
 
 const newer = (a: Placement, b: Placement) => (Date.parse(b.taken_at) > Date.parse(a.taken_at) ? b : a);
 
-/** Adds what somebody's account knows to what this browser knows. */
-export function receive(whose: string, lessons: Record<string, LessonRecord>, placements: Record<string, Placement>): void {
+/** What the account has already, as it is written down here. */
+export const settled = (whose: string): ReadonlyMap<string, string> =>
+  new Map([...items('lesson', whose), ...items('placement', whose)].flatMap((i) => (i.sent ? [[i.key, i.raw]] : [])));
+
+/**
+ * Adds what somebody's account knows to what this browser knows. `had` is what was
+ * settled when we asked. The account's own copy of that is the one to keep, because
+ * it has put right what a wrong clock wrote here.
+ */
+export function receive(whose: string, lessons: Record<string, LessonRecord>, placements: Record<string, Placement>, had = settled(whose)): void {
   for (const [slug, record] of Object.entries(lessons)) {
     const key = keyOf('lesson', slug, whose);
     // With itself, to get it in the same order as every other record.
     const theirs = mergeLessons(record, record);
-    const all = mergeLessons(readItem<'lesson'>(key, slug)?.data ?? theirs, theirs);
+    const here = readItem<'lesson'>(key, slug);
+    const all = !here || had.get(key) === here.raw ? theirs : mergeLessons(here.data, theirs);
     put('lesson', key, all, JSON.stringify(all) === JSON.stringify(theirs));
   }
   for (const [course, theirs] of Object.entries(placements)) {
     const key = keyOf('placement', course, whose);
     const mine = readItem<'placement'>(key, course);
-    if (!mine || newer(theirs, mine.data) === theirs) put('placement', key, theirs, true);
+    if (!mine || had.get(key) === mine.raw || newer(theirs, mine.data) === theirs) put('placement', key, theirs, true);
   }
+}
+
+/** The account has this idea, which can be a newer one than was sent. */
+export function ideaArrived(whose: string, module: string, text: string, updatedAt: string | null): void {
+  put('idea', keyOf('idea', module, whose), { text, written_at: updatedAt === null ? 0 : Date.parse(updatedAt) }, true);
 }
 
 /** Writes down what somebody has typed. The page says who, because it can be a moment behind on who is signed in. */
@@ -199,6 +220,8 @@ export function noteSaved(item: Item<'note'>, updatedAt: string): void {
 export function noteArrived(whose: string, slug: string, body: string, updatedAt: string | null): void {
   const key = keyOf('note', slug, whose);
   const now = readItem<'note'>(key, slug)?.data ?? { text: '', base: '', based_on: null };
+  // An answer that left before the last save. An account never loses a note, so nothing at all is older too.
+  if (now.based_on !== null && (updatedAt === null || updatedAt < now.based_on)) return;
   const text = now.based_on === updatedAt ? now.text : mergeText(now.base, now.text, body);
   put('note', key, { text, base: body, based_on: updatedAt }, text === body);
 }
@@ -207,6 +230,7 @@ export function noteArrived(whose: string, slug: string, body: string, updatedAt
 function together(kind: Kind, theirs: Work[Kind], found: Work[Kind]): Work[Kind] | null {
   if (kind === 'lesson') return mergeLessons(theirs as LessonRecord, found as LessonRecord);
   if (kind === 'placement') return newer(found as Placement, theirs as Placement);
+  if (kind === 'idea') return (found as Idea).written_at > (theirs as Idea).written_at ? found : theirs;
   return JSON.stringify(theirs) === JSON.stringify(found) ? theirs : null;
 }
 /** Somebody has signed in, and what was done here before that is theirs. */
@@ -215,7 +239,8 @@ export function adopt(user: string): void {
     for (const item of items(kind, NOBODY)) {
       const key = keyOf(kind, item.id, user);
       const theirs = readItem(key, item.id);
-      const all = theirs ? together(kind, theirs.data, item.data) : item.data;
+      const found = kind === 'lesson' ? { ...(item.data as LessonRecord), guest: true as const } : item.data;
+      const all = theirs ? together(kind, theirs.data, found) : found;
       // Theirs stays as it is, and this one is here when they sign out again.
       if (all === null) continue;
       // It leaves its old place once it has a new one that outlives the page.

@@ -32,8 +32,6 @@ exports[`core.css > matches snapshot 1`] = `
   --mafs-green: #10b981;
   --mafs-yellow: #eab308;
   --mafs-orange: #f97316;
-  --mafs-purple: #8b5cf6;
-  --mafs-pink: #ec4899;
 
   /* Outline behind axis numbers, so a curve passing behind stays readable. */
   --mafs-halo: var(--mafs-bg);
@@ -65,8 +63,6 @@ exports[`core.css > matches snapshot 1`] = `
   --mafs-green: #34d399;
   --mafs-yellow: #facc15;
   --mafs-orange: #fb923c;
-  --mafs-purple: #a78bfa;
-  --mafs-pink: #f472b6;
 }
 
 /* Respect OS preference when the app hasn't opted into a manual toggle. The
@@ -86,8 +82,6 @@ exports[`core.css > matches snapshot 1`] = `
     --mafs-green: #34d399;
     --mafs-yellow: #facc15;
     --mafs-orange: #fb923c;
-    --mafs-purple: #a78bfa;
-    --mafs-pink: #f472b6;
   }
 }
 "

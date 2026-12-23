@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fingerprint } from '../../lib/m18/model';
   import { Run } from '../../lib/m18/run.svelte';
   import { readSeed, RECIPE } from '../../lib/m18/train';
@@ -10,6 +11,7 @@
     { name: 'Second', color: 'var(--ink-red)' },
   ];
   const runs = [new Run(), new Run()];
+  onMount(() => () => runs.forEach((run) => run.abandon()));
   let seeds = $state(['hamlet', 'hamlet']);
   /** What came out, once both are done. */
   let result = $state.raw<{ seeds: string[]; marks: string[]; same: number; all: number } | null>(null);
@@ -51,7 +53,7 @@
     while (i < text.length && text[i] === other[i]) i++;
     return [text.slice(0, i), text.slice(i)];
   }
-  const texts = $derived(runs.map((r) => r.stops[0]?.text ?? r.writing));
+  const texts = $derived(runs.map((r) => r.stops[0]?.text ?? ''));
   const count = (n: number) => n.toLocaleString('en-US');
 </script>
 
@@ -59,7 +61,7 @@
   <form onsubmit={(e) => { e.preventDefault(); void train(); }}>
     {#each PANES as { name, color }, i (name)}
       <label>
-        <span><i style:background={color}></i>{name} seed</span>
+        <span><i class={{ dashed: i === 1 }} style:color></i>{name} seed</span>
         <input type="text" bind:value={seeds[i]} maxlength="40" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" />
       </label>
     {/each}
@@ -87,7 +89,7 @@
       {@const [same, rest] = parted(texts[i], result ? texts[1 - i] : texts[i])}
       <figure style:--edge={color}>
         <p>{same}<mark>{rest}</mark></p>
-        <figcaption>{result ? `Fingerprint ${result.marks[i]}` : `After ${count(runs[i].steps)} of ${STEPS} steps`}</figcaption>
+        <figcaption>{#if result}"{result.seeds[i]}", fingerprint <span class="num">{result.marks[i]}</span>{:else}After <span class="num">{count(runs[i].steps)}</span> of {STEPS} steps{/if}</figcaption>
       </figure>
     {/each}
   </div>
@@ -98,9 +100,9 @@
     {:else if failed}
       {runs.find((r) => r.phase === 'failed')?.problem}
     {:else if result && result.same === result.all}
-      The same model twice. All {count(result.all)} weights match, down to the last bit.
+      "{result.seeds[0]}" and "{result.seeds[1]}" gave you the same model. All {count(result.all)} weights match, down to the last bit.
     {:else if result}
-      Two different models. {result.same === 0 ? `Not one of the ${count(result.all)} weights is the same.` : `Of the ${count(result.all)} weights, ${count(result.same)} are the same.`}
+      "{result.seeds[0]}" and "{result.seeds[1]}" gave you two different models. {result.same === 0 ? `Not one of the ${count(result.all)} weights is the same.` : `Of the ${count(result.all)} weights, ${count(result.same)} are the same.`}
     {:else if busy}
       Each one trains for {STEPS} steps and then writes a little.
     {:else}
@@ -119,10 +121,11 @@
     background: var(--demo-card);
     box-shadow: var(--shadow-card);
   }
-  form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.25rem; }
-  label { display: grid; gap: 0.3rem; font-weight: 600; font-size: 0.9375rem; }
+  form { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; }
+  label { display: grid; flex: 1 1 8rem; gap: 0.3rem; font-weight: 600; font-size: 0.9375rem; }
   label span { display: flex; align-items: center; gap: 0.5rem; }
-  label i { width: 18px; height: 3px; border-radius: 2px; }
+  label i { flex: none; width: 21px; border-top: 3px solid; }
+  label .dashed { border-top-style: dashed; }
   input {
     width: 100%;
     min-height: 48px;
@@ -155,7 +158,8 @@
     overflow-wrap: anywhere;
   }
   mark { background: color-mix(in srgb, var(--ink-sun) 38%, transparent); color: inherit; }
-  figcaption { font-size: 0.875rem; font-variant-numeric: tabular-nums; color: var(--site-fg-muted); }
+  figcaption { font-size: 0.875rem; overflow-wrap: anywhere; color: var(--site-fg-muted); }
+  .num { font-variant-numeric: tabular-nums; }
   .says { min-height: 3.2em; margin: 0; }
   @media (max-width: 560px) {
     .texts { grid-template-columns: minmax(0, 1fr); }

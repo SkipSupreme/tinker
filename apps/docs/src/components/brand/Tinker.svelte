@@ -1,9 +1,8 @@
 <script lang="ts">
   /** The otter on a page where nothing else is going on. Poke it. */
+  import { hop } from './hop';
   import OtterFigure from './OtterFigure.svelte';
-  import { burst } from '../../lib/confetti';
   import { eggs } from '../../lib/easterEggs.svelte';
-  import { prefersStillness } from '../../lib/celebrate';
   import { play } from '../../lib/sound';
 
   interface Props {
@@ -17,23 +16,13 @@
   let button: HTMLButtonElement | undefined = $state();
   let woken = $state(false);
 
-  function hop() {
+  function poke() {
     if (!button) return;
     woken = true;
-    burst(button, eggs.countPoke() ? { count: 28, spread: 1.6 } : { count: 10, spread: 1.1 });
-    if (prefersStillness()) return;
-    button.animate(
-      [
-        { transform: 'scale(1.05, 0.93)' },
-        { transform: 'translateY(-34px) rotate(-5deg)', offset: 0.4 },
-        { transform: 'scale(1.04, 0.96)', offset: 0.82 },
-        { transform: 'none' },
-      ],
-      { duration: 520, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-    );
+    hop(button, 34);
   }
 
-  $effect(() => eggs.listen(hop));
+  $effect(() => eggs.listen(poke));
 </script>
 
 <button
@@ -42,7 +31,7 @@
   aria-label="Poke the otter"
   onclick={() => {
     play('jump');
-    hop();
+    poke();
   }}
 >
   <OtterFigure {height} {cap} asleep={asleep && !woken} shades={eggs.sunglasses} />

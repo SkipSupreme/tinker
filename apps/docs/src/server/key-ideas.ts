@@ -1,46 +1,40 @@
-import { and, eq } from 'drizzle-orm';
-import { keyIdea } from './schema';
+import { and, eq, lte } from 'drizzle-orm';
 import type { DB } from './db';
+import { keyIdea } from './schema';
 
-// One sentence. Generous cap so a thoughtful line fits, bounded so the
-// column and the mantra banner stay sane.
+/** One sentence, and a thoughtful one can be long. The box on the page stops here too. */
 export const KEY_IDEA_MAX_LEN = 500;
 
-/**
- * Insert-or-update the learner's key idea for a module. There is exactly one
- * key idea per (user, module) — the module-end prompt overwrites rather than
- * appends.
- *
- * createdAt is set only on insert: onConflictDoUpdate touches text + updatedAt
- * so the "first wrote this" timestamp survives later edits.
- */
-export async function upsertKeyIdea(
-  db: DB,
-  userId: string,
-  moduleSlug: string,
-  text: string,
-): Promise<{ updatedAt: Date }> {
-  const now = new Date();
-  await db
-    .insert(keyIdea)
-    .values({ userId, moduleSlug, text, createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({
-      target: [keyIdea.userId, keyIdea.moduleSlug],
-      set: { text, updatedAt: now },
-    });
-  return { updatedAt: now };
+export interface KeyIdea {
+  /** Empty if they took it back. The row stays, so that an older one can't come back in its place. */
+  text: string;
+  updatedAt: Date;
 }
 
-export async function getKeyIdea(
-  db: DB,
-  userId: string,
-  moduleSlug: string,
-): Promise<{ text: string; updatedAt: Date } | null> {
+/**
+ * Saves the one thing somebody wants to remember from a module, and returns the one
+ * the account has afterwards. That is the newest, in whatever order they arrive: a
+ * phone that was offline can send one that is older than the one from the laptop.
+ */
+export async function saveKeyIdea(db: DB, userId: string, moduleSlug: string, text: string, writtenAt: Date, now: Date = new Date()): Promise<KeyIdea> {
+  // A clock can be ahead, and then no later one would ever win.
+  const at = new Date(Math.min(writtenAt.getTime(), now.getTime()));
+  await db
+    .insert(keyIdea)
+    .values({ userId, moduleSlug, text, createdAt: at, updatedAt: at })
+    .onConflictDoUpdate({
+      target: [keyIdea.userId, keyIdea.moduleSlug],
+      set: { text, updatedAt: at },
+      setWhere: lte(keyIdea.updatedAt, at),
+    });
+  return (await getKeyIdea(db, userId, moduleSlug)) ?? { text, updatedAt: at };
+}
+
+export async function getKeyIdea(db: DB, userId: string, moduleSlug: string): Promise<KeyIdea | null> {
   const row = await db
-    .select()
+    .select({ text: keyIdea.text, updatedAt: keyIdea.updatedAt })
     .from(keyIdea)
     .where(and(eq(keyIdea.userId, userId), eq(keyIdea.moduleSlug, moduleSlug)))
     .get();
-  if (!row) return null;
-  return { text: row.text, updatedAt: row.updatedAt };
+  return row ?? null;
 }

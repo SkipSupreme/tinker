@@ -18,6 +18,9 @@
   let mine = $state.raw<CheckpointMeta | null>(null);
   let text = $state(PROMPT);
   let isMissing = $state(false);
+  /** Somebody has started the credits, so the model may start as well. */
+  let hasBegun = $state(false);
+  let isDone = $state(false);
   let isRolling = $state(false);
   let isOver = $state(false);
   let reading = $state<Shader | null>(null);
@@ -35,7 +38,10 @@
       // One that won't open was saved by an older version of the course.
       const own = saved && (await openFile(saved.file).catch(() => null));
       if (own) mine = own.meta;
-      model = await openModel((own ?? (await referenceModel())).weights);
+      const { weights } = own ?? (await referenceModel());
+      while (!isGone && !hasBegun) await wait(200);
+      if (isGone) return;
+      model = await openModel(weights);
       const still = prefersStillness();
       for await (const { id } of write(model.next, encode(PROMPT), still ? 200 : Infinity, { temperature: 0.8, topK: 65, topP: 1 }, seededRng('credits'))) {
         if (isGone) break;
@@ -45,6 +51,7 @@
         if (!still) await wait(PACE);
         while (!isGone && !isSeen) await wait(400);
       }
+      isDone = true;
     })()
       .catch((e) => {
         console.error(e);
@@ -60,6 +67,7 @@
   });
 
   function roll(): void {
+    hasBegun = true;
     if (isOver) screen.scrollTop = 0;
     isOver = false;
     isRolling = true;
@@ -90,13 +98,13 @@
 
 <div class="widget at-night" bind:this={widget}>
   <figure>
-    <figcaption>{isMissing ? "The model didn't load, so the credits roll without it" : mine ? 'Your model is still writing' : 'Our model is still writing'}</figcaption>
+    <figcaption>{isMissing ? "The model didn't load, so the credits roll without it" : !hasBegun ? `${mine ? 'Your' : 'Our'} model has one more page in it` : `${mine ? 'Your' : 'Our'} model ${isDone ? 'wrote this' : 'is still writing'}`}</figcaption>
     <p>{text}</p>
   </figure>
 
   <!-- Any sign of the reader's own hand on it stops the roll. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="screen" role="region" aria-label="The credits" tabindex="0" bind:this={screen} onwheel={stop} ontouchmove={stop} onpointerdown={stop} onkeydown={stop}>
+  <div class="screen" role="region" aria-label="The credits" tabindex="0" bind:this={screen} onscroll={() => (hasBegun = true)} onwheel={stop} ontouchmove={stop} onpointerdown={stop} onkeydown={stop}>
     <p class="intro">One training step runs these {Object.keys(RUNS).length} small programs {TOTAL.usual} times, and {TOTAL.rescaling} more when it has to shorten the step. Pick one to read its code.</p>
     {#each CREDITS as { title, parts } (title)}
       <p class="act">{title}</p>
@@ -107,8 +115,7 @@
             {#if idea}<p class="who">{idea}</p>{/if}
             <p class="files">
               {#each shaders as shader (shader)}
-                <button type="button" aria-expanded={reading === shader} onclick={() => (reading = reading === shader ? null : shader)}>{shader}</button>
-                <span>{times(RUNS[shader])}</span>
+                <span><button type="button" aria-expanded={reading === shader} onclick={() => (reading = reading === shader ? null : shader)}>{shader}</button> {times(RUNS[shader])}</span>
               {/each}
             </p>
             {#if lesson}<a href="/lessons/{lesson.slug}/">{lesson.title}</a>{/if}
@@ -180,7 +187,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     border-block: 1px solid var(--demo-card-border);
-    mask-image: linear-gradient(transparent, black 2rem, black calc(100% - 2rem), transparent);
+    mask-image: linear-gradient(transparent, var(--site-fg) 2rem, var(--site-fg) calc(100% - 2rem), transparent);
   }
   .widget .intro { max-width: 34ch; margin-inline: auto; text-align: center; text-wrap: balance; color: var(--site-fg-muted); }
   .widget .act { margin: 3rem 0 1.25rem; font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; text-align: center; }
@@ -189,6 +196,7 @@
   .who { font-weight: 650; }
   .files { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; color: var(--site-fg-muted); font-size: 0.875rem; }
   .files button {
+    min-width: 0;
     min-height: 32px;
     padding: 0;
     border: 0;
@@ -199,9 +207,11 @@
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
+    text-align: inherit;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
-  .files span:not(:last-child) { margin-right: 0.6rem; }
+  .files span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; min-width: 0; justify-content: inherit; }
   pre { grid-column: 1 / -1; margin: 0.5rem 0 0; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   pre i { font-style: normal; color: var(--site-fg-muted); }
   .end { display: grid; gap: 0.25rem; padding-block: 5rem 8rem; text-align: center; color: var(--site-fg-muted); }

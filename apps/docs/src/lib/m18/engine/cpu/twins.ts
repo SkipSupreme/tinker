@@ -1,8 +1,8 @@
-// CPU twins for the 10 forward kernels. Each twin is the math reference the
-// WGSL kernel must match to ~1e-5 on random inputs (Slice 2 oracle).
+// Every shader's arithmetic again in plain JavaScript. The unit tests check these
+// by hand and against the slope of the loss, and scripts/m18/check-engine.mjs checks
+// the shaders against these on a real GPU.
 //
-// Conventions: every tensor is a Float32Array (row-major). Shapes are tuples
-// passed alongside. No allocations beyond the output. f32 only.
+// Every tensor is a Float32Array, row by row, and the shapes are passed alongside.
 
 export type F32 = Float32Array;
 
@@ -31,7 +31,7 @@ export function layerNorm(x: F32, gamma: F32, beta: F32, rows: number, d: number
   return out;
 }
 
-// 3. matmul: A [M,K] × B [K,N] → C [M,N]. Used for QKV, attnOut, FFN1, FFN2, unembed.
+// 3. matmul: A [M,K] × B [K,N] → C [M,N]. The unembedding has its own, below.
 export function matmul(A: F32, B: F32, M: number, K: number, N: number): F32 {
   const C = new Float32Array(M * N);
   for (let m = 0; m < M; m++) {
@@ -44,7 +44,7 @@ export function matmul(A: F32, B: F32, M: number, K: number, N: number): F32 {
 }
 
 // 4. causalSdpa: qkv [B*T, 3d] → out [B*T, d]. nHead heads; dHead = d/nHead.
-// Splits qkv along feature dim as [Q | K | V], heads as inner-strided.
+// Each row of qkv is [Q | K | V], and each of those has the heads side by side.
 export function causalSdpa(
   qkv: F32, B: number, T: number, d: number, nHead: number,
 ): F32 {
@@ -93,27 +93,13 @@ export function residualAdd(a: F32, b: F32): F32 {
   return out;
 }
 
-// 6. gelu: tanh approximation. Matches nanoGPT(approximate='tanh') and torch.nn.GELU(approximate='tanh').
+// 6. gelu, the tanh approximation. In PyTorch that's torch.nn.GELU(approximate='tanh').
 const GELU_C = Math.sqrt(2 / Math.PI);
 export function gelu(x: F32): F32 {
   const N = x.length; const out = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = x[i]; const u = GELU_C * (v + 0.044715 * v * v * v);
     out[i] = 0.5 * v * (1 + Math.tanh(u));
-  }
-  return out;
-}
-
-// 7. softmax over last dim of [rows, cols]. Used by sampler / dev-page assertion.
-export function softmax(x: F32, rows: number, cols: number): F32 {
-  const out = new Float32Array(rows * cols);
-  for (let r = 0; r < rows; r++) {
-    let mx = -Infinity;
-    for (let c = 0; c < cols; c++) { const v = x[r * cols + c]; if (v > mx) mx = v; }
-    let sum = 0;
-    for (let c = 0; c < cols; c++) { const e = Math.exp(x[r * cols + c] - mx); out[r * cols + c] = e; sum += e; }
-    const inv = 1 / sum;
-    for (let c = 0; c < cols; c++) out[r * cols + c] *= inv;
   }
   return out;
 }
@@ -133,14 +119,14 @@ export function unembedding(x: F32, wte: F32, rows: number, d: number, V: number
   return out;
 }
 
-// ── Backward twins (Slice 3) ──────────────────────────────────────────────────
+// ── Backward twins ────────────────────────────────────────────────────────────
 //
 // Each takes the same inputs the WGSL kernel does: forward inputs (cached
 // activations) plus the upstream gradient, and returns the local gradients.
 // All in pure TS so a vitest run can pin the math without WebGPU.
 
 // 1. matmul backward, dA branch.   dA[m,k] = Σ_n dC[m,n] · B[k,n]
-// Equivalent to dA = dC · Bᵀ, mirrors the matmulRhsT WGSL kernel.
+// That's dA = dC · Bᵀ, the matmulRhsT shader.
 export function matmulBwdA(dC: F32, B: F32, M: number, K: number, N: number): F32 {
   const dA = new Float32Array(M * K);
   for (let m = 0; m < M; m++) {
@@ -153,7 +139,7 @@ export function matmulBwdA(dC: F32, B: F32, M: number, K: number, N: number): F3
 }
 
 // 2. matmul backward, dB branch.   dB[k,n] = Σ_m A[m,k] · dC[m,n]
-// Equivalent to dB = Aᵀ · dC, mirrors the new matmulLhsT WGSL kernel.
+// That's dB = Aᵀ · dC, the matmulLhsT shader.
 export function matmulBwdB(A: F32, dC: F32, M: number, K: number, N: number): F32 {
   const dB = new Float32Array(K * N);
   for (let m = 0; m < M; m++) {
@@ -189,8 +175,7 @@ export function softmaxCrossEntropyBwd(
   return dlogits;
 }
 
-// 3b. cross-entropy loss itself, used by tests and by the train driver to read
-//     the eval metric back to JS without re-running softmax twice.
+// 3b. the cross-entropy loss itself, for the tests that check a gradient against its slope.
 export function crossEntropyLoss(
   logits: F32, targets: Int32Array, rows: number, V: number,
 ): number {
@@ -231,7 +216,7 @@ export function residualAddBwd(dy: F32): { da: F32; db: F32 } {
   return { da: dy.slice(), db: dy.slice() };
 }
 
-// 6. layerNorm backward: the 3-term in-shader form (research §5).
+// 6. layerNorm backward, in the same three terms as the shader.
 //    Given x, gamma, dy, returns dx, dGamma, dBeta. Reductions are per row
 //    for dx, summed across rows for dGamma/dBeta.
 export function layerNormBwd(
@@ -358,9 +343,8 @@ export function embeddingBwd(
   return { dWte, dWpe };
 }
 
-// 9. gradient clipping (for tests / driver). Computes the global L2 norm over
-//    a list of grad arrays, returns scale = min(1, maxNorm/norm). Caller then
-//    scales each grad in place.
+// 9. gradient clipping. What to multiply every gradient by, so that all of them
+//    together are no longer than maxNorm.
 export function gradClipScale(grads: F32[], maxNorm: number): number {
   let sq = 0;
   for (const g of grads) for (let i = 0; i < g.length; i++) sq += g[i] * g[i];

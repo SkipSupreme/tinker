@@ -20,21 +20,21 @@ afterEach(() => db.close());
 
 describe('createBookmark', () => {
   it('creates a bookmark', async () => {
-    const r = await createBookmark(db.client, USER, 'derivative', null);
+    const r = await createBookmark(db.client, USER, 'derivative');
     expect(r.created).toBe(true);
     expect(r.id).toBeTruthy();
   });
 
   // SQLite takes every null for a different value, so a plain unique index lets them all in.
-  it.each([null, '#section-1'])('saves a lesson once, however often it is asked to (%s)', async (anchor) => {
-    const a = await createBookmark(db.client, USER, 'derivative', anchor);
-    const b = await createBookmark(db.client, USER, 'derivative', anchor);
+  it('saves a lesson once, however often it is asked to', async () => {
+    const a = await createBookmark(db.client, USER, 'derivative');
+    const b = await createBookmark(db.client, USER, 'derivative');
     expect(b).toEqual({ id: a.id, created: false });
     expect(await listBookmarks(db.client, USER)).toHaveLength(1);
   });
 
   it('saves it after all when another tab removes the old one in between', async () => {
-    const { id: old } = await createBookmark(db.client, USER, 'derivative', null);
+    const { id: old } = await createBookmark(db.client, USER, 'derivative');
     // Removes it after the insert that found it there, and before the look at which one it is.
     db.sqlite.function('remove_it', () => 0);
     const client = new Proxy(db.client, {
@@ -43,7 +43,7 @@ describe('createBookmark', () => {
         return Reflect.get(target, key);
       },
     });
-    const { id, created } = await createBookmark(client, USER, 'derivative', null);
+    const { id, created } = await createBookmark(client, USER, 'derivative');
     expect(created).toBe(true);
     expect((await listBookmarks(db.client, USER)).map((b) => b.id)).toEqual([id]);
   });
@@ -66,7 +66,7 @@ describe('createBookmark', () => {
 
 describe('deleteBookmark', () => {
   it('deletes when owned by user', async () => {
-    const a = await createBookmark(db.client, USER, 'derivative', null);
+    const a = await createBookmark(db.client, USER, 'derivative');
     const r = await deleteBookmark(db.client, USER, a.id);
     expect(r.deleted).toBe(true);
     const list = await listBookmarks(db.client, USER);
@@ -74,7 +74,7 @@ describe('deleteBookmark', () => {
   });
 
   it('refuses to delete another user\'s bookmark (returns deleted:false)', async () => {
-    const a = await createBookmark(db.client, USER, 'derivative', null);
+    const a = await createBookmark(db.client, USER, 'derivative');
     const r = await deleteBookmark(db.client, OTHER, a.id);
     expect(r.deleted).toBe(false);
     const list = await listBookmarks(db.client, USER);
@@ -89,9 +89,9 @@ describe('deleteBookmark', () => {
 
 describe('listBookmarks', () => {
   it('returns user\'s bookmarks newest-first', async () => {
-    await createBookmark(db.client, USER, 'a', null);
+    await createBookmark(db.client, USER, 'a');
     await new Promise((r) => setTimeout(r, 5));
-    await createBookmark(db.client, USER, 'b', null);
+    await createBookmark(db.client, USER, 'b');
     const list = await listBookmarks(db.client, USER);
     expect(list).toHaveLength(2);
     expect(list[0].lessonSlug).toBe('b');

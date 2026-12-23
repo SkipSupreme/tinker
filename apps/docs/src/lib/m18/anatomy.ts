@@ -1,6 +1,6 @@
 // What every number in a saved model is for.
-import { M18_CONFIG } from './engine';
-import { nameOf } from './text';
+import { HEADER_BYTES, M18_CONFIG } from './engine';
+import { spoken } from './text';
 
 const { vocabSize: V, contextLen: T, dModel: d, nHead, nLayer, dFF } = M18_CONFIG;
 const perHead = d / nHead;
@@ -42,16 +42,14 @@ const block = (n: number): Part[] => {
 };
 
 const PARTS: Part[] = [
-  { place: 'Token embedding', rows: V, cols: d, job: (r, c) => `Number ${c} of the 64 that stand for ${nameOf(r - 1)}` },
-  { place: 'Positions', rows: T, cols: d, job: (r, c) => `Number ${c} of the 64 that say "place ${r}"` },
+  { place: 'Token embedding', rows: V, cols: d, job: (r, c) => `Number ${c} of the ${d} that stand for ${spoken(r - 1)}` },
+  { place: 'Positions', rows: T, cols: d, job: (r, c) => `Number ${c} of the ${d} that say "place ${r}"` },
   ...Array.from({ length: nLayer }, (_, n) => block(n + 1)).flat(),
   ...norm('Last norm', 'just before the output'),
 ];
 
-/** Bytes in front of the weights. */
-export const HEADER = 512;
 export const WEIGHTS = PARTS.reduce((n, p) => n + p.rows * p.cols, 0);
-export const BYTES = HEADER + 4 * WEIGHTS;
+export const BYTES = HEADER_BYTES + 4 * WEIGHTS;
 
 /** The stretches of the file, for drawing it. */
 export const PLACES = PARTS.reduce<{ place: string; weights: number }[]>((all, p) => {

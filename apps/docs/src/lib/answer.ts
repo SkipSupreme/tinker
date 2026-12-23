@@ -3,8 +3,10 @@
  * the server both use this, so they can never disagree about an answer.
  *
  * It accepts 0.75, .75, 0,75, 3/4, (3/4), 1 1/2, 75%, 1,000, 1 000, -2, 1e-3,
- * 5×10^-3, π/2, √3/2 and e². It does no arithmetic: typing the question back
- * ("2 + 3 × 4", or "2^3") is not an answer to it.
+ * 5×10^-3, 5*10**-3, 124M, 1.5 million, π/2, √3/2 and e². "x = 3" and "≈ 3" are 3.
+ * It does no arithmetic: typing the question back ("2 + 3 × 4", or "2^3") is not
+ * an answer to it. Units are not accepted either, because 3 bits and 3 nats are
+ * different answers, but the reply says that the number alone will do.
  */
 export interface TypedNumber {
   /** 75% is 0.75. */
@@ -15,6 +17,9 @@ export interface TypedNumber {
   decimals: number | null;
 }
 
+/** Nobody types a longer number. The server reads these too, and a thousand brackets in brackets take seconds. */
+export const LONGEST_ANSWER = 64;
+
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 /** 2²³ is 2^23. */
@@ -23,33 +28,48 @@ export const spellOutPowers = (text: string): string =>
 
 function normalize(raw: string): string {
   return spellOutPowers(raw.trim())
-    // Phones turn 1/2 into ½, and 1½ would otherwise unfold to 11/2.
+    // Some keyboards turn 1/2 into ½, and 1½ would otherwise unfold to 11/2.
     .replace(/(\d)([¼-¾⅐-⅞])/g, '$1 $2')
     .normalize('NFKD')
     .replace(/[−–—]/g, '-')
-    .replace(/⁄/g, '/');
+    .replace(/[⁄÷]/g, '/')
+    .replace(/⋅/g, '·')
+    .replace(/’/g, "'")
+    // "x = 3" answers "what is x?", and "16×" answers "how many times as many?".
+    .replace(/^.*[=≈~]/s, '')
+    .replace(/(\d)\s*(×|times)$/i, '$1')
+    // The end of a sentence.
+    .replace(/(.)\.$/s, '$1');
+}
+
+/** The ± button. The sign belongs to the number, so "x = 3" becomes "x = -3". */
+export function flipSign(raw: string): string {
+  const [, before, sign, number] = raw.trim().match(/^(.*[=≈~]\s*)?([-−–—+]?)(.*)$/s)!;
+  return `${before ?? ''}${sign && sign !== '+' ? '' : '-'}${number}`;
 }
 
 /** What the signs mean that not everybody uses in the same way. */
 interface Habits {
-  /** 1,835 is one thousand or nearly two, depending on where someone went to school. */
-  comma: 'thousands' | 'decimal';
+  /** 1,835 is one thousand or nearly two, depending on where someone went to school. So is 1.835. */
+  marks: '1,234.5' | '1.234,5';
   /** 3/4π is three quarters of π to some, and 3 over 4π to others. */
   slash: 'whole term' | 'next number';
 }
 const HABITS: readonly Habits[] = [
-  { comma: 'thousands', slash: 'whole term' },
-  { comma: 'thousands', slash: 'next number' },
-  { comma: 'decimal', slash: 'whole term' },
-  { comma: 'decimal', slash: 'next number' },
+  { marks: '1,234.5', slash: 'whole term' },
+  { marks: '1,234.5', slash: 'next number' },
+  { marks: '1.234,5', slash: 'whole term' },
+  { marks: '1.234,5', slash: 'next number' },
 ];
 
 class Scanner {
   readonly text: string;
   readonly habits: Habits;
+  private readonly lower: string;
   at = 0;
   constructor(text: string, habits: Habits) {
     this.text = text;
+    this.lower = text.toLowerCase();
     this.habits = habits;
   }
   spaces(): boolean {
@@ -61,8 +81,7 @@ class Scanner {
   take(...tokens: string[]): string | null {
     const from = this.at;
     this.spaces();
-    const rest = this.text.slice(this.at).toLowerCase();
-    const hit = tokens.find((t) => rest.startsWith(t));
+    const hit = tokens.find((t) => this.lower.startsWith(t, this.at));
     this.at = hit ? this.at + hit.length : from;
     return hit ?? null;
   }
@@ -72,7 +91,7 @@ class Scanner {
     return this.text.slice(from, this.at);
   }
   /** The next three digits of a number written in groups, if `mark` comes before them. */
-  group(mark: ',' | ' '): string {
+  group(mark: string): string {
     const from = this.at;
     if (this.text[from] !== mark) return '';
     this.at++;
@@ -93,60 +112,73 @@ interface Part {
   decimals: number | null;
 }
 
-/** 12, 1,000, 1 000, 1,234.5, .75, 0,75, 1e-3, 5×10^-3, 10^-3 */
-function plainNumber(s: Scanner): { value: number; decimals: number } | null {
+/** 12, 1,000, 1 000, 1'000, 1_000, 1,234.5, .75, 0,75 */
+function digitsAndMarks(s: Scanner): { value: number; decimals: number } | null {
   s.spaces();
   const start = s.at;
-  const { comma } = s.habits;
+  const european = s.habits.marks === '1.234,5';
   let whole = s.digits();
-  let commas = false;
-  if (/^[1-9]\d{0,2}$/.test(whole)) {
-    const mark = s.text[s.at] === ' ' ? ' ' : ',';
-    for (let three = ''; (mark === ' ' || comma === 'thousands') && (three = s.group(mark)); commas = mark === ',') whole += three;
+  let between = '';
+  const next = s.text[s.at];
+  if (/^[1-9]\d{0,2}$/.test(whole) && [european ? '.' : ',', ' ', "'", '_'].includes(next)) {
+    for (let three = ''; (three = s.group(next)); between = next) whole += three;
   }
   let fraction = '';
-  if (/^[.,]\d/.test(s.text.slice(s.at)) && !(commas && s.text[s.at] === ',')) {
-    const mark = s.text[s.at];
+  const mark = s.text[s.at];
+  if (/^[.,]\d/.test(s.text.slice(s.at, s.at + 2)) && mark !== between) {
     s.at++;
     fraction = s.digits();
     // 1,000 is never a careful way to write 1.
-    if (mark === ',' && comma === 'decimal' && fraction === '000') {
+    if (mark === ',' && european && fraction === '000') {
       s.at = start;
       return null;
     }
-  } else if (whole && s.text[s.at] === '.') s.at++;
+  } else if (whole && mark === '.') s.at++;
   if (!whole && !fraction) {
     s.at = start;
     return null;
   }
-  const value = Number(`${whole || '0'}.${fraction || '0'}`);
-  const decimals = fraction.length;
+  return { value: Number(`${whole || '0'}.${fraction || '0'}`), decimals: fraction.length };
+}
 
-  const power = (): number | null => {
-    const sign = s.take('-', '+');
-    s.spaces();
-    const digits = s.digits();
-    return digits ? Number(`${sign === '-' ? '-' : ''}${digits}`) : null;
-  };
+/** Behind a number. A small m or b could be anything, so only the capitals count. */
+const SIZES: readonly [RegExp, number][] = [
+  [/^ ?([kK]|thousand)(?![\p{L}\d])/iu, 3],
+  [/^ ?(M|[mM]illion)(?![\p{L}\d])/u, 6],
+  [/^ ?(B|[bB]illion)(?![\p{L}\d])/u, 9],
+];
+
+/** Digits and marks, and then perhaps a power of ten: 1e-3, 5×10^-3, 10^-3, 124M, 1.5 million */
+function plainNumber(s: Scanner): Part | null {
+  const number = digitsAndMarks(s);
+  if (!number) return null;
   /** 1.5e-3 is 0.0015, so a power of ten moves the last decimal too. */
-  const timesTenTo = (n: number, p: number | null) => (p === null ? null : { value: n * 10 ** p, decimals: Math.max(0, decimals - p) });
-  const beforePower = s.at;
-  if (/^e[-+]?\d/i.test(s.text.slice(s.at))) {
+  const timesTenTo = ({ value, decimals }: { value: number; decimals: number }, p: number | null): Part | null =>
+    p === null ? null : { value: value * 10 ** p, decimals: Number.isInteger(p) ? Math.max(0, decimals - p) : null };
+
+  const after = s.at;
+  if (/^e[-+]?\d/i.test(s.text.slice(s.at, s.at + 3))) {
     s.at++;
-    return timesTenTo(value, power());
+    return timesTenTo(number, exponent(s));
   }
-  if (value === 10 && s.take('^')) return timesTenTo(1, power());
-  if (s.take('×', 'x', '*', '·') && s.take('10') && s.take('^')) return timesTenTo(value, power());
-  s.at = beforePower;
-  return { value, decimals };
+  if (number.value === 10 && s.take('^', '**')) return timesTenTo({ value: 1, decimals: 0 }, exponent(s));
+  if (s.take('×', 'x', '*', '·') && s.take('10') && s.take('^', '**')) return timesTenTo(number, exponent(s));
+  s.at = after;
+  for (const [word, power] of SIZES) {
+    const size = s.text.slice(s.at).match(word);
+    if (!size) continue;
+    s.at += size[0].length;
+    return timesTenTo(number, power);
+  }
+  return number;
 }
 
 const CONSTANTS: Record<string, number> = { π: Math.PI, pi: Math.PI, τ: 2 * Math.PI, tau: 2 * Math.PI, e: Math.E };
 
-/** What comes after a ^: 2, -1 or (1/2). */
+/** What comes after a ^, whatever is in front of it: 2, -1 or (1/2). */
 function exponent(s: Scanner): number | null {
   const minus = s.take('-', '+') === '-';
-  const size = (brackets(s) ?? plainNumber(s))?.value ?? null;
+  const size = (brackets(s) ?? digitsAndMarks(s))?.value ?? null;
   return size === null ? null : minus ? -size : size;
 }
 
@@ -219,8 +251,9 @@ function signed(s: Scanner): Part | null {
       const bottom = s.digits();
       if (!bottom) return null;
       value += Number(top) / Number(bottom);
-      decimals = null;
-    } else s.at = afterFirst;
+      return { value: minus ? -value : value, decimals: null };
+    }
+    s.at = afterFirst;
   }
   if (s.take('/')) {
     const bottom = divisor(s);
@@ -243,9 +276,15 @@ function read(text: string, habits: Habits): TypedNumber | null {
 
 /** Every number this could be, the likeliest first. */
 function readings(raw: string): TypedNumber[] {
-  // "x = 3" answers "what is x?".
-  const text = normalize(raw).replace(/^[a-z]\s*=\s*/i, '');
+  if (raw.length > LONGEST_ANSWER) return [];
+  const text = normalize(raw);
   return HABITS.flatMap((habits) => read(text, habits) ?? []);
+}
+/** 3 bits, 45° and 2x start with a number. */
+function hasWordsBehindIt(raw: string): boolean {
+  if (raw.length > LONGEST_ANSWER) return false;
+  const s = new Scanner(normalize(raw), HABITS[0]);
+  return signed(s) !== null && /^\s*[\p{L}°]/u.test(s.text.slice(s.at));
 }
 export const readNumber = (raw: string): TypedNumber | null => readings(raw)[0] ?? null;
 
@@ -256,6 +295,8 @@ export interface Target {
   tolerance: number;
   /** The question asks for a percentage, so `answer` is 37.5 where 37.5% is meant. */
   percent?: boolean;
+  /** Wrong answers the author has a reply for. */
+  mistakes?: readonly number[];
 }
 
 export type Grade =
@@ -267,6 +308,8 @@ export type Grade =
   | 'upside-down'
   | 'as-percent'
   | 'wrong'
+  /** A number with something behind it, such as a unit. */
+  | 'has-words'
   | 'unreadable';
 
 /** What was typed, in the units of the question. */
@@ -283,13 +326,16 @@ function digitsRight({ value, decimals }: Part, exact: number): number {
 }
 
 function grade(typed: TypedNumber, target: Target): Grade {
-  const { answer, tolerance } = target;
+  const { answer, tolerance, mistakes = [] } = target;
   const part = inUnitsOf(typed, target);
-  const digits = digitsRight(part, answer);
+  // 0.9999 to three digits is 1.00. But when 1 is a mistake with a reply of its own, that's what it is.
+  const digits = mistakes.some((m) => equal(part.value, m)) ? 0 : digitsRight(part, answer);
   if (equal(part.value, answer, tolerance) || digits >= 3) return 'right';
   if (digits === 2) return 'rounded';
-  /** It is this other number, or a fair rounding of it. */
-  const isReally = (other: number) => equal(part.value, other, Math.min(tolerance, Math.abs(other) / 20)) || digitsRight(part, other) >= 2;
+  /** It is this other number, or a fair rounding of it. Next to 1, a number and one over it are nearly the same. */
+  const isReally = (other: number) =>
+    Math.abs(part.value - other) < Math.abs(part.value - answer) &&
+    (equal(part.value, other, Math.min(tolerance, Math.abs(other) / 20)) || digitsRight(part, other) >= 2);
   if (answer !== 0) {
     if (isReally(-answer)) return 'wrong-sign';
     if (Math.abs(answer) !== 1 && isReally(1 / answer)) return 'upside-down';
@@ -301,26 +347,29 @@ function grade(typed: TypedNumber, target: Target): Grade {
   return 'wrong';
 }
 
+/** What there is most to say about comes first. */
+const BEST_FIRST = ['right', 'rounded', 'close', 'wrong-sign', 'upside-down', 'as-percent', 'wrong'] as const;
+
+/** The best that can be said about any reading of it, so nobody is worse off for their decimal comma. */
 export function gradeNumber(raw: string, target: Target): Grade {
-  const [likeliest, ...others] = readings(raw);
-  if (!likeliest) return 'unreadable';
-  if (others.some((typed) => grade(typed, target) === 'right')) return 'right';
-  return grade(likeliest, target);
+  const grades = readings(raw).map((typed) => grade(typed, target));
+  return BEST_FIRST.find((g) => grades.includes(g)) ?? (hasWordsBehindIt(raw) ? 'has-words' : 'unreadable');
 }
 
 /**
  * Which of the mistakes the author wrote a reply for this is, or null. It never
  * takes a near miss of the answer for one.
  */
-export function findMistake(raw: string, target: Target, known: readonly number[]): number | null {
-  const typed = readNumber(raw);
-  if (!typed) return null;
-  const part = inUnitsOf(typed, target);
-  const off = (from: number) => Math.abs(part.value - from);
-  const matches = known.filter((mistake) => {
-    // However loose the question is, 0 is not a way to write 0.0078.
-    const slack = Math.min(target.tolerance, Math.abs(mistake) / 20);
-    return (equal(part.value, mistake, slack) || digitsRight(part, mistake) >= 2) && off(mistake) <= off(target.answer);
-  });
-  return matches.sort((a, b) => off(a) - off(b))[0] ?? null;
+export function findMistake(raw: string, target: Target, known: readonly number[] = target.mistakes ?? []): number | null {
+  for (const typed of readings(raw)) {
+    const part = inUnitsOf(typed, target);
+    const off = (from: number) => Math.abs(part.value - from);
+    const matches = known.filter((mistake) => {
+      // However loose the question is, 0 is not a way to write 0.0078.
+      const slack = Math.min(target.tolerance, Math.abs(mistake) / 20);
+      return (equal(part.value, mistake, slack) || digitsRight(part, mistake) >= 2) && off(mistake) <= off(target.answer);
+    });
+    if (matches.length) return matches.sort((a, b) => off(a) - off(b))[0];
+  }
+  return null;
 }

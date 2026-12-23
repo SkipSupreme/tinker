@@ -13,11 +13,7 @@ pnpm -F svelte-mafs test:watch
 pnpm -F docs test:watch
 ```
 
-| Part of the engine | Lines covered |
-|---|---|
-| Math (`vec.ts`, `math.ts`, `sampling.ts`) | 95% or more |
-| Components | 80% or more |
-| Gestures | 80% or more, plus a Playwright test that really drags |
+jsdom doesn't lay anything out, so whatever can be dragged also needs a Playwright test that really drags it.
 
 ## Commits
 
@@ -32,7 +28,7 @@ pnpm -F docs test:watch
 
 ## Adding to the engine
 
-The component goes in `packages/svelte-mafs/src` with its test next to it, and is exported from `src/index.ts`. Give it a page in `apps/docs/src/pages/examples/fixtures` so the visual tests can photograph it.
+The component goes in `packages/svelte-mafs/src` with its test next to it, and is exported from `src/index.ts`. Give it a page in `apps/docs/src/pages/examples/fixtures` and put its name in the list in `packages/svelte-mafs/tests/e2e/specs/visual/primitives.spec.ts`, so that the visual tests photograph it.
 
 The site imports the built engine. `pnpm -F docs build` builds it first. Before the type check or the tests, run `pnpm -F svelte-mafs build` yourself after a change. The bench reads the source and doesn't need that.
 

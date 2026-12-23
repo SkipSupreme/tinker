@@ -1,7 +1,7 @@
 ---
 title: The credits roll
 module: m18-capstone
-summary: Every program that ran while you trained, in the order it ran, with its real code and the people who thought of it.
+summary: Every program that ran while you trained, with its real code and the people who thought of it.
 estimatedMinutes: 10
 order: 5
 prereqs:
@@ -19,13 +19,13 @@ import Choice from '../../components/lesson/Choice.astro';
 import CreditsRollPanel from '../../components/demos/CreditsRollPanel.svelte';
 
 <Step title="Everyone who was in it">
-Press **Roll the credits** and sit back, or scroll through at your own speed.
+Press **Roll the credits** and sit back, or scroll through at your own speed. Look out for `sumOfSquares`. You've met its question before.
 
 <CreditsRollPanel client:visible />
 
-These are the 21 programs that ran on your GPU, in order of appearance, with the lesson where you met each idea and the people who had it first. The orange names open the code. It's the code that ran, comments and all, and the whole lot comes to 971 lines.
+These are the 20 programs that ran on your GPU, in order of appearance, and the one that clears the stage comes last. Beside each is the lesson where you met the idea and the people who had it first. The orange names open the code. It's the code that ran, comments and all, and the whole lot comes to 944 lines.
 
-Look out for `sumOfSquares`. In the first lesson of this course you asked how far a number is from zero. This is that question again, asked about a list of 206,016 numbers, on every step of your run.
+In the first lesson of this course you asked how far a number is from zero. For a list of numbers you square them all, add them up and take the root, and `sumOfSquares` does the squaring and the adding. Its list is your gradient, all 206,016 slopes of it, on every step of your run.
 </Step>
 
 <StepChoice
@@ -37,7 +37,7 @@ Look out for `sumOfSquares`. In the first lesson of this course you asked how fa
 >
 Somebody at dinner asks what your model actually is. What do you tell them?
 
-<Choice why="The plays aren't in there. They're more than a million characters long, and your file is 824,576 bytes.">A copy of Shakespeare's plays that it looks things up in</Choice>
+<Choice why="The plays aren't in there. Give it the beginning of a line and it makes up the rest.">A copy of Shakespeare's plays that it looks things up in</Choice>
 <Choice correct>Some code that multiplies and adds, and a file of numbers for it to use</Choice>
 <Choice why="A table like that would need a box for every possible run of 64 characters. Yours has 206,016 numbers.">A table of everything that could come next</Choice>
 <Choice why="You started from random numbers and trained every one of them yourself.">Somebody else's model with a clever prompt in front of it</Choice>
@@ -48,11 +48,11 @@ Somebody at dinner asks what your model actually is. What do you tell them?
 
 **Look inside one.** [A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html) takes tiny transformers apart to find out what their attention heads are doing. The ones in the paper have two layers at most. Yours has four, and nobody has looked inside it.
 
-**Break it on purpose.** Go back to the first lesson of this module and open **Change the recipe**. Guess what will happen, then run it and see. That's most of what research is.
+**Beat ours.** Go back to [Press start](/lessons/press-start/), open **Change the recipe** and take the learning rate up to 0.01. In module 10 that got us from 1.79 down to 1.72. Before you try 0.03, guess whether it does better or worse. Then run it and see. That's most of what research is.
 </Step>
 
 <Step title="That's all of it">
-You started with a dot on a line. You've got a language model now, and you can say what every number in it is for.
+You started with a dot on a line. You've got a language model now, and you know what every part of it is for.
 
 Train one more if you like. Then close this tab and go read a paper. You can.
 </Step>

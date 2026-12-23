@@ -1,16 +1,6 @@
 User-agent: *
-Allow: /
-
-# Internal / auth routes that aren't useful in search results.
 Disallow: /api/
-Disallow: /admin
-Disallow: /admin/
-Disallow: /dev/
-Disallow: /me
-Disallow: /me/
-Disallow: /auth
-Disallow: /signin
-Disallow: /signup
-Disallow: /welcome
+
+# Pages that aren't for search results say so themselves, and a crawler has to be let in to read that.
 
 Sitemap: https://learntinker.com/sitemap-index.xml

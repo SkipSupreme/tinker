@@ -1,0 +1,4 @@
+# Password managers open this one to take somebody to the right page.
+/.well-known/change-password /me 302
+# The course had an address of its own until December 2026.
+/courses/* /lessons/ 301

@@ -3,7 +3,7 @@ import { anotherChance } from './another-chance';
 import { checkSession, getSessionUser } from './auth-state';
 import { ACCOUNT_HEADER, COURSE } from './course-id';
 import type { LessonRecord } from './lesson-record';
-import { drop, markSent, noteArrived, noteSaved, receive, unsent, type Placement } from './work';
+import { drop, ideaArrived, markSent, noteArrived, noteSaved, receive, settled, unsent, type Placement } from './work';
 
 const TRY_AGAIN_MS = 60_000;
 /** Browsers refuse to finish more than 64 KB for a page that has closed, and that is for everything together. */
@@ -36,16 +36,19 @@ export async function ask(user: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE
 }
 /** Nothing was wrong with what we sent, so the same thing can work later. */
 const isLater = (status: number) => status === 0 || status >= 500 || [401, 403, 408, 412, 425, 429].includes(status);
+/** It can't read what we sent, because one of us is from another version of the site. Then it stays here until they agree. */
+const isMisread = (status: number) => status === 400 || status === 413;
 
-/** Each of these sends all there is of one kind, and says whether that worked. */
+/** Each of these sends all there is of one kind, and says whether there is any point in trying again soon. */
 const senders = {
   async lesson(user: string): Promise<boolean> {
     const all = unsent('lesson', user);
     for (let i = 0; i < all.length; i += LESSONS_AT_ONCE) {
       const some = all.slice(i, i + LESSONS_AT_ONCE);
-      const { status } = await ask(user, 'POST', '/api/progress', { lessons: some.map(({ id, data }) => ({ slug: id, ...data })) });
-      if (status !== 204) return false;
-      some.forEach(markSent);
+      const { status, said } = await ask(user, 'POST', '/api/progress', { lessons: some.map(({ id, data }) => ({ slug: id, ...data })) });
+      if (status !== 200) return false;
+      const { misread } = said as { misread: string[] };
+      some.filter((item) => !misread.includes(item.id)).forEach(markSent);
     }
     return true;
   },
@@ -55,8 +58,8 @@ const senders = {
       // How long ago, and not when. The clock here can be an hour off, and then so is the day it comes back.
       const { status } = await ask(user, 'POST', '/api/steps/answer', { id: item.id, ...answer, ago: Math.max(0, Date.now() - answered_at) });
       if (isLater(status)) return false;
-      // It is there, or the question has left the course.
-      drop(item);
+      // Otherwise it is there, or the question has left the course.
+      if (!isMisread(status)) drop(item);
     }
     return true;
   },
@@ -64,16 +67,20 @@ const senders = {
     for (const item of unsent('placement', user)) {
       const { status } = await ask(user, 'POST', '/api/placement', item.data);
       if (isLater(status)) return false;
-      markSent(item);
+      if (!isMisread(status)) markSent(item);
     }
     return true;
   },
   async idea(user: string): Promise<boolean> {
     for (const item of unsent('idea', user)) {
-      const { status } = await ask(user, 'PUT', `/api/modules/${encodeURIComponent(item.id)}/key-idea`, { text: item.data });
+      const { text, written_at } = item.data;
+      const { status, said } = await ask(user, 'PUT', `/api/modules/${encodeURIComponent(item.id)}/key-idea`, { text, ago: Math.max(0, Date.now() - written_at) });
       if (isLater(status)) return false;
-      if (status === 200) markSent(item);
-      else drop(item);
+      const theirs = said as { text: string; updatedAt: string };
+      if (status === 200 && theirs.text !== text && unsent('idea', user).some((i) => i.raw === item.raw)) ideaArrived(user, item.id, theirs.text, theirs.updatedAt);
+      else if (status === 200) markSent(item);
+      // The module has left the course.
+      else if (!isMisread(status)) drop(item);
     }
     return true;
   },
@@ -140,10 +147,11 @@ export async function restore(): Promise<void> {
   if (!user) return void (restored = null);
   const run = async () => {
     for (;;) {
+      const had = settled(user.id);
       const { status, said } = await ask(user.id, 'GET', '/api/me/state');
       if (status === 200) {
         const { lessons, placement } = said as AccountState;
-        return receive(user.id, lessons, placement ? { [COURSE]: placement } : {});
+        return receive(user.id, lessons, placement ? { [COURSE]: placement } : {}, had);
       }
       if (!isLater(status) || status === 401 || status === 412) return;
       await anotherChance(TRY_AGAIN_MS);

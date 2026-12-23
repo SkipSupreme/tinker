@@ -33,7 +33,8 @@
   // refactor to `$state` so gesture handlers can mutate it directly.
   let vb = $derived(normalizeViewBox(propViewBox));
 
-  type Box = { left: number; top: number; width: number; height: number };
+  /** The svg's size in pixels, and where it lies in the view as parts of the view's size. */
+  type Box = { width: number; height: number; left: number; top: number; across: number; down: number };
   let view: HTMLDivElement | undefined = $state();
   let svg: SVGSVGElement | undefined = $state();
   let measured = $state<Box | null>(null);
@@ -44,12 +45,14 @@
     const measure = () => {
       const box = svgEl.getBoundingClientRect();
       const origin = viewEl.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) return;
+      if (box.width === 0 || box.height === 0 || origin.width === 0 || origin.height === 0) return;
       measured = {
-        left: box.left - origin.left,
-        top: box.top - origin.top,
         width: box.width,
         height: box.height,
+        left: (box.left - origin.left) / origin.width,
+        top: (box.top - origin.top) / origin.height,
+        across: box.width / origin.width,
+        down: box.height / origin.height,
       };
     };
     const observer = new ResizeObserver(measure);
@@ -123,9 +126,10 @@
     const top = h / 2 - (y - (vb.yMin + vb.yMax) / 2) / uy;
     return `left: ${(100 * left) / w}%; top: ${(100 * top) / h}%`;
   };
+  // Paper is narrower than the screen and nothing gets measured there, so this is in percent as well.
   const layerBox = $derived(
     measured
-      ? `left: ${measured.left}px; top: ${measured.top}px; width: ${measured.width}px; height: ${measured.height}px`
+      ? `left: ${100 * measured.left}%; top: ${100 * measured.top}%; width: ${100 * measured.across}%; height: ${100 * measured.down}%`
       : "inset: 0",
   );
 </script>

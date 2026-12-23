@@ -12,7 +12,7 @@ It's free, and it works without an account. An account keeps your place on more 
 |---|---|
 | `apps/docs` | The site: Astro and Svelte 5 on a Cloudflare Worker, with a D1 database. Lessons are MDX files in `src/content/lessons`, and the things you drag are in `src/components/demos`. |
 | `packages/svelte-mafs` | The chart engine those widgets are drawn with. |
-| `apps/docs/src/lib/m18` | The GPT: the model, its hand-written gradients and 21 WebGPU shaders. |
+| `apps/docs/src/lib/m18` | The GPT: the model, its hand-written gradients and 20 WebGPU shaders. |
 | `scripts/qa` | Programs that use the site the way a learner does, and report what broke. |
 | `docs/research` | The research behind each module. |
 | [`DESIGN.md`](./DESIGN.md) | How Tinker looks, moves and talks. Read it before changing anything people see. |

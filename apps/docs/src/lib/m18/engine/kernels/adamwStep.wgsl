@@ -1,14 +1,12 @@
-// AdamW one-step (PyTorch ordering: decoupled weight decay → m/v update →
-// bias-corrected step). Mirrors torch.optim.AdamW's per-element math line for
-// line so the curve matches the reference oracle in docs/research/.
+// One step of AdamW, in the order torch.optim.AdamW does it: the weight decay first, then
+// the two running averages, then the step with their early bias taken out.
 //
 //   1. θ ← θ · (1 − lr · λ)
 //   2. m ← β₁ m + (1 − β₁) g
 //   3. v ← β₂ v + (1 − β₂) g²
 //   4. θ ← θ − (lr / (1 − β₁ᵗ)) · m / (√(v / (1 − β₂ᵗ)) + ε)
 //
-// One thread per parameter element. The driver passes (lr, β₁, β₂, ε, λ,
-// 1−β₁ᵗ, 1−β₂ᵗ) in a single uniform block.
+// One thread for every weight.
 
 struct HyperParams {
   lr:     f32,
@@ -16,7 +14,7 @@ struct HyperParams {
   beta2:  f32,
   eps:    f32,
   lambda: f32,
-  bc1:    f32, // 1 − β₁ᵗ (precomputed by driver)
+  bc1:    f32, // 1 − β₁ᵗ
   bc2:    f32, // 1 − β₂ᵗ
   _pad:   f32,
 };

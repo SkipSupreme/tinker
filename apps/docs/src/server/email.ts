@@ -14,11 +14,7 @@ interface ResendPayload {
   headers?: Record<string, string>;
 }
 
-/**
- * Custom error class so callers can distinguish Resend transport failures
- * (domain not verified, key revoked, recipient bounced) from logic bugs.
- * Lets the auth handler surface a clean 503 instead of a generic 500.
- */
+/** Resend said no. The admin page shows its status, which tells a revoked key from a domain that isn't verified. */
 export class ResendError extends Error {
   constructor(
     public readonly status: number,

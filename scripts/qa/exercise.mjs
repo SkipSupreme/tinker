@@ -35,6 +35,10 @@ const set = (range, at, start) =>
     n.dispatchEvent(new Event('change', { bubbles: true }));
   }, [at, start]).catch(() => {});
 
+/** Whether anything differs between two looks around a slider or a dropdown, other than the number it stands at. */
+const differ = (a, b) =>
+  a.rest !== b.rest || a.words.length !== b.words.length || a.words.some(({ says, isOwn }, i) => says !== b.words[i].says && !(isOwn && b.words[i].isOwn));
+
 /** Calls `add(where, issues)` for everything it finds. */
 export async function exercise(page, root, add, { themes = true } = {}) {
   const ask = (fn) => root.evaluate((el, f) => window.__qa[f](el), fn);
@@ -47,14 +51,15 @@ export async function exercise(page, root, add, { themes = true } = {}) {
     const start = await el.inputValue().catch(() => null);
     if (start === null || await el.isDisabled()) continue;
     const slider = await el.elementHandle();
-    const look = () => root.evaluate((r, n) => window.__qa.fingerprint(r, n), slider);
-    const seen = new Set([await look()]);
+    const look = () => root.evaluate((r, n) => window.__qa.around(r, n), slider);
+    const before = await look();
+    let changed = false;
     for (const at of ['min', 'max', 'mid', 'start']) {
       await set(el, at, start);
       await tick(page);
-      if (at !== 'start') { seen.add(await look()); add(`slider "${label}" at ${at}`, at === 'mid' ? await ask('values') : await ask('layout')); }
+      if (at !== 'start') { changed ||= differ(before, await look()); add(`slider "${label}" at ${at}`, at === 'mid' ? await ask('values') : await ask('layout')); }
     }
-    if (seen.size < 2) add('sliders', [{ type: 'dead-control', detail: `slider "${label}" changes nothing but its own number` }]);
+    if (!changed) add('sliders', [{ type: 'dead-control', detail: `slider "${label}" changes nothing but its own number` }]);
   }
 
   where = 'points';
@@ -135,11 +140,11 @@ export async function exercise(page, root, add, { themes = true } = {}) {
   for (let i = 0; i < await selects.count(); i++) {
     const values = await selects.nth(i).locator('option').evaluateAll((o) => o.filter((x) => !x.disabled).map((x) => x.value));
     const select = await selects.nth(i).elementHandle();
-    const look = () => root.evaluate((r, n) => window.__qa.fingerprint(r, n), select);
+    const look = () => root.evaluate((r, n) => window.__qa.around(r, n), select);
     const changesSomething = async () => {
       const before = await look();
       let changed = false;
-      for (const v of values.slice(0, 8)) { await selects.nth(i).selectOption(v, { timeout: 6000 }).catch(() => {}); await tick(page); changed ||= (await look()) !== before; add(`select = ${v}`, await ask('values')); }
+      for (const v of values.slice(0, 8)) { await selects.nth(i).selectOption(v, { timeout: 6000 }).catch(() => {}); await tick(page); changed ||= differ(before, await look()); add(`select = ${v}`, await ask('values')); }
       return changed;
     };
     // A rule for a machine shows once something has gone through the machine.

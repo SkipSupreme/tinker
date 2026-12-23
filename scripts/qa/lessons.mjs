@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { exercise, tick } from './exercise.mjs';
 import { answer } from './learner.mjs';
 import { lessons } from './lessons-in-repo.mjs';
-import { collector, launch, picture, runAll, share } from './run.mjs';
+import { collector, launch, onException, picture, runAll, share } from './run.mjs';
 
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { base: str, only: str, workers: str, browser: str, shots: str, out: str, part: str, quick: { type: 'boolean' } } });
@@ -35,7 +35,7 @@ async function take(browser, { slug, widgets }) {
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     await page.addInitScript(probe);
-    page.on('pageerror', (e) => fail('exception')(e.message.split('\n')[0].slice(0, 200)));
+    await onException(page, fail('exception'));
     page.on('console', (m) => m.type() === 'error' && fail('console-error')(m.text().split('\n')[0].slice(0, 200)));
     page.on('response', (r) => r.status() >= 400 && fail('failed-request')(`${r.status()} ${new URL(r.url()).pathname}`));
     const res = await page.goto(`${BASE}/lessons/${slug}/`, { waitUntil: 'load' });

@@ -3,9 +3,9 @@
 //   Output : dWte [V, d] (read-modify-write: ADDS to existing content so the
 //                         tied-unembedding gradient already in dWte is preserved)
 //
-// One workgroup per vocab entry v ∈ [0, V); WG size = d, one thread per channel.
-// Each thread sums dEmb[i, k] over all i with tokIds[i] == v. Avoids float
-// atomicAdd by partitioning the output rows across workgroups.
+// One workgroup per vocab entry v ∈ [0, V), and one thread per channel, so d ≤ 64.
+// Each thread sums dEmb[i, k] over all i with tokIds[i] == v. No two of them write
+// to the same place, so they never have to wait for each other.
 
 const WG: u32 = 64u;
 

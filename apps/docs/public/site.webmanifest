@@ -2,12 +2,15 @@
   "name": "Tinker",
   "short_name": "Tinker",
   "description": "Learn the math behind machine learning by playing with it.",
-  "start_url": "/lessons",
+  "id": "/lessons",
+  "start_url": "/lessons/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#fcfdfd",
   "theme_color": "#fcfdfd",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

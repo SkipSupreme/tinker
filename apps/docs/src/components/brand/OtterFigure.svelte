@@ -2,32 +2,32 @@
   /**
    * The otter, plus everything it can put on. The overlay is drawn in the
    * artwork's own pixels (552 by 956), so it lines up at any size.
-   * scripts/brand/build-otter.py makes the image.
+   * scripts/brand/build-otter.py makes the images.
    */
+  import small from '../../assets/otter/otter-276.avif?url';
+  import middle from '../../assets/otter/otter-414.avif?url';
+  import large from '../../assets/otter/otter-552.avif?url';
+  import fallback from '../../assets/otter/otter-552.webp?url';
+
   interface Props {
     /** Rendered height, any CSS length. */
     height: string;
+    /** How wide it is on the page, where the height alone doesn't say. */
+    sizes?: string;
     asleep?: boolean;
     shades?: boolean;
     cap?: boolean;
     alt?: string;
     eager?: boolean;
   }
-  const { height, asleep = false, shades = false, cap = false, alt = '', eager = false }: Props = $props();
+  const { height, sizes = `calc(${height} * 0.58)`, asleep = false, shades = false, cap = false, alt = '', eager = false }: Props = $props();
 </script>
 
 <span class="otter" class:asleep style:height>
-  <img
-    src="/otter/otter.webp"
-    srcset="/otter/otter-small.webp 276w, /otter/otter.webp 552w"
-    sizes="calc({height} * 0.58)"
-    width="552"
-    height="956"
-    {alt}
-    draggable="false"
-    loading={eager ? 'eager' : 'lazy'}
-    decoding="async"
-  />
+  <picture>
+    <source type="image/avif" srcset="{small} 276w, {middle} 414w, {large} 552w" {sizes} />
+    <img src={fallback} width="552" height="956" {alt} draggable="false" loading={eager ? 'eager' : 'lazy'} decoding="async" />
+  </picture>
   <svg viewBox="0 0 552 956" aria-hidden="true">
     <g class="lids">
       <ellipse cx="257" cy="125" rx="32" ry="35" transform="rotate(-10 257 125)" />
@@ -71,10 +71,12 @@
     overflow: visible;
     pointer-events: none;
   }
+  /* Twice, and then it looks at you until you do something. */
   .lids {
     opacity: 0;
-    animation: blink 5.6s step-end infinite;
+    animation: blink 2.4s step-end 2;
   }
+  .otter:hover .lids { animation-name: blink-again; }
   .lids ellipse {
     fill: var(--otter-fur);
   }
@@ -90,8 +92,13 @@
   }
   @keyframes blink {
     0%, 100% { opacity: 0; }
-    96% { opacity: 1; }
-    98.4% { opacity: 0; }
+    80% { opacity: 1; }
+    85.6% { opacity: 0; }
+  }
+  @keyframes blink-again {
+    0%, 100% { opacity: 0; }
+    20% { opacity: 1; }
+    25.6% { opacity: 0; }
   }
   .shades path,
   .cap path {
@@ -119,6 +126,6 @@
     fill: var(--ink-sun);
   }
   @media (prefers-reduced-motion: reduce) {
-    .lids { animation: none; }
+    .lids, .otter:hover .lids { animation: none; }
   }
 </style>

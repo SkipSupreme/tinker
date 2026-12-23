@@ -18,8 +18,6 @@ export const colors = {
   green: cssVar("green"),
   yellow: cssVar("yellow"),
   orange: cssVar("orange"),
-  purple: cssVar("purple"),
-  pink: cssVar("pink"),
 } as const;
 
 export type ThemeColor = keyof typeof colors;

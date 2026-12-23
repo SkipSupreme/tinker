@@ -1,6 +1,7 @@
 ---
 export const prerender = true;
 import Base from '../layouts/Base.astro';
+import { aboutSite } from '../lib/about';
 import OtterSurf from '../components/brand/OtterSurf.svelte';
 import StartHere from '../components/course/StartHere.astro';
 import Pages from '../components/m18/Pages.svelte';
@@ -11,7 +12,7 @@ const course = await loadCourse();
 const { lessons, arcs } = course;
 ---
 
-<Base title="Tinker" fullWidth>
+<Base title="Tinker · Learn the math behind machine learning" about={aboutSite(Astro.site!)} fullWidth>
   <section class="hero">
     <OtterSurf client:load />
     <div class="shell">
@@ -34,12 +35,12 @@ const { lessons, arcs } = course;
         </p>
         <p>
           It learns to write lines, words and speakers. It does not learn what any of them mean.
-          You run it yourself in the last module, on your own graphics chip, and by then you know
-          what every one of those numbers is for.
+          This is a run we recorded. You do your own in the last module, on your own graphics chip,
+          and by then you know what every part of it is for.
         </p>
       </div>
       <div class="card">
-        <Pages client:visible stops={recorded.stops} invite="Drag to train it" />
+        <Pages client:visible stops={recorded.stops} invite="Drag to see it learn" />
       </div>
     </div>
   </section>
@@ -101,9 +102,11 @@ const { lessons, arcs } = course;
   }
 
   .hero {
+    /* How deep the water is. The words end above its highest wave. */
+    --depth: 150px;
     position: relative;
     min-height: min(calc(100svh - var(--nav-height)), 740px);
-    padding-top: clamp(2.5rem, 7vh, 5rem);
+    padding: clamp(1.75rem, 6vh, 5rem) 0 calc(var(--depth) + 90px);
     overflow: hidden;
     background: var(--band-river);
   }
@@ -193,8 +196,18 @@ const { lessons, arcs } = course;
   }
   .facts li { margin: 0 0 0.5rem; }
 
+  /* A short window gets a wide headline and shallow water, so that the otter is in the picture. */
+  @media (min-width: 900px) and (max-height: 860px) {
+    .hero { --depth: 112px; }
+    h1 {
+      max-width: 14ch;
+      font-size: clamp(2.4rem, min(6vw, 9.6vh), 4.6rem);
+    }
+    .lede { max-width: 52ch; }
+  }
   @media (max-width: 899px) {
     .hero {
+      --depth: 112px;
       min-height: 0;
       padding: 1.75rem 0 330px;
     }

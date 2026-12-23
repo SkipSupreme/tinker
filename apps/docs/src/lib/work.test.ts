@@ -49,6 +49,19 @@ describe('a lesson', () => {
     expect(stepsDone(mergeLessons(again, done), NAMES)).toEqual([false, false, false]);
     expect(NAMES.reduce((before, name) => withStep(before, name, NAMES, 9), again).finished).toBe(5);
   });
+
+  it('counts what was done before signing in, however often the account has started it over', () => {
+    const guest: LessonRecord = { ...newRecord(1), steps: ['one'], guest: true };
+    const account = { ...newRecord(2), restarts: 2, steps: ['two'] };
+    for (const both of [mergeLessons(guest, account), mergeLessons(account, guest)]) {
+      expect(both).toMatchObject({ restarts: 2, steps: ['one', 'two'] });
+      expect(both).not.toHaveProperty('guest');
+    }
+    // A restart before signing in is no reason to forget what the account has either.
+    expect(mergeLessons({ ...guest, restarts: 5 }, account)).toMatchObject({ restarts: 2, steps: ['one', 'two'] });
+    expect(mergeLessons(guest, { ...guest, restarts: 1, steps: ['two'] })).toMatchObject({ restarts: 1, steps: ['two'], guest: true });
+    expect(startedOver(guest)).not.toHaveProperty('guest');
+  });
 });
 
 describe('without an account', () => {
@@ -70,7 +83,7 @@ describe('without an account', () => {
     expect(step(left, 'three').finished).not.toBeNull();
   });
 
-  it('tells the other tabs, and only once for everything that happened together', async () => {
+  it('tells a page once about everything that happened together', async () => {
     const tab = await browser.open();
     const heard = vi.fn();
     tab.watch('lesson', heard);
@@ -94,6 +107,32 @@ describe('without an account', () => {
     const tab = await browser.open();
     expect(tab.isKept()).toBe(true);
     expect(tab.storedKeys()).toEqual([]);
+  });
+
+  it('shows what another tab has got in, when this one could not write', async () => {
+    const tab = await browser.open();
+    step(tab, 'one');
+    browser.state.storage = 'full';
+    step(tab, 'two');
+    expect(tab.read('lesson', 'a')!.data.steps).toEqual(['one', 'two']);
+    browser.state.storage = 'fine';
+    const other = await browser.open();
+    step(other, 'three');
+    expect(tab.read('lesson', 'a')!.data.steps).toEqual(['one', 'three']);
+  });
+
+  it('writes down what did not fit as soon as there is room again', async () => {
+    const tab = await browser.open();
+    browser.state.storage = 'full';
+    step(tab, 'one');
+    tab.write('code', 'x', 'a program');
+    expect(tab.isKept()).toBe(false);
+    browser.state.storage = 'fine';
+    answer(tab, 'a#1');
+    expect(tab.isKept()).toBe(true);
+    const next = await browser.open();
+    expect(next.read('lesson', 'a')!.data.steps).toEqual(['one']);
+    expect(next.read('code', 'x')!.data).toBe('a program');
   });
 
   it('does not fill the browser with answers', async () => {
@@ -123,6 +162,19 @@ describe('signing in', () => {
     expect([...server.answers.values()]).toMatchObject([{ step_id: 'a#1' }]);
     expect(server.placement).toMatchObject({ entry_module: 'm5' });
     expect(tab.items('answer')).toEqual([]);
+  });
+
+  it('adds what was done before to a lesson that the account has started over', async () => {
+    const tab = await browser.open();
+    step(tab, 'one');
+    server.lessons.a = { ...newRecord(1), finished: 2, restarts: 1, steps: ['two'] };
+    server.user = 'ada';
+    await tab.checkSession();
+    expect(await tab.flush()).toBe(true);
+    expect(server.lessons.a).toMatchObject({ restarts: 1, steps: ['one', 'two'] });
+    await tab.restore();
+    expect(tab.read('lesson', 'a')).toMatchObject({ sent: true, data: { restarts: 1, steps: ['one', 'two'] } });
+    expect(tab.read('lesson', 'a')!.data).not.toHaveProperty('guest');
   });
 
   it('leaves a program that they have there alone, and keeps the one from before it too', async () => {
@@ -330,6 +382,53 @@ describe('with an account', () => {
     expect(tab.read('placement', 'ml-math')!.data.entry_module).toBe('m9');
     tab.receive('ada', {}, { 'ml-math': { entry_module: 'm12', taken_at: '2026-06-02T11:00:00Z' } });
     expect(tab.read('placement', 'ml-math')!.data.entry_module).toBe('m12');
+  });
+
+  it('holds on to what the server cannot read, and sends the rest', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one', tab.lessonPage('a'));
+    step(tab, 'one', tab.lessonPage('b'));
+    server.misread = ['a'];
+    server.refuse = ({ path, body }) => (path === '/api/steps/answer' && body.step_id === 'a#1' ? 400 : undefined);
+    answer(tab, 'a#1');
+    vi.setSystemTime(Date.now() + 1);
+    answer(tab, 'a#2');
+    // Trying again in a minute wouldn't change anything.
+    expect(await tab.flush()).toBe(true);
+    expect(tab.unsent('lesson').map((l) => l.id)).toEqual(['a']);
+    expect(tab.unsent('answer').map((a) => a.data.step_id)).toEqual(['a#1']);
+    expect(Object.keys(server.lessons)).toEqual(['b']);
+    // The page after an update speaks the same language again.
+    [server.misread, server.refuse] = [[], undefined];
+    const next = await signedIn('ada');
+    await next.flush();
+    expect(next.hasUnsent()).toBe(false);
+    expect(server.answers.size).toBe(2);
+  });
+
+  it("takes the account's word for when a lesson was finished, once the account has it", async () => {
+    const tab = await signedIn('ada');
+    // The clock here is a year ahead.
+    const real = Date.now();
+    vi.setSystemTime(real + 365 * 86_400_000);
+    for (const name of NAMES) step(tab, name);
+    await tab.flush();
+    server.lessons.a = { ...server.lessons.a, firstSeen: real, lastSeen: real, finished: real };
+    await tab.restore();
+    expect(tab.read('lesson', 'a')).toMatchObject({ sent: true, data: { firstSeen: real, lastSeen: real, finished: real } });
+  });
+
+  it('keeps a step that is done while the account is being asked', async () => {
+    const tab = await signedIn('ada');
+    step(tab, 'one');
+    await tab.flush();
+    server.meanwhile = ({ path }) => {
+      if (path !== '/api/me/state') return;
+      server.meanwhile = undefined;
+      step(tab, 'two');
+    };
+    await tab.restore();
+    expect(tab.read('lesson', 'a')).toMatchObject({ sent: false, data: { steps: ['one', 'two'] } });
   });
 
   it('works in a browser that stores nothing', async () => {
@@ -561,19 +660,56 @@ describe('notes', () => {
     tab.noteArrived('ada', 'b', '', null);
     expect(tab.unsent('note').map((n) => n.id)).toEqual(['a']);
   });
+
+  it('is not undone by an answer that left before the last save', async () => {
+    const tab = await signedIn('ada');
+    server.note = { body: 'one', updatedAt: 'v1' };
+    tab.noteArrived('ada', 'a', 'one', 'v1');
+    tab.typeNote('ada', 'a', 'one two');
+    await tab.flush();
+    for (const [body, version] of [['one', 'v1'], ['', null]] as const) {
+      tab.noteArrived('ada', 'a', body, version);
+      expect(words(tab)).toBe('one two');
+      expect(tab.unsent('note')).toEqual([]);
+    }
+  });
 });
 
 describe('the takeaway of a module', () => {
   it('waits for a connection like everything else', async () => {
     const tab = await signedIn('ada');
     server.down = true;
-    tab.write('idea', 'm1', 'Do the same to both sides.');
+    tab.write('idea', 'm1', { text: 'Do the same to both sides.', written_at: Date.now() });
     expect(await tab.flush()).toBe(false);
     server.down = false;
     browser.online();
     await settle();
-    expect(server.keyIdea).toBe('Do the same to both sides.');
+    expect(server.keyIdea.text).toBe('Do the same to both sides.');
     expect(tab.unsent('idea')).toEqual([]);
+  });
+
+  it('is the newest one, also when an older one arrives late', async () => {
+    const tab = await signedIn('ada');
+    tab.write('idea', 'm1', { text: 'From the train.', written_at: Date.now() - 60_000 });
+    server.keyIdea = { text: 'From the laptop.', written_at: Date.now() - 10_000 };
+    expect(await tab.flush()).toBe(true);
+    expect(server.keyIdea.text).toBe('From the laptop.');
+    expect(tab.read('idea', 'm1')).toMatchObject({ sent: true, data: { text: 'From the laptop.' } });
+  });
+
+  it('keeps one that is written while an older one is on its way', async () => {
+    const tab = await signedIn('ada');
+    tab.write('idea', 'm1', { text: 'First.', written_at: Date.now() });
+    server.keyIdea = { text: 'From the laptop.', written_at: Date.now() + 1 };
+    server.meanwhile = () => {
+      server.meanwhile = undefined;
+      vi.setSystemTime(Date.now() + 1000);
+      tab.write('idea', 'm1', { text: 'Second.', written_at: Date.now() });
+    };
+    await tab.flush();
+    expect(tab.read('idea', 'm1')!.data.text).toBe('Second.');
+    await tab.flush();
+    expect(server.keyIdea.text).toBe('Second.');
   });
 });
 

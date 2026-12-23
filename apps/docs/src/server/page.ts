@@ -26,8 +26,14 @@ export async function openPage(astro: AstroGlobal): Promise<SignedInPage | { sig
  * get their own page, and their settings stay as they are.
  */
 export async function readForm(astro: AstroGlobal, { env, user }: SignedInPage): Promise<FormData | Response> {
-  const refused = requireSameOrigin(astro.request, env.PUBLIC_SITE_URL);
-  if (refused) return refused;
-  const form = await astro.request.formData();
-  return form.get('account') === user.id ? form : astro.redirect(astro.url.pathname, 303);
+  // Whoever looks at this page is a person, so they get the page back, with notSaved() on it.
+  if (requireSameOrigin(astro.request, env.PUBLIC_SITE_URL)) return astro.redirect(`${astro.url.pathname}?${NOT_SAVED}`, 303);
+  // Something that isn't a form can't be read as one, and none of our pages sends that.
+  const form = await astro.request.formData().catch(() => null);
+  return form?.get('account') === user.id ? form : astro.redirect(astro.url.pathname, 303);
 }
+
+const NOT_SAVED = 'not-saved';
+/** What to say on a page that has just been sent back by readForm. */
+export const notSaved = ({ searchParams }: URL): string =>
+  searchParams.has(NOT_SAVED) ? "That didn't save. Something in your browser hides where the form came from. A privacy extension is the usual reason." : '';

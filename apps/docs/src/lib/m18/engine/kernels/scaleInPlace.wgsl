@@ -1,9 +1,8 @@
 // Multiply a buffer in place by a scalar held in a uniform.
 //   Inputs : g [N], scale (uniform)
 //   Output : g[i] *= scale
-// Used for grad clipping: after the global-norm readback, the driver computes
-// scale = min(1, maxNorm / sqrt(Σ Σ g²)) and dispatches this kernel for every
-// parameter buffer.
+// This is gradient clipping. When the whole gradient is longer than 1, every table of it
+// gets multiplied by 1 / length. When it isn't, this program doesn't run.
 
 @group(0) @binding(0) var<storage, read_write>    g: array<f32>;
 @group(0) @binding(1) var<uniform>                u: vec4<u32>; // (N, _, _, _)

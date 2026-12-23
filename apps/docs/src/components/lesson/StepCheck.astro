@@ -10,11 +10,11 @@
  *   A line goes through (0, 0) and (4, 3). What is its slope?
  *   </StepCheck>
  *
- * Any correct way of writing the number is accepted: 0.75, 3/4, .75, 75%.
+ * lib/answer.ts reads the number, and lists the ways to write one: 0.75, 3/4, .75, 75%.
  * If the answer is an approximation, say how good one has to be with `tolerance`.
  * hint, why and mistakes can use $math$, `code`, *emphasis* and **bold**.
  */
-import { readNumber } from '../../lib/answer';
+import { LONGEST_ANSWER, readNumber } from '../../lib/answer';
 import { renderInline } from '../../lib/inline-markup';
 import QuestionEnd from './QuestionEnd.astro';
 
@@ -41,7 +41,7 @@ const { id, title, answer, tolerance = 0, percent = false, prompt = 'Answer', hi
 const render = (text: string) => (html ? text : renderInline(text));
 ---
 
-<section data-step data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance} data-percent={percent}>
+<section data-step role="group" aria-label={title ?? 'Question'} data-step-id={id} data-check data-answer={answer} data-tolerance={tolerance} data-percent={percent}>
   {title && <h2 class="step-title">{title}</h2>}
   <div class="step-body">
     <slot />
@@ -51,13 +51,14 @@ const render = (text: string) => (html ? text : renderInline(text));
       <label class="ask-label">
         <span set:html={render(prompt)} />
         <input
-          class="ask-input"
+          class="textbox ask-input"
           type="text"
           inputmode="decimal"
           enterkeyhint="done"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
+          maxlength={LONGEST_ANSWER}
           data-input
         />
       </label>

@@ -18,82 +18,73 @@ transformer: "Your model does one thing. It reads up to 64 characters and gives 
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import SamplerKnobsPlayground from '../../components/demos/SamplerKnobsPlayground.svelte';
 
 <Step title="It never picks">
 Here's your model, writing. Pick any letter in the text to see what else could have gone there.
 
-<SamplerKnobsPlayground client:visible />
+<SamplerKnobsPlayground client:visible show="letters" />
 
-The bars are the model's part. Every time, it gives all 65 characters a chance of coming next. The orange one is the one that got picked, and the model had no say in that. A few lines of code rolled some dice.
+The bars are the chances your model gave to the characters that could come next, all 65 of them, after a temperature of 0.8 has bent them a little. The orange one is the one that got picked, and your model didn't do that. A few lines of code rolled dice, loaded with those chances.
 
-Pick a letter in the middle of a word, then the first letter of a line. Halfway through a word it's often nearly sure. At the start of a line it could be almost anything.
+Pick a letter near the end of a long word, then the first letter of one. By the end of a word it's often nearly sure. At the start it could go a dozen ways.
 </Step>
 
-<Step title="Turn the temperature down">
-Take it down to 0.1 and read what you get.
-
-Ours wrote `The would the shall the shall be the shall be the will`. Before the scores become chances, each one is divided by the temperature, $\tau$:
-
-$$
-p_i = \frac{e^{z_i / \tau}}{\sum_j e^{z_j / \tau}}
-$$
-
-Dividing by 0.1 makes every score ten times bigger, and the gaps between them ten times wider. The favorite ends up with nearly all the chance, so it gets picked nearly every time. And if *the shall* is the likeliest thing to follow *the shall*, it never gets out again.
-</Step>
-
-<StepCheck
-  id="now-make-it-talk#two-logit-softmax-tau-half"
-  title="Work one out"
-  prompt="chance ="
-  answer={0.982}
-  tolerance={0.003}
-  hint="Divide both scores by the temperature first. After that, only the gap between them matters."
-  why="The scores turn into 10 and 6, so it's $\frac{1}{1 + e^{-4}}$. At a temperature of 1 it would have been 0.881."
-  mistakes={{
-    0.881: "That's the answer at a temperature of 1. Divide both scores by 0.5 before anything else.",
-    0.731: "That multiplies the scores by 0.5. Dividing by 0.5 doubles them.",
-    0.625: "That's 5 out of 8. Softmax raises $e$ to each score before it shares anything out.",
-  }}
+<StepChoice
+  id="now-make-it-talk#what-cold-writes"
+  title="Before you touch it"
+  single
+  hint="A low temperature makes the favorite win nearly every time. What does that do to a model that reads its own writing?"
+  why="The likeliest thing to follow *the shall* is *the shall*. Once the long shots are gone, there's nothing left to knock it out of a loop like that."
 >
-A tiny model knows two characters and gives them scores of 5 and 3. The temperature is 0.5. What chance does the first one get?
-</StepCheck>
+You're about to turn the temperature down from 0.8 to 0.1. What will your model write?
 
-<Step title="Turn it up">
-Now take it to 2.
+<Choice why="That's what you get from turning it up. Then the long shots come in.">Something close to random letters</Choice>
+<Choice correct>The same few words, over and over</Choice>
+<Choice why="The favorite is the safe pick for one letter. Pick the safe one every time and you get stuck.">Better Shakespeare than before</Choice>
+<Choice why="Its weights stay the same, so it knows just as much. But picking the favorite nearly every time makes a big difference to the page.">Much the same as before</Choice>
+</StepChoice>
 
-Ours wrote `Gulse,i, blUT; gyfelf;-wine-Eyir!`. Dividing by 2 halves the gaps, so the long shots come up far more often.
+<Step title="Turn the temperature">
+Take it down to 0.1 and see if you were right. Then go up to 2.
 
-One odd letter wouldn't do much harm. But your model reads its own writing. After `blUT;` it's looking at something it never saw in the plays, so its next guess is worse, and it goes downhill from there.
+<SamplerKnobsPlayground client:visible show="temperature" />
+
+At 0.1 ours wrote `The would the shall the shall be the shall be the will`. The scores get divided by the temperature before they turn into chances, so the gaps between them were ten times wider, and the favorite had nearly all the chance.
+
+At 2 it wrote `Gulse,i, blUT; gyfelf;-wine-Eyir!`. Now the gaps are half as wide, and the long shots come up far more often. One odd letter wouldn't do much harm. But your model reads its own writing. After `blUT;` it's looking at something it never saw in the plays, so its next guess is worse, and it goes downhill from there.
 
 Somewhere near 0.8 suits this model. That's our taste, so go and find yours.
 </Step>
 
-<Step title="Cut off the tail">
-There's another way to deal with long shots. Don't let them in. Press **Reset the knobs**, set top-k to 5, and look at a few letters. The gray ones can't come up any more. Then slide top-k all the way right to turn it off, set top-p to 0.9, and look at the same letters.
-
-**Top-k** keeps the 5 likeliest characters, and it's 5 wherever you look.
-
-**Top-p** keeps as few as it needs to hold 90% of the chance. Inside a word that's usually about 3, and for one letter in five it's only 1. At the start of a word it's around 15.
-
-That's the case for top-p. A fixed 5 is stingy when anything could come next, and generous when only one letter makes sense.
-</Step>
-
-<StepCheck
-  id="now-make-it-talk#top-p-keeps-how-many"
-  title="How many get through?"
-  prompt="It keeps"
-  answer={3}
-  hint="Add up the chances from the left, and stop as soon as you have enough."
-  why="$0.5 + 0.2$ is only 0.7, and the third one takes it to 0.85. Those three then share all of the chance between them, so the first goes from 0.5 up to about 0.59."
-  mistakes={{
-    2: "Those two hold 0.7, which isn't enough yet. It keeps going until it has at least 0.8.",
-    4: "The first three already hold 0.85, so it stops there.",
-    5: "That's all of them. It stops as soon as it holds 0.8.",
-  }}
+<StepChoice
+  id="now-make-it-talk#where-five-is-too-few"
+  title="Where five isn't enough"
+  single
+  hint="In which of these places couldn't you guess the next letter yourself?"
+  why="A word can start in a great many ways. In our model about 15 characters share the top 90% of the chance there, so a fixed five throws out most of them."
 >
-Five characters have chances of 0.5, 0.2, 0.15, 0.1 and 0.05. How many does top-p keep when it's set to 0.8?
-</StepCheck>
+With top-k at 5, only the five likeliest characters can come up, wherever your model is in the text. Where does that throw out the most that would have made sense?
+
+<Choice why="There's hardly anything to choose there. A `u` comes next, and it stays in.">After a `q`</Choice>
+<Choice correct>At the first letter of a word</Choice>
+<Choice why="By then the word has nearly decided itself, and five is more than it needs.">Near the end of a long word</Choice>
+<Choice why="In these plays a line break comes next nearly every time, and that stays in.">After a name in capitals and a colon</Choice>
+</StepChoice>
+
+<Step title="Cut off the tail">
+Another way to deal with long shots is not to let them in. Set top-k to 5 and look at a few letters. The gray ones can't come up any more.
+
+<SamplerKnobsPlayground client:visible show="cut" />
+
+Now slide top-k all the way right to turn it off, and set top-p to 0.9. The text starts over whenever you move a knob, so compare the same kinds of places, one inside a word and one at the start of a word.
+
+**Top-k** keeps 5 wherever you look. **Top-p** keeps as few as it needs to hold 90% of the chance. Inside a word that's usually 4 or fewer, and for about one letter in six it's only 1. At the start of a word it's around 15.
+
+A fixed 5 is stingy when anything could come next, and generous when only one letter makes sense. That's the case for top-p.
+</Step>
 
 <StepCheck
   id="now-make-it-talk#greedy-prob-mass-one"
@@ -104,11 +95,15 @@ Five characters have chances of 0.5, 0.2, 0.15, 0.1 and 0.05. How many does top-
   why="It's the only one left, so it gets all of the chance. This is called **greedy decoding**, and the temperature can't change it."
   mistakes={{ '1/65': "That's a fair pick among all 65. With top-k at 1, how many are left in the draw?" }}
 >
-Turn top-p off, set top-k to 1, and roll new dice a few times. The text doesn't change. What chance does the likeliest character have of being picked now?
+Turn top-p off and set top-k to 1. Now you can roll new dice as often as you like, and the text stays the same. What chance does the likeliest character have of being picked?
 </StepCheck>
 
 <Step title="Give it something to start from">
-Reset the knobs. Type `JULIET:` in the box at the top, and then your own name with a colon after it. It has never met you, but it knows what comes after a name and a colon, so you get a speech.
+Type `JULIET:` in the box and read what you get. Then clear the box and type your own name, with a colon after it.
+
+<SamplerKnobsPlayground client:visible show="start" />
+
+It has never met you, but it knows what comes after a name and a colon, so you get a speech.
 
 It isn't answering you. It reads the last 64 characters and carries on from there. A chatbot does the same with a much longer stretch of text, and it's had a lot more training on conversations, where the likeliest way to carry on is a reply.
 
@@ -116,7 +111,9 @@ It isn't answering you. It reads the last 64 characters and carries on from ther
 </Step>
 
 <Step title="Same dice, same words">
-Press **Roll new dice** and you get a different text. Press **First dice again** and the first one comes back, letter for letter, because the dice come out of a seed as well.
+Here's everything at once. Press **Roll new dice** and you get a different text. Press **First dice again** and the first one comes back, letter for letter, because the dice come out of a seed as well.
+
+<SamplerKnobsPlayground client:visible />
 
 So four things decide what you read: the weights, the start you gave it, the knobs, and the seed. When somebody shows you something wonderful a model wrote, it's fair to ask how many times they rolled.
 

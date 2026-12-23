@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import recorded from '../../lib/m18/reference-run.json';
-  import { Run } from '../../lib/m18/run.svelte';
   import { fileName, keepModel, savedModel, toFile } from '../../lib/m18/saved';
   import { COUNTING } from '../../lib/m18/text';
+  import { theRun as run } from '../../lib/m18/the-run.svelte';
   import { readSeed, RECIPE, type Recipe, type RunLog } from '../../lib/m18/train';
   import LossChart from '../m18/LossChart.svelte';
   import Pages from '../m18/Pages.svelte';
@@ -14,12 +14,13 @@
     { loss: COUNTING[1], name: 'counting pairs of letters' },
     { loss: COUNTING[2], name: 'counting threes', short: 'threes' },
     { loss: COUNTING[3], name: 'counting fours', short: 'fours' },
-  ];
+  ].map(({ loss, name, short = name }) => ({ loss, name: `${name}, ${loss.toFixed(2)}`, short: `${short}, ${loss.toFixed(2)}` }));
 
-  const run = new Run();
   let recipe = $state<Recipe>({ ...RECIPE });
   /** The run behind the model in this browser. */
   let earlier = $state.raw<RunLog | null>(null);
+  /** We have looked for one. Until then nobody can say that their model knows nothing. */
+  let hasLooked = $state(false);
   let kept = $state<Blob | null>(null);
   let saving = $state<'under way' | 'done' | 'refused'>('under way');
   let at = $state(0);
@@ -31,6 +32,12 @@
   const stops = $derived(shown?.stops ?? []);
   const changed = $derived(recipe.lr !== RECIPE.lr || recipe.steps !== RECIPE.steps || recipe.batch !== RECIPE.batch);
   const percent = $derived(Math.floor((100 * run.steps) / run.recipe.steps));
+  const label = $derived.by(() => {
+    if (!shown) return `The loss of a run we recorded. In ${count(recorded.loss.length)} steps it went from ${recorded.loss[0].toFixed(1)} down to ${lately(recorded.loss).toFixed(1)} on the text it trained on, and ${recorded.stops.at(-1)!.loss.toFixed(1)} on text it never saw.`;
+    // The list of losses grows in place, and only this says when.
+    void run.steps;
+    return `Loss over ${count(shown.loss.length)} steps of training, now ${run.phase === 'blownUp' ? 'not a number' : (shown.loss.at(-1)?.toFixed(2) ?? 'unknown')}`;
+  });
 
   $effect(() => {
     if (following) at = Math.max(0, stops.length - 1);
@@ -41,11 +48,13 @@
   $effect(() => {
     if (!title) title = document.title;
     document.title = run.busy ? `${percent}% trained` : title;
+    return () => (document.title = title);
   });
 
   onMount(() => {
     void savedModel().then((saved) => {
       if (run.phase === 'idle') earlier = saved?.run ?? null;
+      hasLooked = true;
     });
     return () => run.abandon();
   });
@@ -89,6 +98,10 @@
     return `About ${Math.round(seconds / 60)} minutes left.`;
   }
   const rate = (lr: number) => String(Number(lr.toPrecision(2)));
+  function look(stop: number): void {
+    at = stop;
+    following = stop === stops.length - 1;
+  }
   const recipeLine = ({ seed, steps }: Recipe, done: number) => `seed "${seed}", ${count(done)}${done < steps ? ` of ${count(steps)}` : ''} steps`;
 </script>
 
@@ -97,7 +110,7 @@
 <div class="widget">
   <div class="top">
     <LossChart
-      label={shown ? `Loss over ${count(shown.loss.length)} steps of training, now ${run.phase === 'blownUp' ? 'not a number' : (shown.loss.at(-1)?.toFixed(2) ?? 'unknown')}` : `The loss of a run we recorded. In ${count(recorded.loss.length)} steps it went from ${recorded.loss[0].toFixed(1)} down to ${lately(recorded.loss).toFixed(1)} on the text it trained on, and ${recorded.stops.at(-1)!.loss.toFixed(1)} on text it never saw.`}
+      {label}
       lines={[
         ...(isOurs ? [] : [{ values: recorded.loss, color: 'var(--site-fg-muted)', faint: true }]),
         ...(shown ? [{ values: shown.loss, color: 'var(--ink-sea)' }] : []),
@@ -106,6 +119,7 @@
       version={run.steps}
       dots={stops}
       chosen={at}
+      onpick={look}
       marks={MARKS}
     />
     <ul class="legend">
@@ -117,15 +131,15 @@
     </ul>
   </div>
 
-  {#if stops.length > 0 || run.writing}
-    <div class="written">
-      <Pages {stops} bind:at writing={following ? run.writing : ''} onslide={() => (following = at === stops.length - 1)} />
-    </div>
-  {:else}
-    <p class="empty">
-      {run.busy ? 'Its first page is on the way.' : 'Your model will write here. Right now it knows nothing, not even that words exist.'}
-    </p>
-  {/if}
+  <div class="written">
+    <Pages
+      {stops}
+      bind:at
+      growing={run.isWriting}
+      empty={run.busy ? 'Its first page is on the way.' : hasLooked ? 'Your model will write here. Right now it knows nothing, not even that words exist.' : ''}
+      onslide={() => look(at)}
+    />
+  </div>
 
   <div class="bottom">
     <p class="says" role="status">
@@ -146,7 +160,7 @@
       {/if}
     </p>
     {#if run.phase === 'running'}
-      <p class="says count">Step {count(run.steps)} of {count(run.recipe.steps)}. {timeLeft(run.secondsLeft)}</p>
+      <p class="says">Step <span class="count">{count(run.steps)}</span> of {count(run.recipe.steps)}. {timeLeft(run.secondsLeft)}</p>
     {/if}
 
     {#if run.busy}
@@ -170,6 +184,7 @@
         <button class="button plain" disabled={isSaving}>{shown ? 'Train another' : run.phase === 'failed' ? 'Start again' : 'Train it'}</button>
         {#if link}<a class="button quiet" {...link}>Download it</a>{/if}
       </form>
+      {#if changed}<p class="mine">The next run has your recipe: a learning rate of {rate(recipe.lr)}, {count(recipe.steps)} steps, and {recipe.batch} pieces of text per step.</p>{/if}
       <details>
         <summary>Change the recipe</summary>
         <div class="recipe">
@@ -222,18 +237,9 @@
   .line { width: 18px; height: 3px; border-radius: 2px; }
   .sea { background: var(--ink-sea); }
   .grey { background: var(--site-fg-muted); opacity: 0.55; }
-  .spot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-teal); }
-  .written, .empty { border-top: 1px solid var(--demo-card-border); background: var(--demo-stage); }
-  .empty {
-    display: grid;
-    min-height: 9rem;
-    margin: 0;
-    padding: 1.5rem;
-    place-items: center;
-    text-align: center;
-    text-wrap: balance;
-    color: var(--site-fg-muted);
-  }
+  .legend i { flex: none; }
+  .spot { width: 9px; height: 9px; margin-inline: 4.5px; border-radius: 50%; background: var(--ink-teal); }
+  .written { border-top: 1px solid var(--demo-card-border); background: var(--demo-stage); }
   .bottom {
     display: grid;
     gap: 0.75rem;
@@ -262,5 +268,6 @@
   summary { width: fit-content; cursor: pointer; font-weight: 600; color: var(--river); }
   .recipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); align-items: end; gap: 0.75rem 1.25rem; padding-top: 0.75rem; }
   .recipe .button { justify-self: start; }
-  .reads { margin: 1rem 0 0; font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .reads, .mine { margin: 0; font-size: 0.9375rem; color: var(--site-fg-muted); }
+  .reads { margin-top: 1rem; }
 </style>

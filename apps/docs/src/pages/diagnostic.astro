@@ -1,15 +1,23 @@
 ---
 /** The placement quiz. It runs in the browser, so it works without an account. */
 export const prerender = true;
+import 'katex/dist/katex.min.css';
 import '../styles/lesson.css';
 import Base from '../layouts/Base.astro';
 import Diagnostic from '../components/diagnostic/Diagnostic.svelte';
 import { loadCourse } from '../lib/course';
+import { ITEMS } from '../lib/diagnostic/items';
+import { renderInline } from '../lib/inline-markup';
 
 const course = await loadCourse();
 const modules = Object.fromEntries(course.modules.map((m) => [m.id, { title: m.title, href: m.href, first: { title: m.lessons[0].title, href: m.lessons[0].href } }]));
+const questions = ITEMS.map((it) => ({
+  ...it,
+  prompt: renderInline(it.prompt),
+  choices: it.choices.map(({ text, correct }) => ({ text: renderInline(text), correct })),
+}));
 ---
 
 <Base title="Find your level" description="Six to nine questions that find the right place to start in Tinker's math course. No account, no timer, no score.">
-  <Diagnostic client:load modules={modules} />
+  <Diagnostic client:load modules={modules} questions={questions} />
 </Base>

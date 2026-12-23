@@ -1,0 +1,21 @@
+---
+export const prerender = true;
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="That page broke" noindex>
+  <h1>That page broke.</h1>
+  <p>It's our fault, so try again in a minute. The lessons are made ahead of time, so those still open.</p>
+  <p class="go-on">
+    <button type="button" class="button go" data-again>Try again</button>
+    <a class="button plain" href="/lessons/">Go to the course</a>
+  </p>
+</Base>
+
+<script>
+  document.querySelector('[data-again]')!.addEventListener('click', () => location.reload());
+</script>
+
+<style>
+  p { max-width: 48ch; font-size: 1.125rem; }
+</style>

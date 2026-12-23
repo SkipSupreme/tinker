@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMistake, gradeNumber, readNumber } from './answer';
+import { findMistake, flipSign, gradeNumber, readNumber } from './answer';
 
 describe('readNumber', () => {
   it.each([
@@ -15,18 +15,28 @@ describe('readNumber', () => {
     ['x = 3', 3], ['x=-3', -3], ['  7  ', 7], ['1/√2', Math.SQRT1_2],
     ['(1/2)', 0.5], ['-(1/2)', -0.5], ['(-1/2)', -0.5], ['(3)/(4)', 0.75], ['(1 1/2)', 1.5], ['(2√3)/3', (2 * Math.sqrt(3)) / 3], ['1/(2π)', 1 / (2 * Math.PI)],
     ['75%', 0.75], ['0.75%', 0.0075], ['3/4%', 0.0075],
+    // The way Python writes a power, and the way a careful person does.
+    ['4.08*10**-3', 0.00408], ['4.08×10^(-3)', 0.00408], ['10**-3', 0.001], ['10^(-3)', 0.001], ['5 × 10 ** 3', 5000], ['1e+3', 1000],
+    ['124M', 124e6], ['124 million', 124e6], ['124.3 million', 124.3e6], ['1.5k', 1500], ['12K', 12000], ['175 billion', 175e9], ['175B', 175e9], ['3 thousand', 3000], ['-2 Million', -2e6],
+    // Whatever comes before the = is the question.
+    ['= 3', 3], ['≈ 0.08', 0.08], ['~0.08', 0.08], ['x≈3', 3], ['σ = 0.004', 0.004], ['d_k = 64', 64], ["f'(1) = 2", 2], ['P(A) = 1/2', 0.5], ['6 · 4 = 24', 24],
+    ['16×', 16], ['3 times', 3], ['3 ÷ 4', 0.75], ['2⋅π', 2 * Math.PI], ['0.75.', 0.75], ['3/4.', 0.75],
+    ["1'024", 1024], ['1’024', 1024], ['1_024', 1024], ['7.077.888', 7077888], ['3.456,5', 3456.5],
   ])('reads %s', (raw, value) => {
     expect(readNumber(raw)?.value).toBeCloseTo(value, 12);
   });
 
-  it.each([['0.001', 3], ['1e-3', 3], ['1.5×10^-2', 3], ['2e3', 0], ['7', 0], ['3/4', null], ['75%', 2], ['37.5%', 3], ['3/4%', null]])('knows how many decimals %s has', (raw, decimals) => {
+  it.each([['0.001', 3], ['1e-3', 3], ['1.5×10^-2', 3], ['2e3', 0], ['1.5k', 0], ['0.0015k', 1], ['10^0.5', null], ['7', 0], ['3/4', null], ['75%', 2], ['37.5%', 3], ['3/4%', null]])('knows how many decimals %s has', (raw, decimals) => {
     expect(readNumber(raw)?.decimals).toBe(decimals);
   });
 
   it.each([
     '', 'abc', '3/', '/4', '1.2.3', '--2', '2 + 3 × 4', '2+3', '3*4', '3 - 1', '2^3', '12 bits', '3/0', 'sqrt', '(3', '2 04', '2 0488', '1,000 000',
     // Not finished.
-    'e^', 'e^(2', 'e^x', '3*', '3·', '3×', '*π', '()', '(1/2', '1/2)',
+    'e^', 'e^(2', 'e^x', '3*', '3·', '*π', '()', '(1/2', '1/2)', '10^', '5×10^', '5*10', '10^2 × 10^1', '1 1/2/3', 'x =', '=', '~', 'x ≠ 3',
+    // A small m or b could be anything.
+    '5m', '3b', '256 MB', '3kg', '2x',
+    '('.repeat(3999), `${'('.repeat(1999)}1${')'.repeat(1999)}`, '1'.repeat(65),
     // An angle in degrees is some other number of radians, and no question asks for degrees.
     '1.0472°', '45°',
   ])('does not read %s', (raw) => {
@@ -43,7 +53,8 @@ describe('gradeNumber', () => {
     ['500', 5, 0, 'wrong'],
     // An exact answer has no neighbors.
     ['4.01', 4, 0, 'close'], ['0.99', 1, 0, 'close'], ['4.00', 4, 0, 'right'], ['3', 4, 0, 'wrong'],
-    // Half the world writes 1.835 as 1,835, and an iPhone there has no other key.
+    // Half the world writes 1.835 as 1,835, and an iPhone there has no other key. The rest of the reply has to know that too.
+    ['-2,079', 2.079, 0.01, 'wrong-sign'], ['0,7', 0.693147, 0.0001, 'close'], ['1,8', 1.83541, 0.0001, 'rounded'], ['1.835', 1835, 0, 'right'], ['1.000', 1, 0, 'right'],
     ['1,835', 1.835, 0.005, 'right'], ['1,835', 1835, 0, 'right'], ['1,835', 2, 0.01, 'wrong'], ['1,000', 1, 0, 'wrong'], ['1,500e1', 15, 0, 'right'], ['1,500e1', 15000, 0, 'right'],
     // Three quarters of π, whichever way they mean the slash.
     ['3/4π', 2.35619, 0.001, 'right'], ['3/4*π', 2.35619, 0.001, 'right'], ['3π/4', 2.35619, 0.001, 'right'], ['1/2π', 0.159155, 0.001, 'right'], ['3/(4π)', 2.35619, 0.001, 'wrong'],
@@ -53,9 +64,16 @@ describe('gradeNumber', () => {
     ['255', 256, 0, 'wrong'], ['2', 1, 0, 'wrong'], ['-1', 1, 0, 'wrong-sign'], ['2100', 2048, 20, 'close'], ['255.4', 256, 0, 'close'],
     // A percent sign divides by 100, whatever the answer is.
     ['0.75%', 0.75, 0, 'wrong'], ['3%', 3, 0, 'wrong'], ['625%', 625, 0, 'wrong'], ['300%', 3, 0, 'right'],
-    ['9', 4, 0, 'wrong'], ['1', -1, 0, 'wrong-sign'], ['hello', 4, 0, 'unreadable'], ['0', 0, 0, 'right'], ['0.01', 0.0067, 0.0001, 'wrong'],
+    ['9', 4, 0, 'wrong'], ['1', -1, 0, 'wrong-sign'], ['hello', 4, 0, 'unreadable'], ['4 bits', 4, 0, 'has-words'], ['256 MB', 256, 0, 'has-words'], ['45°', 0.785, 0.001, 'has-words'], ['2x', 2, 0, 'has-words'], ['4 4', 4, 0, 'unreadable'], ['0', 0, 0, 'right'], ['0.01', 0.0067, 0.0001, 'wrong'],
   ])('%s for %d (within %d) is %s', (raw, answer, tolerance, grade) => {
     expect(gradeNumber(raw, { answer, tolerance })).toBe(grade);
+  });
+
+  it('does not take a listed mistake for a rounding of the answer', () => {
+    const decay = { answer: 0.9999, tolerance: 0, mistakes: [1] };
+    expect(['1', '1.0', '1.00', '1.000'].map((raw) => gradeNumber(raw, decay))).toEqual(['close', 'close', 'close', 'close']);
+    expect(gradeNumber('0.9999', decay)).toBe('right');
+    expect(gradeNumber('3.00', { answer: 2.9957, tolerance: 0, mistakes: [1] })).toBe('right');
   });
 
   it.each([['37.5', 'right'], ['37.5%', 'right'], ['75/2', 'right'], ['0.375', 'wrong'], ['3750%', 'wrong'], ['0.375%', 'wrong'], ['-37.5%', 'wrong-sign']])('%s is %s where 37.5%% is asked for', (raw, grade) => {
@@ -73,7 +91,15 @@ describe('findMistake', () => {
     // Read with its percent sign, like everything else.
     ['75%', 4, 0, [0.75], 0.75], ['0.75%', 4, 0, [0.75], null],
     ['hello', 5, 0, [0], null],
+    // With a decimal comma it is the same mistake.
+    ['4,328', 2.079, 0.01, [4.328], 4.328], ['2,773', 0.693, 0.001, [2.773], 2.773], ['4,328', 2.079, 0.01, [4328, 4.328], 4328],
   ])('%s for %d (within %d) among %j is %s', (raw, answer, tolerance, known, found) => {
     expect(findMistake(raw, { answer, tolerance }, known)).toBe(found);
+  });
+});
+
+describe('flipSign', () => {
+  it.each([['3', '-3'], ['-3', '3'], ['−3', '3'], ['–3', '3'], ['+3', '-3'], ['', '-'], ['-', ''], ['x = 3', 'x = -3'], ['x = -3', 'x = 3'], ['1/2', '-1/2'], ['5×10^-3', '-5×10^-3']])('turns %j into %j', (raw, flipped) => {
+    expect(flipSign(raw)).toBe(flipped);
   });
 });

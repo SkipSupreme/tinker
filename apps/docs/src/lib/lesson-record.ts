@@ -8,23 +8,32 @@ export interface LessonRecord {
   restarts: number;
   /** The names of the steps they have done since the last time. */
   steps: string[];
+  /** Done before anybody signed in. Then `restarts` is a count of its own, and says nothing about the account's. */
+  guest?: true;
 }
+
+/** Far more than a lesson has, with the names that its steps used to have. The account doesn't keep more. */
+export const MOST_STEPS = 100;
 
 export const newRecord = (now: number): LessonRecord => ({ firstSeen: now, lastSeen: now, finished: null, restarts: 0, steps: [] });
 
 /**
  * What two devices know between them. It doesn't matter which comes first, or how
- * often. A step done before the lesson was started over doesn't count any more.
+ * often. A step done before the lesson was started over doesn't count any more. What
+ * somebody did before signing in always counts, on top of what their account has.
  */
 export function mergeLessons(a: LessonRecord, b: LessonRecord): LessonRecord {
-  const restarts = Math.max(a.restarts, b.restarts);
-  const steps = [a, b].flatMap((r) => (r.restarts === restarts ? r.steps : []));
+  const guest = a.guest && b.guest;
+  const counts = [a, b].filter((r) => guest || !r.guest);
+  const restarts = Math.max(...counts.map((r) => r.restarts));
+  const steps = [a, b].flatMap((r) => (r.restarts === restarts || !counts.includes(r) ? r.steps : []));
   return {
     firstSeen: Math.min(a.firstSeen, b.firstSeen),
     lastSeen: Math.max(a.lastSeen, b.lastSeen),
     finished: a.finished !== null && b.finished !== null ? Math.min(a.finished, b.finished) : (a.finished ?? b.finished),
     restarts,
-    steps: [...new Set(steps)].sort(),
+    steps: [...new Set(steps)].sort().slice(0, MOST_STEPS),
+    ...(guest && { guest }),
   };
 }
 
@@ -39,4 +48,4 @@ export function withStep(r: LessonRecord, name: string, names: readonly string[]
   return { ...after, finished: r.finished ?? (stepsDone(after, names).every(Boolean) ? now : null) };
 }
 
-export const startedOver = (r: LessonRecord): LessonRecord => ({ ...r, restarts: r.restarts + 1, steps: [] });
+export const startedOver = ({ guest: _, ...r }: LessonRecord): LessonRecord => ({ ...r, restarts: r.restarts + 1, steps: [] });

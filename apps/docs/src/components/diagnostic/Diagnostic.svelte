@@ -1,18 +1,25 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { createSession, nextItem, recordAnswer, result, type DiagnosticSession, type PlacementResult } from '../../lib/diagnostic/engine';
-  import { ITEMS } from '../../lib/diagnostic/items';
+  import type { DiagnosticItem } from '../../lib/diagnostic/items';
   import { COURSE } from '../../lib/course-id';
+  import { radioAfter } from '../../lib/radios';
   import { play } from '../../lib/sound';
   import { flush } from '../../lib/sync';
   import { write } from '../../lib/work';
   import DiagnosticResult, { type Modules } from './DiagnosticResult.svelte';
 
-  const { modules }: { modules: Modules } = $props();
+  interface Props {
+    modules: Modules;
+    /** With their text as HTML. */
+    questions: DiagnosticItem[];
+  }
+  const { modules, questions }: Props = $props();
 
   let session = $state<DiagnosticSession | null>(null);
   let picked = $state<number | null>(null);
   let heading: HTMLHeadingElement | undefined = $state();
+  const options: HTMLButtonElement[] = $state([]);
 
   const question = $derived(session && nextItem(session));
   const placement = $derived(session?.done ? result(session) : null);
@@ -35,16 +42,26 @@
 
   function start() {
     // The options are written right answer first, so they are shuffled too.
-    session = createSession(shuffle(ITEMS).map((it) => ({ ...it, choices: shuffle(it.choices) })));
+    session = createSession(shuffle(questions).map((it) => ({ ...it, choices: shuffle(it.choices) })));
     picked = null;
     void focusHeading();
+  }
+
+  function pick(i: number) {
+    picked = i;
+    play('tick');
+  }
+  function onkeydown(e: KeyboardEvent, at: number) {
+    const to = radioAfter(e, at, question!.choices.length);
+    if (to === null) return;
+    pick(to);
+    options[to].focus();
   }
 
   function answer(correct: boolean) {
     if (!session || !question) return;
     session = recordAnswer(session, question, correct);
     picked = null;
-    play('tick');
     if (session.done) save(result(session));
     void focusHeading();
   }
@@ -61,35 +78,39 @@
     });
     void flush();
   }
-
-  function onkeydown(e: KeyboardEvent) {
-    if (!question || e.metaKey || e.ctrlKey || e.altKey) return;
-    const n = Number(e.key);
-    if (n >= 1 && n <= question.choices.length) picked = n - 1;
-  }
 </script>
-
-<svelte:window {onkeydown} />
 
 <div class="quiz">
   {#if placement}
     <DiagnosticResult result={placement} {modules} onretake={start} bind:heading />
   {:else if question && session}
     <p class="count">Question {session.answered.length + 1}</p>
-    <h1 class="question" tabindex="-1" bind:this={heading}>{question.prompt}</h1>
     <form
+      class="question-panel"
       data-single="true"
       onsubmit={(e) => {
         e.preventDefault();
         if (picked !== null) answer(!!question.choices[picked].correct);
       }}
     >
-      {#each question.choices as choice, i (choice.text)}
-        <button type="button" class="option" aria-pressed={picked === i} onclick={() => (picked = i)}>
-          <span class="option-mark" aria-hidden="true"></span>
-          <span class="option-text">{choice.text}</span>
-        </button>
-      {/each}
+      <h1 id="quiz-question" tabindex="-1" bind:this={heading}>{@html question.prompt}</h1>
+      <div role="radiogroup" aria-labelledby="quiz-question">
+        {#each question.choices as choice, i (choice.text)}
+          <button
+            type="button"
+            class="option"
+            role="radio"
+            aria-checked={picked === i}
+            tabindex={i === (picked ?? 0) ? 0 : -1}
+            bind:this={options[i]}
+            onclick={() => pick(i)}
+            onkeydown={(e) => onkeydown(e, i)}
+          >
+            <span class="option-mark" aria-hidden="true"></span>
+            <span class="option-text">{@html choice.text}</span>
+          </button>
+        {/each}
+      </div>
       <div class="go-on">
         <button class="button go" disabled={picked === null}>Next</button>
         <button type="button" class="button quiet" onclick={() => answer(false)}>I don't know this one</button>
@@ -104,16 +125,24 @@
     <p class="lede">If you don't know one, say so. A lucky guess only lands you somewhere too hard.</p>
     <div class="go-on">
       <button type="button" class="button go" onclick={start}>Start the quiz</button>
-      <a class="button plain" href="/lessons">Show me the course instead</a>
+      <a class="button plain" href="/lessons/">Go to the course instead</a>
     </div>
   {/if}
 </div>
 
 <style>
   .quiz { max-width: 42rem; margin: 0 auto; }
-  h1 { font-weight: 700; outline: none; }
-  .question { margin: 0 0 1.5rem; font-size: clamp(1.4rem, 4vw, 1.9rem); line-height: 1.3; letter-spacing: -0.01em; }
-  .count { margin: 0 0 0.5rem; color: var(--site-fg-muted); }
+  h1 { outline: none; }
+  .count { margin: 0 0 0.75rem; color: var(--site-fg-muted); }
+  /* A question looks like the ones in lessons. */
+  .question-panel h1 {
+    margin: 0 0 1.25rem;
+    font-family: var(--font-body);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: 0;
+  }
+  .question-panel .go-on { align-items: center; gap: 0.75rem 1.5rem; margin-top: 1.25rem; }
   .lede { max-width: 56ch; font-size: 1.125rem; }
-  .go-on { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-top: 1.75rem; }
 </style>

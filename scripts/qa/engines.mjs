@@ -165,10 +165,10 @@ async function look(browser, judge, target) {
       }
       await move(start);
     }
-    const options = root.locator('button[aria-pressed]:enabled:visible');
+    const options = root.locator('button:is([aria-pressed], [aria-checked]):enabled:visible');
     for (let i = 0; i < Math.min(OPTIONS_AT_MOST, await options.count()); i++) {
       const option = options.nth(i);
-      if ((await option.getAttribute('aria-pressed')) === 'true') continue;
+      if (await option.evaluate((el) => (el.ariaPressed ?? el.ariaChecked) === 'true')) continue;
       // innerText depends on where lines break inside a formula, which is not the same in both.
       const label = await option.evaluate((el) => {
         const plain = el.cloneNode(true);

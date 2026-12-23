@@ -18,13 +18,16 @@ const everyone = readers === 1 ? 'one person' : `${readers} people`;
 <Base title="Write an email" noindex>
   <p><a href="/admin">Admin</a></p>
   <h1>Write an email</h1>
-  <p>It goes to {everyone} who asked to hear about new courses. Send it to yourself first. An unsubscribe link is added at the bottom.</p>
+  <p>
+    {readers === 0 ? 'Nobody has asked for these emails yet, so you can only send it to yourself.' : `It goes to ${everyone} who asked to hear about new courses. Send it to yourself first.`}
+    An unsubscribe link is added at the bottom.
+  </p>
   <form method="post" data-form>
-    <label>Subject <input name="subject" type="text" required maxlength="200" /></label>
-    <label>Body, as HTML <textarea name="body" rows="14" required placeholder="<p>There is a new course.</p>"></textarea></label>
+    <label>Subject <input class="textbox" name="subject" type="text" required maxlength="200" /></label>
+    <label>Body, as HTML <textarea class="textbox" name="body" rows="14" required placeholder="<p>There is a new course.</p>"></textarea></label>
     <div class="end">
       <button class="button plain" value="me">Send it to me</button>
-      <button class="button plain" value="all">Send it to {everyone}</button>
+      {readers > 0 && <button class="button plain" value="all">Send it to {everyone}</button>}
     </div>
     <p role="status" data-status></p>
   </form>
@@ -74,17 +77,9 @@ const everyone = readers === 1 ? 'one person' : `${readers} people`;
 </script>
 
 <style>
-  h1 { margin: 0.5rem 0; font-weight: 700; }
+  h1 { margin: 0.5rem 0; }
   form { display: grid; gap: 1.1rem; max-width: 42rem; }
   label { display: grid; gap: 0.35rem; font-weight: 600; }
-  input, textarea {
-    padding: 0.7rem 0.9rem;
-    border: 1.5px solid var(--input-border);
-    border-radius: var(--radius-md);
-    background: var(--input-bg);
-    color: var(--site-fg);
-    font-weight: 400;
-  }
   textarea { font-family: var(--font-mono); font-size: 0.9rem; }
   .end { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 </style>

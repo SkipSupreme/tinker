@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { requireSession, requireCsrf, jsonError, jsonOk } from '../../../../server/middleware';
 import { checkRateLimit } from '../../../../server/ratelimit';
-import { upsertKeyIdea, getKeyIdea, KEY_IDEA_MAX_LEN } from '../../../../server/key-ideas';
+import { getKeyIdea, KEY_IDEA_MAX_LEN, saveKeyIdea } from '../../../../server/key-ideas';
 import { getEnv } from '../../../../server/env';
 import { withApiErrors } from '../../../../server/lesson-slugs';
 import { loadModuleOrder } from '../../../../server/module-order';
@@ -12,10 +12,11 @@ export const prerender = false;
 const Body = z.object({
   // Empty takes it back.
   text: z.string().trim().max(KEY_IDEA_MAX_LEN),
+  /** How long ago they wrote it, in ms. */
+  ago: z.number().int().min(0).max(8.64e15).default(0),
 });
 
-// Save (overwrite) the learner's key idea for a module. PUT, not POST: there
-// is one key idea per (user, module), so this replaces a single resource.
+/** Saves the learner's one idea for a module. Answers with the one the account has now, which is the newest. */
 export const PUT: APIRoute = async ({ request, params }) => {
   const env = getEnv();
   const csrf = requireCsrf(request);
@@ -50,8 +51,9 @@ export const PUT: APIRoute = async ({ request, params }) => {
     // layer, which can throw on a cold Worker.
     const order = await loadModuleOrder();
     if (!order.has(moduleSlug)) return jsonError(404, 'unknown_module', 'Unknown module slug');
-    const r = await upsertKeyIdea(ctx.db, ctx.session.user.id, moduleSlug, parsed.data.text);
-    return jsonOk({ text: parsed.data.text, updatedAt: r.updatedAt.toISOString() });
+    const { text, ago } = parsed.data;
+    const r = await saveKeyIdea(ctx.db, ctx.session.user.id, moduleSlug, text, new Date(Date.now() - ago));
+    return jsonOk({ text: r.text, updatedAt: r.updatedAt.toISOString() });
   });
 };
 

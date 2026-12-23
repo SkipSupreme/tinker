@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as me from '../../src/pages/api/me/index';
 import * as state from '../../src/pages/api/me/state';
@@ -17,6 +18,20 @@ function everything(): string {
   return JSON.stringify(tables.map((t) => [t, db.sqlite.prepare(`select * from "${t}"`).all()]));
 }
 
+/** Puts a row about somebody in every table that can have one, so that a new table is in here from its first day. */
+function fillEveryTable(id: string): string[] {
+  const all = (sql: string) => db.sqlite.prepare(sql).all() as Record<string, string | number | null>[];
+  return all("select name from sqlite_master where type = 'table'").flatMap(({ name: table }) => {
+    const whose = all(`pragma foreign_key_list("${table}")`).find((k) => k.table === 'user')?.from;
+    if (!whose) return [];
+    const columns = all(`pragma table_info("${table}")`).filter((c) => c.name === whose || c.pk || (c.notnull && c.dflt_value === null));
+    const values = columns.map((c) => (c.name === whose ? id : String(c.type).toLowerCase() === 'text' ? 'x' : 1));
+    db.sqlite.prepare(`insert or ignore into "${table}" (${columns.map((c) => `"${c.name}"`)}) values (${columns.map(() => '?')})`).run(...values);
+    expect(JSON.stringify(all(`select * from "${table}"`)), String(table)).toContain(id);
+    return [String(table)];
+  });
+}
+
 /** Ada has sent a newsletter, has asked for a reset link, and has used the site enough to be counted. */
 async function meetAda() {
   const ada = browser(db);
@@ -33,13 +48,14 @@ it('deletes everything about someone, even if they have sent a newsletter', asyn
   const bob = browser(db);
   await bob.signUp('bob@example.com', 'correcthorse1');
   const { ada, id } = await meetAda();
+  expect(fillEveryTable(id).length).toBeGreaterThan(8);
 
   expect((await ada.call(me, 'DELETE', '/api/me', { as: id })).status).toBe(204);
 
   expect(ada.cookie()).not.toContain('session_token');
   expect(await ada.whoami()).toBeNull();
   expect(await bob.whoami()).toBe('bob@example.com');
-  expect(await db.client.select().from(emailDrop)).toMatchObject([{ id: 'news', sentByUserId: null }]);
+  expect(await db.client.select().from(emailDrop).where(eq(emailDrop.id, 'news'))).toMatchObject([{ sentByUserId: null }]);
   expect(everything()).not.toContain(id);
   expect(everything()).not.toContain('ada@example.com');
 });

@@ -4,7 +4,7 @@
 //
 // One workgroup per position p ∈ [0, T). Thread k sums dEmb[i, k] over all i
 // with (i mod T) == p, equivalently i ∈ {p, p+T, p+2T, …, p+(B-1)T}.
-// Each WG owns a unique output row → no cross-WG races, no atomics needed.
+// Each workgroup has an output row to itself, and one thread per channel, so d ≤ 64.
 
 const WG: u32 = 64u;
 

@@ -63,6 +63,17 @@ describe('recordAnswer', () => {
     expect(new Set(due).size).toBe(4);
   });
 
+  it('stops writing tries down when there are more than anybody makes by hand', async () => {
+    await record();
+    const [first] = await attempts();
+    db.sqlite.prepare("update step_check set attempt_no = 200 where id = ?").run(first.id);
+    await record({ answeredAt: inDays(1) });
+    expect(await attempts()).toHaveLength(1);
+    expect(await cardOf()).toMatchObject({ reps: 1 });
+    await record({}, { user: OTHER });
+    expect(await attempts()).toHaveLength(2);
+  });
+
   it('keeps every learner apart', async () => {
     await record();
     await record({}, { user: OTHER });

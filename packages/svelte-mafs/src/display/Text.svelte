@@ -17,7 +17,7 @@
 
   const { x, y, latex, size = 14, color = colors.fg }: Props = $props();
 
-  const MIN_SIZE_PX = 11;
+  const MIN_SIZE_PX = 12;
   const ctx = getCoordContext();
 
   // throwOnError: false turns a bad formula into visible red markup instead of

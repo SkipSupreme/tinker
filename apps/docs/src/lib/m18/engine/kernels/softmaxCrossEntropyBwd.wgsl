@@ -4,9 +4,9 @@
 //   Math   : dlogits[i, v] = (softmax(logits[i])[v] − 1[v == targets[i]]) / rows.
 // One workgroup per row; one thread per vocab entry. WG size 64 strides over V
 // when V > 64 (here V=65, so a single stride is enough).
-// Computes the loss accumulator on the side: each WG writes
+// Works out the loss on the side. Each workgroup writes
 //   loss[r] = log Σ_v exp(z_v − maxz) + (maxz − z_target).
-// The driver mean-reduces loss[] on the CPU side.
+// JavaScript averages those.
 
 const WG: u32 = 64u;
 
@@ -21,8 +21,7 @@ var<workgroup> sumScratch: array<f32, WG>;
 var<workgroup> logSum: f32;
 var<workgroup> rowMax: f32;
 
-// 'target' is a reserved word in WGSL (texture sampling target etc.); use
-// 'tgt' here to avoid the parser rejecting the line.
+// 'target' is a reserved word in WGSL, so this is 'tgt'.
 
 fn wgMax(local: u32, val: f32) -> f32 {
   mxScratch[local] = val;

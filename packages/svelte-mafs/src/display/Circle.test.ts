@@ -25,8 +25,8 @@ describe("<Circle>", () => {
   });
 
   it("accepts a custom stroke color via `color`", () => {
-    const el = getCircle({ center: [0, 0], radius: 1, color: "purple" });
-    expect(el.getAttribute("stroke")).toBe("purple");
+    const el = getCircle({ center: [0, 0], radius: 1, color: "teal" });
+    expect(el.getAttribute("stroke")).toBe("teal");
   });
 
   it("uses non-scaling-stroke so weight stays pixel-fixed under zoom", () => {

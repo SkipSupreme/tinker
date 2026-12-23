@@ -30,13 +30,13 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
-const known = { firstSeen: 1, lastSeen: 3, finished: 2, restarts: 0, steps: ['a'] };
+const known = { firstSeen: Date.UTC(2026, 4, 1), lastSeen: Date.UTC(2026, 4, 3), finished: Date.UTC(2026, 4, 2), restarts: 0, steps: ['a'] };
 const answer = (over: object = {}) => ({ id: 'an-answer', step_id: STEP, answer: '1', rating: 'good', ago: 0, review: false, ...over });
 const theState = async (): Promise<{ lessons: object; placement: unknown }> => (await ada.call(state, 'GET', '/api/me/state')).json();
 
 it('gives back the progress and the placement it was sent', async () => {
   expect(await theState()).toEqual({ lessons: {}, placement: null });
-  expect((await ada.call(progress, 'POST', '/api/progress', { as: id, body: { lessons: [{ slug: LESSON, ...known }] } })).status).toBe(204);
+  expect((await ada.call(progress, 'POST', '/api/progress', { as: id, body: { lessons: [{ slug: LESSON, ...known }] } })).status).toBe(200);
   const quiz = { course_slug: 'ml-math', entry_module: 'm1', entry_level: 1, items_answered: 4, strands: [], frontier: { lo: 0, hi: 1 }, taken_at: '2026-05-01T12:00:00.000Z' };
   expect((await ada.call(placement, 'POST', '/api/placement', { as: id, body: quiz })).status).toBe(204);
   expect(await theState()).toEqual({ lessons: { [LESSON]: known }, placement: { entry_module: 'm1', taken_at: quiz.taken_at } });
@@ -45,7 +45,11 @@ it('gives back the progress and the placement it was sent', async () => {
 
 it('keeps the good rows when others are unreadable, unknown or unfinished lessons', async () => {
   const lessons = [{ slug: 'gone', ...known }, { slug: 'not-yet', ...known }, { slug: LESSON, lastSeen: 'yesterday' }, null, { slug: LESSON, ...known }];
-  expect((await ada.call(progress, 'POST', '/api/progress', { as: id, body: { lessons } })).status).toBe(204);
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const res = await ada.call(progress, 'POST', '/api/progress', { as: id, body: { lessons } });
+  expect(await res.json()).toEqual({ misread: [LESSON] });
+  expect(said).toHaveBeenCalledOnce();
+  said.mockRestore();
   expect((await theState()).lessons).toEqual({ [LESSON]: known });
 });
 
@@ -53,6 +57,15 @@ it('records an answer once, however often it is sent', async () => {
   for (let i = 0; i < 2; i++) expect((await ada.call(answers, 'POST', '/api/steps/answer', { as: id, body: answer() })).status).toBe(204);
   expect(await db.client.select().from(stepCheck)).toHaveLength(1);
   expect((await ada.call(answers, 'POST', '/api/steps/answer', { as: id, body: answer({ id: 'another-one', step_id: 'gone#question' }) })).status).toBe(404);
+});
+
+it('asks a page from before December 2026 to hold on to its answers, and refuses anything else it cannot read', async () => {
+  const old = { step_id: STEP, lesson_slug: LESSON, module_slug: 'm1', answer: '1', is_correct: true, rating: 'good' };
+  const send = async (body: object) => (await ada.call(answers, 'POST', '/api/steps/answer', { as: id, body })).status;
+  expect(await send(old)).toBe(503);
+  expect(await send(answer({ answer: 'x'.repeat(65) }))).toBe(400);
+  expect(await send(answer({ rating: 'great' }))).toBe(400);
+  expect(await db.client.select().from(stepCheck)).toEqual([]);
 });
 
 it('takes an answer that has waited since before its question was renamed', async () => {
@@ -66,10 +79,14 @@ it('takes an answer that has waited since before its question was renamed', asyn
 it('keeps one takeaway for each module, and an empty one takes it back', async () => {
   const about = { as: id, params: { moduleSlug: 'm1' } };
   const now = async () => ((await (await ada.call(ideas, 'GET', '/api/modules/m1/key-idea', about)).json()) as { text: string }).text;
+  const save = async (text: string, ago = 0) => ((await (await ada.call(ideas, 'PUT', '/api/modules/m1/key-idea', { ...about, body: { text, ago } })).json()) as { text: string }).text;
   for (const text of ['Do the same to both sides.', 'Whatever you do to one side, do to the other.', '']) {
-    expect((await ada.call(ideas, 'PUT', '/api/modules/m1/key-idea', { ...about, body: { text } })).status).toBe(200);
+    expect(await save(text)).toBe(text);
     expect(await now()).toBe(text);
   }
+  // Written on a phone an hour ago, and only sent now.
+  expect(await save('From the train.', 3_600_000)).toBe('');
+  expect(await now()).toBe('');
 });
 
 // Two people share a computer, and one signs in while the other's page is still open.

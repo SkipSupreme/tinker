@@ -1,11 +1,10 @@
-// CPU-twin sanity tests. These pin the math of the reference implementations
-// the WGSL kernels must match. The /dev/m18-forward/ page does the in-browser
-// WGSL-vs-twin comparison live; these tests pin the twin itself.
+// The arithmetic that the shaders have to match, checked by hand. The shaders need
+// a GPU, so scripts/m18/check-engine.mjs is what checks them against this.
 
 import { describe, expect, it } from 'vitest';
 import type { F32 } from './twins';
 import {
-  embeddingGather, layerNorm, matmul, causalSdpa, residualAdd, gelu, softmax, unembedding,
+  embeddingGather, layerNorm, matmul, causalSdpa, residualAdd, gelu, unembedding,
   matmulBwdA, matmulBwdB, softmaxCrossEntropyBwd, crossEntropyLoss, geluBwd,
   layerNormBwd, causalSdpaBwd, embeddingBwd, gradClipScale, adamwStep,
 } from './twins';
@@ -83,13 +82,20 @@ describe('matmul', () => {
 });
 
 describe('causalSdpa', () => {
-  it('has rows of attention weights that each sum to 1 (stress test)', () => {
+  it('shares out exactly 1 among the places it may look at', () => {
     const B = 1, T = 4, d = 8, nHead = 2;
-    const qkv = new Float32Array(B * T * 3 * d);
-    for (let i = 0; i < qkv.length; i++) qkv[i] = Math.random() - 0.5;
+    const qkv = Float32Array.from({ length: B * T * 3 * d }, () => Math.random() - 0.5);
+    // With the identity for V in both heads, what comes out is the weights themselves.
+    for (let t = 0; t < T; t++) for (let k = 0; k < d; k++) qkv[t * 3 * d + 2 * d + k] = Number(k % T === t);
     const out = causalSdpa(qkv, B, T, d, nHead);
-    expect(out.length).toBe(B * T * d);
-    expect(out.every(Number.isFinite)).toBe(true);
+    for (let t = 0; t < T; t++) {
+      for (let h = 0; h < nHead; h++) {
+        const weights = [...out.slice(t * d + h * T, t * d + (h + 1) * T)];
+        expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1, 5);
+        expect(weights.slice(0, t + 1).every((w) => w > 0)).toBe(true);
+        expect(weights.slice(t + 1).every((w) => w === 0)).toBe(true);
+      }
+    }
   });
 
   it('first query position attends only to itself (causal mask)', () => {
@@ -105,7 +111,7 @@ describe('causalSdpa', () => {
   });
 });
 
-describe('residualAdd + gelu + softmax', () => {
+describe('residualAdd and gelu', () => {
   it('residualAdd is elementwise sum', () => {
     const a = f32([1, 2, 3]); const b = f32([10, 20, 30]);
     expect(Array.from(residualAdd(a, b))).toEqual([11, 22, 33]);
@@ -120,18 +126,6 @@ describe('residualAdd + gelu + softmax', () => {
     expect(y[1]).toBeLessThan(y[2]);
     // Spot-check the tanh-approx: gelu(1) ≈ 0.84119 within 5e-3.
     expect(y[3]).toBeCloseTo(0.8411, 3);
-  });
-
-  it('softmax produces probabilities summing to 1', () => {
-    const rows = 4, cols = 7;
-    const x = new Float32Array(rows * cols);
-    for (let i = 0; i < x.length; i++) x[i] = Math.random() * 10;
-    const p = softmax(x, rows, cols);
-    for (let r = 0; r < rows; r++) {
-      let s = 0; for (let c = 0; c < cols; c++) s += p[r * cols + c];
-      expect(s).toBeCloseTo(1, 6);
-      for (let c = 0; c < cols; c++) expect(p[r * cols + c]).toBeGreaterThanOrEqual(0);
-    }
   });
 });
 

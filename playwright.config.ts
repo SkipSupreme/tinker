@@ -70,7 +70,8 @@ export default defineConfig({
     : {
         command: "node scripts/qa/serve.mjs",
         url: BASE_URL,
-        reuseExistingServer: !process.env.CI,
+        // One that is still up may have an older build. To test that one, set BASE_URL.
+        reuseExistingServer: false,
         // It throws its database away when it's asked to stop.
         gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
         timeout: 120_000,

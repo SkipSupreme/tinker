@@ -3,7 +3,7 @@
 //   node scripts/qa/account.mjs [--base URL] [--browser webkit] [--shots DIR]
 // The address is on example.com, which can't belong to anyone, and the account
 // is deleted at the end even when a check fails. Against serve.mjs it also skips
-// ahead to the day the first questions come back, and reviews them.
+// ahead to the day the first questions come back, and breaks a page on purpose.
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { tick } from './exercise.mjs';
 import { answer, finishLesson } from './learner.mjs';
-import { launch, picture } from './run.mjs';
+import { launch, onException, picture } from './run.mjs';
 
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { base: str, browser: str, shots: str } });
@@ -37,7 +37,7 @@ async function device(name, viewport, theme) {
   page.setDefaultNavigationTimeout(30_000);
   await page.addInitScript(probe);
   // That's how WebKit puts it when a request is dropped because the page was left. Ours never go to another site.
-  page.on('pageerror', (e) => e.message.includes('due to access control checks') || fail(`${name} exception: ${e.message.split('\n')[0]}`));
+  await onException(page, (what) => what.includes('due to access control checks') || fail(`${name} exception: ${what}`));
   /** Everything the page has sent to the server, and how that went. */
   const sent = [];
   page.on('response', (r) => {
@@ -110,11 +110,17 @@ const checks = {
   async 'make an account'() {
     await laptop.go('/auth?mode=signup');
     await laptop.look('sign-up');
+    // The browser takes the last one for an address, and the server doesn't.
+    for (const [email, password, says] of [['', who.old, 'Type your email'], ['jane', who.old, "doesn't look like an email"], [who.email, 'short', 'at least 8'], ['jane@gmail', who.old, "doesn't look like an email"]]) {
+      await laptop.page.locator('#email').fill(email);
+      await laptop.page.locator('#password').fill(password);
+      await laptop.page.locator('.card form button.go').click();
+      await laptop.page.locator('.problem', { hasText: says }).waitFor();
+      const box = password === who.old ? '#email' : '#password';
+      expect(await laptop.page.locator(box).evaluate((el) => el.getAttribute('aria-invalid') === 'true' && el === document.activeElement), `${box} doesn't say that it's the one`);
+    }
+    await laptop.look('sign-up-refused');
     await laptop.page.locator('#email').fill(who.email);
-    await laptop.page.locator('#password').fill('short');
-    await laptop.page.locator('.card form button.go').click();
-    await tick(laptop.page, 300);
-    expect(laptop.at() === '/auth', 'a five letter password was accepted');
     await laptop.page.locator('#password').fill(who.old);
     await laptop.page.locator('.card form button.go').click();
     await leaves(laptop);
@@ -188,7 +194,7 @@ const checks = {
     await page.keyboard.press('Enter');
     await page.locator('#user-menu').waitFor();
     await page.keyboard.press(TAB);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('href')) === '/review', 'Tab does not go into the menu');
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('href')) === '/review/', 'Tab does not go into the menu');
     await laptop.look('menu');
     await page.keyboard.press('Escape');
     expect(await page.locator('#user-menu').count() === 0, 'Escape does not close it');
@@ -301,6 +307,20 @@ const checks = {
     await page.getByRole('heading', { name: 'Start with Pre-algebra.' }).waitFor();
     await phone.look('quiz-result');
     expect(await page.getByRole('link', { name: 'Start the first lesson' }).getAttribute('href').then((h) => h.startsWith(FIRST.slice(0, -1))), 'it does not lead to the first lesson');
+  },
+  async 'see a page of ours when something breaks'() {
+    const db = localDatabase();
+    if (!db) return;
+    // The page reads this table, and for a moment there is none.
+    db.exec('alter table user_profile rename to away');
+    try {
+      const res = await laptop.page.request.get(`${BASE}/me`);
+      const text = await res.text();
+      expect(res.status() === 500 && text.includes('That page broke.'), `answers ${res.status()} with ${text.length} characters`);
+    } finally {
+      db.exec('alter table away rename to user_profile');
+      db.close();
+    }
   },
   async 'get lost'() {
     const res = await laptop.go('/no-such-page');

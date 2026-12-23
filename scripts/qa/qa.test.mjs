@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { exercise } from './exercise.mjs';
 import { compareIn } from './engines.mjs';
-import { collector, launch, picture, runAll, share } from './run.mjs';
+import { collector, launch, onException, picture, runAll, share } from './run.mjs';
 
 let browser;
 let page;
@@ -49,6 +49,10 @@ test('a slider that only changes its own number is dead', async () => {
   const slider = (rest) => `<label>Rate <input type="range" oninput="this.nextElementSibling.textContent = this.value; ${rest}"><output>50</output></label><p id="out">0</p>`;
   assert.deepEqual(await worked(slider('')), ['dead-control']);
   assert.deepEqual(await worked(slider('out.textContent = this.value * 2')), []);
+  assert.deepEqual(await worked(slider("out.textContent = this.value > 60 ? 'hot' : 'cold'")), []);
+  // Wherever that number stands.
+  const outside = '<label for="s">Rate</label><input id="s" type="range" oninput="n.textContent = this.value"><span id="n">50</span>';
+  assert.deepEqual(await worked(outside), ['dead-control']);
 });
 
 test('a dropdown that does nothing is dead, also when it is folded away', async () => {
@@ -106,12 +110,33 @@ test('a label that clicks go through still has its own background', async () => 
 test('a widget with nothing to see is empty', async () => {
   assert.equal(await measured('drawn', '<p>A caption</p><svg style="display:none" width="90" height="90"></svg>'), 0);
   assert.equal(await measured('drawn', '<svg width="90" height="90"></svg>'), 1);
+  assert.equal(await measured('drawn', '<div data-quiet></div>'), 1);
 });
 
 test('"undefined" is something to pick from in a question, and a mistake in a widget', async () => {
   const layout = async (html) => (await (await show(html)).evaluate((el) => window.__qa.layout(el))).map((i) => i.type);
   assert.deepEqual(await layout('<astro-island><button type="button" class="option">undefined</button></astro-island>'), []);
   assert.deepEqual(await layout('<astro-island><p>The slope is undefined</p></astro-island>'), ['broken-value']);
+  // Even next to a sentence that says it on purpose.
+  assert.deepEqual(await layout('<div data-step><p>Zero over zero is NaN.</p><astro-island><p>NaN</p></astro-island></div>'), ['broken-value']);
+  assert.deepEqual(await layout('<astro-island><pre>tanh(x) <i>// NaN past 45</i></pre></astro-island>'), []);
+  assert.deepEqual(await layout('<div data-step><p>Zero over zero is NaN.</p><astro-island><p>5 − 0 and -0.5</p></astro-island></div>'), []);
+  for (const zero of ['-0.00', '−0']) assert.deepEqual(await layout(`<astro-island><p>slope ${zero}</p></astro-island>`), ['broken-value']);
+});
+
+test('a control that shows only a formula needs a name for it', async () => {
+  const formula = (name) => `<button type="button"><span class="katex"><span class="katex-mathml" style="position:absolute;clip-path:inset(50%)"><math ${name}><mi>x</mi><annotation>x</annotation></math></span><span class="katex-html" aria-hidden="true">x</span></span></button>`;
+  assert.deepEqual(await types('names', formula('')), ['unlabeled']);
+  assert.deepEqual(await types('names', formula('aria-label="x"')), []);
+});
+
+test('text on a gradient is judged by the color that hides it most, and an arrow on a menu is no gradient', async () => {
+  const on = (css) => `<div style="${css};padding:20px"><span style="color:#bbb">Label</span></div>`;
+  assert.deepEqual(await types('contrast', on('background:linear-gradient(#111, #fff)')), ['low-contrast']);
+  assert.deepEqual(await types('contrast', on('background:linear-gradient(#111, #222)')), []);
+  const arrow = 'background-image:linear-gradient(45deg, transparent 50%, currentColor 50%);background-size:6px 6px;background-repeat:no-repeat';
+  assert.deepEqual(await types('contrast', on(`${arrow};background-color:#111`)), []);
+  assert.deepEqual(await types('contrast', on(`${arrow};background-color:#fff`)), ['low-contrast']);
 });
 
 test('a picture does not change what is measured after it', async () => {
@@ -122,34 +147,55 @@ test('a picture does not change what is measured after it', async () => {
   assert.deepEqual(await root.evaluate((el) => window.__qa.touch(el)), []);
 });
 
-test('what only one browser paints is found', async () => {
+test('what only one browser paints is found', async (t) => {
   const safari = await launch('webkit');
+  t.after(() => safari.close());
   const judge = await browser.newPage();
   const painted = async (inside, options = '') => {
     const html = `<body style="margin:0"><div data-qa-root data-ready style="width:400px"><svg width="400" height="100"><circle cx="40" cy="60" r="20" fill="#e80" opacity="0.4"/>${inside}</svg><p>x</p>${options}</div>`;
     return (await compareIn([browser, safari], judge, `data:text/html,${encodeURIComponent(html)}`)).issues.map((i) => i.detail);
   };
-  const line = (d) => `<path d="${d}" fill="none" stroke="#28f" stroke-width="3"/>`;
-  assert.deepEqual(await painted(line('M0 50 L390 50')), []);
-  // Safari gives up on a curve with a point this far away.
-  assert.match((await painted(line('M0 50 L200 50 L390 2000000000'))).join(), /^only Chromium shows path M0 50 L200 50 L390 2000000000 \(\d+ px\)$/);
+  const line = (y) => `<path d="M0 ${y} L390 ${y}" fill="none" stroke="#28f" stroke-width="3"/>`;
+  /** What Safari alone does to the last line. */
+  const inSafari = (style) => `<script>if (!navigator.userAgent.includes('Chrome')) [...document.querySelectorAll('path')].at(-1).style.cssText = '${style}'</script>`;
+  const nothing = inSafari('stroke-dasharray: 0 9999');
+  assert.deepEqual(await painted(line(50)), []);
+  assert.match((await painted(line(50), nothing)).join(), /^only Chromium shows path M0 50 L390 50 \(\d+ px\)$/);
   // There aren't enough colors for a crowd, and the first circle must not vouch for the line.
   const crowd = Array.from({ length: 185 }, (_, i) => `<rect x="${10 + 4 * (i % 90)}" y="${4 + 4 * Math.floor(i / 90)}" width="3" height="3"/>`).join('');
-  assert.match((await painted(crowd + line('M0 95 L200 95 L390 2000000000'))).join(), /^only Chromium shows path M0 95/);
-  const stretched = (d) => `<svg width="400" height="100" viewBox="0 0 30 1" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#28f" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
-  assert.deepEqual(await painted(stretched('M1 0.3 L29 0.7')), []);
-  // And it fills the whole chart with a line that has no length and round ends.
-  assert.match((await painted(stretched('M5 0.5 L5 0.5'))).join(), /^Chromium paints [0-3]% of what Safari does of path M5 0.5 L5 0.5$/);
+  assert.match((await painted(crowd + line(95), nothing)).join(), /^only Chromium shows path M0 95/);
+  assert.match((await painted(line(50), inSafari('stroke-width: 80px'))).join(), /^Chromium paints [0-9]% of what Safari does of path M0 50 L390 50$/);
   const fraction = '<button type="button" aria-pressed="false">Divided by <span style="display:inline-block;width:1px">2 3</span></button><button type="button" aria-pressed="true">Plain</button>';
   assert.deepEqual(await painted('', fraction), []);
-  await safari.close();
+});
+
+test('a layout that needs one more frame is fine, and one that never settles is not', async (t) => {
+  for (const engine of ['chromium', 'webkit']) {
+    const other = await launch(engine);
+    t.after(() => other.close());
+    for (const [often, wanted] of [[3, []], [60, ['<div> changes its own size over and over']]]) {
+      const page = await other.newPage();
+      const found = [];
+      await onException(page, (what) => found.push(what));
+      await page.goto('data:text/html,<div style="width:200px;height:50px"></div>');
+      await page.evaluate(async (times) => {
+        const box = document.querySelector('div');
+        let n = 0;
+        await new Promise((done) => new ResizeObserver(() => (n++ < times ? (box.style.height = `${50 + (n % 2)}px`) : done())).observe(box));
+      }, often);
+      await page.evaluate(() => void setTimeout(() => { throw new Error('really broken'); }));
+      await page.waitForTimeout(200);
+      assert.deepEqual(found, [...wanted, 'really broken'], engine);
+    }
+  }
 });
 
 test('checking nothing is not a pass', async () => {
   await assert.rejects(runAll([], 1, () => {}), /nothing to check/);
   for (const workers of ['0', 'typo', '1.5']) await assert.rejects(runAll(['a'], workers, () => {}), /whole number/);
-  const code = await new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('./lessons.mjs', import.meta.url)), '--workers', '0'], (e) => done(e?.code ?? 0)));
+  const [code, said] = await new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('./lessons.mjs', import.meta.url)), '--workers', '0'], (e, _, stderr) => done([e?.code ?? 0, stderr])));
   assert.equal(code, 1);
+  assert.match(said, /whole number/);
 });
 
 test('machines that share a walk leave nothing out', () => {

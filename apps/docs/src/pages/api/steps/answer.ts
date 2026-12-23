@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
+import { LONGEST_ANSWER } from '../../../lib/answer';
 import { getEnv } from '../../../server/env';
 import { lessonPlace, withApiErrors } from '../../../server/lesson-slugs';
 import { jsonError, requireCsrf, requireSession } from '../../../server/middleware';
@@ -10,9 +11,9 @@ import { namesOf, recordAnswer } from '../../../server/steps';
 export const prerender = false;
 
 const Body = z.object({
-  id: z.string().min(8).max(400),
+  id: z.string().min(8).max(350),
   step_id: z.string().min(1).max(300),
-  answer: z.string().max(4_000),
+  answer: z.string().max(LONGEST_ANSWER),
   rating: z.enum(['again', 'hard', 'good', 'easy']),
   /** How long ago they answered, in ms. */
   ago: z.number().int().min(0).max(8.64e15),
@@ -33,8 +34,13 @@ export const POST: APIRoute = async ({ request }) => {
   const rl = await checkRateLimit(ctx.db, `step-answer:${userId}`, 300);
   if (!rl.allowed) return jsonError(429, 'rate_limited', 'Too many submissions');
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return jsonError(400, 'bad_request', 'Invalid payload');
+  const body = (await request.json().catch(() => null)) as { is_correct?: unknown } | null;
+  const parsed = Body.safeParse(body);
+  if (!parsed.success) {
+    // A page from before December 2026 that is still open. It keeps what gets a 503, and lib/old-work.ts finds it there.
+    if (typeof body?.is_correct === 'boolean') return jsonError(503, 'old_page', 'This page is from an older version of the site');
+    return jsonError(400, 'bad_request', 'Invalid payload');
+  }
 
   return withApiErrors('steps/answer', userId, async () => {
     const { id, step_id: stepId, answer, rating, ago, review } = parsed.data;

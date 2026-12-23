@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getBatch, M18_CONFIG, type CorpusBundle, type Engine } from './engine';
-import { readSeed, RECIPE, train, type TrainEvent } from './train';
+import { heldOutLoss, readSeed, RECIPE, train, type TrainEvent } from './train';
 
 /** An engine that only counts what it is asked to do. */
 function pretend(losses: (step: number) => number = () => 2) {
@@ -20,6 +20,18 @@ const corpus: CorpusBundle = { trainIds: ids, valIds: ids, vocabSize: 65, vocab:
 const recipe = { ...RECIPE, steps: 20, warmup: 2, batch: 1 };
 
 describe('train', () => {
+  it('says which look a page belongs to while it is still writing it', async () => {
+    const { engine } = pretend();
+    let last = '';
+    for await (const event of train(engine, corpus, recipe, { stops: [5] })) {
+      if (event.kind !== 'writing' || event.stop.step !== 5) continue;
+      expect(event.stop.loss).toBe(2);
+      expect(event.stop.text.length).toBeGreaterThan(last.length);
+      last = event.stop.text;
+    }
+    expect(last).toHaveLength('ROMEO:\n'.length + 240);
+  });
+
   it('looks at the model at every stop, and at the end', async () => {
     const { engine, done } = pretend();
     const at: number[] = [];
@@ -44,6 +56,19 @@ describe('train', () => {
     const { engine, done } = pretend((step) => (step === 3 ? Number.NaN : 2));
     for await (const _ of train(engine, corpus, recipe));
     expect(done.steps).toBe(3);
+  });
+});
+
+describe('heldOutLoss', () => {
+  it('measures every recipe on the same text', async () => {
+    const readBy = async (batch: number) => {
+      const read: number[] = [];
+      const engine = { cfg: M18_CONFIG, valLoss: async (x: Int32Array) => (read.push(...x), 2) } as unknown as Engine;
+      expect(await heldOutLoss(engine, corpus, batch)).toBe(2);
+      return read.join();
+    };
+    const ours = await readBy(RECIPE.batch);
+    for (const batch of [8, 16, 64]) expect(await readBy(batch)).toBe(ours);
   });
 });
 

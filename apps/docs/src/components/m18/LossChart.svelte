@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import { drag } from 'svelte-mafs';
+
   export interface Line {
     /** One loss per step. */
     values: ArrayLike<number>;
@@ -18,6 +21,8 @@
     /** Losses measured on held-out text. */
     dots?: { step: number; loss: number }[];
     chosen?: number;
+    /** Called with the number of a dot when someone pulls the chosen one along, or taps the chart. Without this the chart is a picture. */
+    onpick?: (dot: number) => void;
     /** Losses worth knowing, drawn as dashed lines. */
     marks?: { loss: number; name: string; /** For a phone. */ short?: string }[];
     low?: number;
@@ -25,7 +30,7 @@
     height?: number;
     label: string;
   }
-  let { lines, steps, version = 0, dots = [], chosen = -1, marks = [], low: usualLow = 1.4, high = 4.4, height = 260, label }: Props = $props();
+  let { lines, steps, version = 0, dots = [], chosen = -1, onpick, marks = [], low: usualLow = 1.4, high = 4.4, height = 260, label }: Props = $props();
 
   /** A long run can get below where the chart usually ends. */
   const low = $derived.by(() => {
@@ -36,7 +41,7 @@
   });
 
   let width = $state(640);
-  const pad = { left: 26, right: 10, top: 12, bottom: 24 };
+  const pad = { left: 26, right: 10, top: 20, bottom: 24 };
   const x = $derived((step: number) => pad.left + (step / steps) * (width - pad.left - pad.right));
   const y = $derived((loss: number) => pad.top + ((high - Math.min(loss, high)) / (high - low)) * (height - pad.top - pad.bottom));
 
@@ -64,16 +69,38 @@
   // The curve runs from the top left to the bottom right. High lines have room
   // for a name on the right, low ones on the left underneath.
   const isHigh = (loss: number) => loss > low + (high - low) / 3;
+
+  function pick(px: number): void {
+    const far = dots.map(({ step }) => Math.abs(x(step) - px));
+    onpick?.(far.indexOf(Math.min(...far)));
+  }
+  /** A finger that goes sideways this many pixels wants the chart. One that goes up or down wants the page. */
+  const SIDEWAYS = 6;
+  let from = 0;
+  let isPulling = false;
+  const pull = fromAction(drag, () => ({
+    pxToUser: (px) => px,
+    onDragStart: ([px]) => (from = px),
+    onDrag: ([px]) => {
+      isPulling ||= Math.abs(px - from) > SIDEWAYS;
+      if (isPulling) pick(px);
+    },
+    onDragEnd: () => (isPulling = false),
+  }));
+  const tap = (event: MouseEvent & { currentTarget: SVGElement }) => pick(event.clientX - event.currentTarget.getBoundingClientRect().left);
 </script>
 
 <div class="chart" bind:clientWidth={width}>
-  <svg viewBox="0 0 {width} {height}" {width} {height} role="img" aria-label={label}>
+  <!-- Whoever sets onpick has a slider that does the same for a keyboard. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <svg viewBox="0 0 {width} {height}" {width} {height} role="img" aria-label={label} class={{ pulls: onpick }} onclick={onpick && tap} {@attach onpick && dots.length > 1 && pull}>
+    <text class="name" x="0" y="10">loss</text>
     {#each yTicks as loss (loss)}
       <text class="tick" x={pad.left - 9} y={y(loss) + 4} text-anchor="end">{loss}</text>
     {/each}
     {#each xTicks as part (part)}
       <text class="tick" x={x(part * steps)} y={height - 6} text-anchor={part === 0 ? 'start' : part === 1 ? 'end' : 'middle'}>
-        {Math.round(part * steps).toLocaleString('en-US')}{part === 1 ? ' steps' : ''}
+        {Math.round(part * steps).toLocaleString('en-US')}{#if part === 1}<tspan class="name" dx="4">steps</tspan>{/if}
       </text>
     {/each}
     <path class="axis" d="M{pad.left} {pad.top}V{height - pad.bottom}H{width - pad.right}" />
@@ -89,8 +116,8 @@
     {/each}
 
     {#each dots as { step, loss }, i (step)}
-      {#if i === chosen}<circle class="halo" cx={x(step)} cy={y(loss)} r="13" />{/if}
-      <circle class="dot" class:chosen={i === chosen} cx={x(step)} cy={y(loss)} r={i === chosen ? 6.5 : 4.5} />
+      {#if i === chosen && onpick}<circle class="halo" cx={x(step)} cy={y(loss)} r="13" />{/if}
+      <circle class={['dot', { chosen: i === chosen, handle: i === chosen && onpick }]} cx={x(step)} cy={y(loss)} r={i === chosen ? 6.5 : 4.5} />
     {/each}
   </svg>
 </div>
@@ -98,12 +125,9 @@
 <style>
   .chart { min-width: 0; }
   svg { display: block; overflow: visible; }
-  .tick,
-  .name {
-    font-size: 12px;
-    fill: var(--site-fg-muted);
-    font-variant-numeric: tabular-nums;
-  }
+  .pulls { cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .tick { font-family: KaTeX_Main, var(--font-body); font-size: 14px; fill: var(--site-fg-muted); }
+  .name { font-family: var(--font-body); font-size: 12px; fill: var(--site-fg-muted); }
   .axis { fill: none; stroke: var(--mafs-line-color, var(--site-fg-muted)); stroke-width: 1; opacity: 0.6; }
   .mark { stroke: var(--site-fg-muted); stroke-width: 1; stroke-dasharray: 3 5; opacity: 0.55; }
   polyline { fill: none; stroke-linejoin: round; stroke-linecap: round; }
@@ -112,6 +136,7 @@
   .faint { stroke-width: 1.75; opacity: 0.55; }
   .dashed { stroke-dasharray: 5 7; }
   .dot { fill: var(--ink-teal); stroke: var(--demo-card); stroke-width: 2; }
-  .dot.chosen { fill: var(--ink-orange); }
+  .dot.chosen { stroke: var(--site-fg); }
+  .dot.handle { fill: var(--ink-orange); stroke: var(--demo-card); }
   .halo { fill: var(--ink-orange); opacity: 0.25; }
 </style>

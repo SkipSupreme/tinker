@@ -28,7 +28,6 @@
 }
 .lesson-head h1 {
   margin: 0 0 0.75rem;
-  font-weight: 700;
   font-size: clamp(2rem, 5vw, 3.1rem);
   line-height: 1.08;
   letter-spacing: -0.02em;
@@ -80,10 +79,10 @@
 }
 .step-body > :first-child { margin-top: 0; }
 .step-body > :last-child { margin-bottom: 0; }
-/* :where() because widgets have paragraphs and tables too, and their own styles have to win. */
 .step-body .katex-display { margin: 1.4rem 0; }
 .step-body astro-island { display: block; margin: 1.75rem 0; }
 .step-body .astro-code { margin: 1.4rem 0; font-size: 0.9rem; }
+/* :where() because widgets have tables too, and their own styles have to win. */
 :where(.step-body) table {
   display: block;
   max-width: 100%;
@@ -126,7 +125,8 @@
 [data-onward], [data-hint] { scroll-margin-block: 1rem; }
 
 /* Questions: a panel of their own, so it is plain whose turn it is. */
-[data-step]:is([data-check], [data-choice]) {
+[data-step]:is([data-check], [data-choice]),
+.question-panel {
   margin: 1.75rem 0;
   padding: clamp(1.25rem, 4vw, 2rem);
   border: 0;
@@ -148,15 +148,8 @@
   max-width: 100%;
   font-weight: 600;
 }
-.ask-input {
+.ask .ask-input {
   width: 8.5rem;
-  min-width: 0;
-  min-height: 48px;
-  padding: 0 0.9rem;
-  border: 1.5px solid var(--input-border);
-  border-radius: var(--radius-md);
-  background: var(--input-bg);
-  color: var(--site-fg);
   font-size: 1.125rem;
   font-variant-numeric: tabular-nums;
 }
@@ -169,7 +162,7 @@
 @media (pointer: coarse) {
   .ask .ask-sign { display: inline-flex; }
 }
-.ask-note { font-size: 0.9rem; color: var(--site-fg-muted); }
+.ask-note { margin: 0; color: var(--site-fg-muted); }
 .ask-feedback {
   margin: 0;
   font-weight: 600;
@@ -216,21 +209,21 @@
   width: 22px;
   height: 22px;
   border: 1.5px solid var(--input-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 [data-single='true'] .option-mark { border-radius: 50%; }
-.option-mark::after {
+/* Nothing at all until it is picked, because a contrast theme paints transparent borders as well. */
+.option:is([aria-pressed='true'], [aria-checked='true'], [data-mark='right'], [data-mark='wrong']) .option-mark::after {
   content: '';
   width: 6px;
   height: 11px;
   margin-top: -3px;
-  border: solid transparent;
+  border: solid var(--river-fg);
   border-width: 0 2.5px 2.5px 0;
   transform: rotate(45deg);
 }
-.option[aria-pressed='true'] { border-color: var(--river); }
-.option[aria-pressed='true'] .option-mark { border-color: var(--river); background: var(--river); }
-.option[aria-pressed='true'] .option-mark::after { border-color: var(--river-fg); }
+.option:is([aria-pressed='true'], [aria-checked='true']) { border-color: var(--river); }
+.option:is([aria-pressed='true'], [aria-checked='true']) .option-mark { border-color: var(--river); background: var(--river); }
 .option[data-mark='right'] { border-color: var(--ok); }
 .option[data-mark='right'] .option-mark { border-color: var(--ok-text); background: var(--ok-text); }
 .option[data-mark='right'] .option-mark::after { border-color: var(--on-ink); }
@@ -258,7 +251,7 @@
 }
 .is-finished .finish { display: flex; }
 .finish h2 { margin: 0 0 0.4rem; }
-.finish .word { white-space: nowrap; } /* or Pre-algebra breaks at its hyphen */
+.finish h3 { margin: 1rem 0 0.25rem; font-family: var(--font-body); font-size: 1rem; }
 .finish p { text-wrap: pretty; }
 .finish-left { margin-top: 1.25rem; }
 .finish-left p { margin: 0; }
@@ -267,29 +260,11 @@
 .finish-account { margin: 1.25rem 0 0; font-size: 0.9375rem; color: var(--site-fg-muted); }
 .is-signed-in .finish-account { display: none; }
 
-.after { display: none; }
-.is-finished .after { display: block; }
-.transformer-note {
-  margin: 2rem 0;
-  padding: clamp(1.25rem, 4vw, 1.75rem);
-  border-radius: var(--radius-card);
-  background: var(--band-butter);
-}
-.transformer-note h2 { margin: 0 0 0.5rem; font-size: 1.2rem; }
-.transformer-note p { margin: 0; }
-
 .key-idea { max-width: 60ch; margin: 1.25rem 0 0; }
 .key-idea-label { color: var(--site-fg-muted); }
-.key-idea-form { display: grid; gap: 0.75rem; margin: 2rem 0; }
+.key-idea-form { display: grid; gap: 0.75rem; margin: 1.5rem 0; }
 .key-idea-form label { font-weight: 600; }
-.key-idea-form textarea {
-  padding: 0.75rem 0.9rem;
-  border: 1.5px solid var(--input-border);
-  border-radius: var(--radius-md);
-  background: var(--input-bg);
-  color: var(--site-fg);
-  resize: vertical;
-}
+.key-idea-form textarea { width: 100%; resize: vertical; }
 .key-idea-form > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 
 .lesson-nav {
@@ -318,9 +293,14 @@
 
 @media (max-width: 560px) {
   .finish { flex-direction: column; align-items: flex-start; }
-  .ask-line .button.go { flex: 1 1 8rem; }
+  .ask-line .button.go,
+  .step-next .button { flex: 1 1 8rem; }
 }
 @media print {
-  .lesson [data-step] { display: block !important; break-inside: avoid; }
-  .step-next, .ask-help, .lesson-tools, .lesson-nav { display: none !important; }
+  .lesson [data-step] { display: block !important; }
+  .step-title { break-after: avoid; }
+  .widget, [data-step]:is([data-check], [data-choice]), .astro-code, .katex-display, tr { break-inside: avoid; }
+  /* Bars and shading are drawn with backgrounds, and a browser leaves those out unless it's told. */
+  .widget { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .lesson-progress, .step-next, .ask-help, .ask-line .button, .lesson-tools, .lesson-nav, .finish :is(.button, .finish-link, .finish-account) { display: none !important; }
 }

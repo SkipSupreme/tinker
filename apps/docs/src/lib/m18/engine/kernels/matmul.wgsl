@@ -1,6 +1,8 @@
-// Generic tiled matmul. C = A · B   where A:[M,K], B:[K,N], C:[M,N], all row-major.
-// Backs qkvMatmul, attnOutMatmul, ffnMatmul1, ffnMatmul2 in the forward pass.
-// 16×16 tile; one workgroup writes one tile of C.
+// Matrix multiplication. C = A · B, with A: [M, K], B: [K, N], C: [M, N], row by row.
+// 16 of its 17 runs in a step are in the forward pass, four for each block: the queries,
+// keys and values, the way out of attention, and both layers of the MLP. The last one is
+// in the backward pass and takes the blame for the scores back through the embedding.
+// One workgroup writes one 16×16 tile of C.
 
 const TILE: u32 = 16u;
 

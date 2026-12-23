@@ -21,10 +21,12 @@ const returning = next !== usual;
 
 const justReset = params.get('reset') === 'done';
 
+// Asked at the same time, because it can take a moment. Making an account sends no email.
+const asking = mode === 'signup' ? false : canSendEmail(env.RESEND_API_KEY);
 // Whoever has a new password signs in with it, even where somebody else is signed in.
 if (mode !== 'reset' && !justReset && (await getSession(createAuth(env), Astro.request.headers))) return Astro.redirect(next);
 
-const canReset = await canSendEmail(env.RESEND_API_KEY);
+const canReset = await asking;
 if (mode === 'forgot' && !canReset) return Astro.redirect(authLink('signin', returning ? next : null));
 ---
 

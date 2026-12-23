@@ -1,0 +1,27 @@
+---
+/** The otter next to a few words and a way on, for the pages that have only that to say. */
+import Tinker from './Tinker.svelte';
+
+interface Props {
+  asleep?: boolean;
+}
+const { asleep } = Astro.props;
+---
+
+<section class="otter-page">
+  <Tinker client:visible asleep={asleep} height="min(44vh, 320px)" />
+  <div><slot /></div>
+</section>
+
+<style>
+  .otter-page {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2rem clamp(2rem, 7vw, 5rem);
+    padding: clamp(0rem, 5vh, 4rem) 0;
+  }
+  .otter-page > div { flex: 1 1 20rem; }
+  .otter-page > div > :global(p),
+  .otter-page > div > :global(form > p) { max-width: 48ch; font-size: 1.125rem; }
+</style>

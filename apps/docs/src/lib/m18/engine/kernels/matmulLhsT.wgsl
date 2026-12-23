@@ -1,9 +1,7 @@
-// Matmul with the left-hand operand transposed. C = Aᵀ · B.
-//   A: [M, K] row-major (logically transposed → produces [K, M] then × B[M, N]).
-//   B: [M, N] row-major.
-//   C: [K, N] row-major.
-// C[k, n] = Σ_m A[m, k] · B[m, n]. Backs matmulBwd_dB: given forward A and
-// upstream gradient dC, compute dB = Aᵀ · dC.
+// Matrix multiplication with the first matrix turned on its side. C = Aᵀ · B.
+//   A: [M, K], B: [M, N], C: [K, N], row by row, and C[k, n] = Σ_m A[m, k] · B[m, n].
+// Every table of weights gets its gradient from this. A is what went into the layer, B is
+// the blame for what came out, and C is how much of it each weight has to answer for.
 
 const TILE: u32 = 16u;
 

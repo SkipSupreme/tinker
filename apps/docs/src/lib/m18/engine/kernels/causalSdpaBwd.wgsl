@@ -13,7 +13,7 @@
 // activation cache. Cost: one extra QKᵀ pass per backward step.
 
 const WG: u32 = 64u;
-// Same softmax-mask trick as the forward kernel; see causalSdpa.wgsl.
+// Stands in for minus infinity, as in causalSdpa.wgsl.
 const NEG_INF: f32 = -1e30;
 
 @group(0) @binding(0) var<storage, read>          qkv:  array<f32>;

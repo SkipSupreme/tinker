@@ -1,7 +1,9 @@
 /** The two kinds of question. Lessons and the review page both use these. */
-import { findMistake, gradeNumber, type Grade, type Target } from '../answer';
+import { findMistake, flipSign, gradeNumber, type Grade, type Target } from '../answer';
 import { isAuthed } from '../auth-state';
-import { celebrateCorrect, prefersStillness, shake } from '../celebrate';
+import { celebrateCorrect, shake } from '../celebrate';
+import { radioAfter } from '../radios';
+import { glideTo } from '../scroll';
 import { play } from '../sound';
 import type { Rating } from '../work';
 
@@ -13,10 +15,16 @@ const DIAGNOSIS: Record<Exclude<Grade, 'right'>, string> = {
   close: 'Very close. Check your rounding.',
   'wrong-sign': 'Right size, wrong sign.',
   'upside-down': "That's one over the answer. Which way up should it be?",
-  'as-percent': "That's the percentage. This box wants the plain number.",
+  'as-percent': "That's 100 times too big. If you meant a percentage, put a % behind it.",
   wrong: 'Not that. Have another go.',
-  unreadable: "I can't read that as a number. Something like 0.75, 3/4 or -2 works.",
+  'has-words': 'Only the number, please, with nothing behind it.',
+  unreadable: "That doesn't read as a number. Something like 0.75, 3/4 or -2 works.",
 };
+
+let named = 0;
+const idOf = (el?: HTMLElement | null): string => (el ? (el.id ||= `asked-${++named}`) : '');
+/** The last thing said before the answer is the question. Someone who lands in the answer hears it from there. */
+const questionIn = (step: HTMLElement) => [...step.querySelectorAll<HTMLElement>('.step-body p')].filter((p) => !p.closest('astro-island, [data-choice-option]')).at(-1);
 
 export interface Result {
   /** What was typed, or the picked positions ("1,3"). Empty if they asked to see it. */
@@ -66,6 +74,8 @@ interface Kind {
 function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, triesBeforeAnswer = 3, afterAMiss = 'hard' }: QuestionOptions) {
   const find = <T extends HTMLElement>(name: string) => area.querySelector<T>(`[data-${name}]`);
   const check = find<HTMLButtonElement>('check-button')!;
+  /** Read out whenever it changes: what we say to the answer, and why that is right. */
+  const said = find('said')!;
   const feedback = find('feedback')!;
   const giveUp = find('give-up')!;
   const next = find('next')!;
@@ -75,6 +85,8 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
   const hintButton = find('hint-button');
   const why = find('why');
   let tries = 0;
+  /** The last wrong answer. Checking it again isn't another try. */
+  let last: string | null = null;
   let settled = false;
   let result: Result = { answer: '', rating: 'again' };
 
@@ -92,7 +104,7 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     find('hint-place')?.setAttribute('aria-live', 'off');
     showHint();
     hint?.focus({ preventScroll: true });
-    hint?.scrollIntoView({ block: 'nearest', behavior: prefersStillness() ? 'auto' : 'smooth' });
+    if (hint) glideTo(hint, 'nearest');
   };
   const show = (state: 'asking' | 'settled') => {
     settled = state === 'settled';
@@ -111,7 +123,7 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     if (result.rating !== 'again') void isAuthed().then((yes) => (ratings.hidden = !yes));
     // A long explanation can push it off the screen.
     onward.focus({ preventScroll: true });
-    onward.scrollIntoView({ block: 'nearest', behavior: prefersStillness() ? 'auto' : 'smooth' });
+    glideTo(onward, 'nearest');
     onActivity();
   };
 
@@ -139,7 +151,8 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     }
     say(counts ? 'bad' : '', says);
     if (!counts) return;
-    tries += 1;
+    if (kind.read() !== last) tries += 1;
+    last = kind.read();
     shake(kind.shakes);
     if (tries >= TRIES_BEFORE_HINT) showHint();
     show('asking');
@@ -155,14 +168,18 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
     question: {
       reset() {
         tries = 0;
+        last = null;
         if (hint) hint.hidden = true;
         find('hint-place')?.setAttribute('aria-live', 'polite');
+        said.removeAttribute('aria-live');
         kind.clear();
         say('', '');
         show('asking');
       },
       settle() {
         if (settled) return;
+        // Or a lesson that was finished earlier would read all of them out when it opens.
+        said.setAttribute('aria-live', 'off');
         say('', '');
         kind.reveal();
         show('settled');
@@ -179,10 +196,11 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   // The question can have a widget in it, with a form of its own.
   const form = step.querySelector<HTMLFormElement>('form.ask')!;
   const input = form.querySelector<HTMLInputElement>('[data-input]')!;
+  input.setAttribute('aria-describedby', idOf(questionIn(step)));
   const sign = form.querySelector<HTMLButtonElement>('[data-sign]')!;
-  const target: Target = { answer: Number(step.dataset.answer), tolerance: Number(step.dataset.tolerance), percent: step.dataset.percent === 'true' };
-  const { answer } = target;
-  const mistakes = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
+  const replies = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
+  const answer = Number(step.dataset.answer);
+  const target: Target = { answer, tolerance: Number(step.dataset.tolerance), percent: step.dataset.percent === 'true', mistakes: [...replies.keys()] };
   /** 124000000 is hard to read. The box takes the commas back. */
   const written = Math.abs(answer) >= 10_000 ? answer.toLocaleString('en-US') : String(answer);
 
@@ -190,11 +208,12 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
     form,
     {
       check() {
+        if (!input.value.trim()) return { right: false, says: 'Type a number first.', counts: false };
         const grade = gradeNumber(input.value, target);
         if (grade === 'right') return { right: true, says: 'Right.' };
-        if (grade === 'unreadable') return { right: false, says: DIAGNOSIS.unreadable, counts: false };
-        const known = findMistake(input.value, target, [...mistakes.keys()]);
-        return { right: false, says: mistakes.get(known ?? NaN) ?? DIAGNOSIS[grade], counts: grade !== 'rounded' };
+        if (grade === 'unreadable' || grade === 'has-words') return { right: false, says: DIAGNOSIS[grade], counts: false };
+        const mistake = findMistake(input.value, target);
+        return { right: false, says: replies.get(mistake ?? NaN) ?? DIAGNOSIS[grade], counts: grade !== 'rounded' };
       },
       read: () => input.value,
       lock: (locked) => (input.disabled = sign.hidden = locked),
@@ -215,8 +234,7 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   input.addEventListener('input', changed);
   // The number pad on an iPhone has no minus key.
   sign.addEventListener('click', () => {
-    const typed = input.value.trim();
-    input.value = /^[-\u2212]/.test(typed) ? typed.slice(1) : `-${typed}`;
+    input.value = flipSign(input.value);
     changed();
     input.focus();
   });
@@ -226,12 +244,26 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
 export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Question {
   const choices = [...step.querySelectorAll<HTMLButtonElement>('[data-choice-option]')];
   const single = step.dataset.single === 'true';
-  const isPicked = (c: HTMLElement) => c.getAttribute('aria-pressed') === 'true';
+  // Where only one can be right they are radio buttons: Tab goes to the group, and the arrows go through it.
+  const group = step.querySelector<HTMLElement>('.step-body')!;
+  group.setAttribute('role', single ? 'radiogroup' : 'group');
+  group.setAttribute('aria-labelledby', idOf(questionIn(step)));
+  // It belongs above the options, and in a lesson file those are part of the question's text.
+  const note = step.querySelector<HTMLElement>('.ask-note');
+  if (note) {
+    group.setAttribute('aria-describedby', idOf(note));
+    choices[0].parentElement!.insertBefore(note, choices[0]);
+  }
+  const state = single ? 'aria-checked' : 'aria-pressed';
+  const isPicked = (c: HTMLElement) => c.getAttribute(state) === 'true';
   const isRight = (c: HTMLElement) => c.dataset.correct === 'true';
-  const pick = (c: HTMLElement, on: boolean) => c.setAttribute('aria-pressed', String(on));
-  const mark = (state: (c: HTMLElement) => 'right' | 'wrong' | '') =>
+  const pick = (c: HTMLElement, on: boolean) => {
+    c.setAttribute(state, String(on));
+    if (single) choices.forEach((other, i) => (other.tabIndex = isPicked(other) || (i === 0 && !choices.some(isPicked)) ? 0 : -1));
+  };
+  const mark = (verdict: (c: HTMLElement) => 'right' | 'wrong' | '') =>
     choices.forEach((c) => {
-      const now = (c.dataset.mark = state(c));
+      const now = (c.dataset.mark = verdict(c));
       // Read out after the option, for people who can't see the mark.
       c.querySelector('[data-verdict]')!.textContent = { right: ' Right.', wrong: ' Wrong.', '': '' }[now];
     });
@@ -275,16 +307,26 @@ export function choiceQuestion(step: HTMLElement, options: QuestionOptions): Que
     },
     options,
   );
-  for (const choice of choices) {
+  choices.forEach((choice, i) => {
+    if (single) {
+      choice.setAttribute('role', 'radio');
+      choice.removeAttribute('aria-pressed');
+    }
     choice.addEventListener('click', () => {
-      const on = !isPicked(choice);
+      const on = single || !isPicked(choice);
       if (single) choices.forEach((c) => pick(c, false));
       pick(choice, on);
       mark(() => '');
       changed();
       play('tick');
     });
-  }
+    choice.addEventListener('keydown', (e) => {
+      const to = single ? radioAfter(e, i, choices.length) : null;
+      if (to === null) return;
+      choices[to].focus();
+      choices[to].click();
+    });
+  });
   check.addEventListener('click', submit);
   return question;
 }

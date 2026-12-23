@@ -19,7 +19,8 @@
     else
       part.addEventListener('astro:hydrate', () => {
         part.tapped.removeAttribute('aria-busy');
-        part.tapped.click();
+        // Someone who has done this lesson before doesn't have that button any more.
+        if (part.tapped.getClientRects().length) part.tapped.click();
       }, { once: true });
     part.tapped = button;
     button.setAttribute('aria-busy', 'true');
@@ -44,7 +45,9 @@
       if (e.target.tagName !== 'SCRIPT' || !e.target.src.startsWith(location.origin) || document.querySelector('main > .not-loaded')) return;
       document.querySelector('main').prepend(say("Part of this page didn't load, so some of its buttons don't work yet."));
       // Without its script a lesson is still something to read.
-      document.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
+      const lesson = document.querySelector('[data-waiting]');
+      lesson?.removeAttribute('data-waiting');
+      lesson?.tapped?.removeAttribute('aria-busy');
     }, true);
   })();
 </script>

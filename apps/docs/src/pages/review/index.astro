@@ -7,7 +7,7 @@ export const prerender = false;
 import 'katex/dist/katex.min.css';
 import '../../styles/lesson.css';
 import Base from '../../layouts/Base.astro';
-import Tinker from '../../components/brand/Tinker.svelte';
+import OtterPage from '../../components/brand/OtterPage.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import StepChoice from '../../components/lesson/StepChoice.astro';
@@ -45,8 +45,8 @@ const later = waiting.length - questions.length;
           <div data-card hidden>
             <p class="from">
               From <a href={q.lesson.href}>{q.lesson.title}</a>
-              {q.widget && '. The lesson has a picture you can play with, if you need it.'}
             </p>
+            {q.widget && <p class="from">The lesson has a picture you can play with, if you need it.</p>}
             {q.answerType === 'check' ? (
               <StepCheck
                 html
@@ -76,21 +76,20 @@ const later = waiting.length - questions.length;
       }
     </div>
 
-    <section class="done" data-done hidden={questions.length > 0}>
-      <Tinker client:visible height="240px" />
-      <div>
+    <div class="done" data-done hidden={questions.length > 0}>
+      <OtterPage>
         <h1 tabindex="-1" data-done-title>{questions.length > 0 ? 'That was all of them.' : 'Nothing to review.'}</h1>
         <p class="waiting" role="status" data-waiting></p>
         <p>
           <span data-remembered>{questions.length === 0 && retained > 0 && `${remembered(retained)} `}</span>
           Questions you have answered come back here a while later, about when you would be starting to forget them.
         </p>
-        <p class="onward">
-          <a class="button go" href="/lessons">Go to the course</a>
-          <a class="button plain" href="/review" data-more data-per-sitting={PER_SITTING} hidden></a>
+        <p class="go-on">
+          <a class="button go" href="/lessons/">Go to the course</a>
+          <a class="button plain" href="/review/" data-more data-per-sitting={PER_SITTING} hidden></a>
         </p>
-      </div>
-    </section>
+      </OtterPage>
+    </div>
   </div>
 </Base>
 
@@ -125,7 +124,7 @@ const later = waiting.length - questions.length;
     find('top').hidden = true;
     find('done').hidden = false;
     find('done-title').focus();
-    if (!(await flush())) find('waiting').textContent = "Some answers haven't reached your account yet. They are safe in this browser, and go when there's a connection.";
+    if (!(await flush())) find('waiting').textContent = "Some answers haven't reached your account yet. They are safe in this browser, and go to your account when there's a connection.";
     // The numbers from before the review are old now.
     const { status, said } = await ask(account, 'GET', '/api/me/review');
     if (status !== 200) return;
@@ -147,7 +146,7 @@ const later = waiting.length - questions.length;
       // And a right answer after a wrong one means they had forgotten.
       afterAMiss: 'again',
       onDone(result) {
-        addAnswer({ step_id: step.dataset.stepId!, ...result, answered_at: Date.now(), review: true });
+        addAnswer({ step_id: step.dataset.stepId!, ...result, answered_at: Date.now(), review: true }, account);
         void flush();
         next();
       },
@@ -158,14 +157,12 @@ const later = waiting.length - questions.length;
 
 <style>
   .review { max-width: 46rem; margin: 0 auto; }
+  .review:has(.done:not([hidden])) { max-width: none; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1.5rem; }
-  h1 { margin: 0 0 0.5rem; font-weight: 700; outline: none; }
+  h1 { margin: 0 0 0.5rem; outline: none; }
   header p { margin: 0; color: var(--site-fg-muted); font-variant-numeric: tabular-nums; }
   .from { margin: 1rem 0 0; color: var(--site-fg-muted); }
   .review :global([data-step]) { margin-top: 1rem; }
+  .from + .from { margin-top: 0; }
   .waiting:empty { display: none; }
-  .done { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 3rem; padding: clamp(0rem, 4vh, 3rem) 0; }
-  .done > div { flex: 1 1 18rem; }
-  .done p { max-width: 46ch; margin: 0 0 1.5rem; font-size: 1.125rem; }
-  .done .onward { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; }
 </style>

@@ -80,7 +80,7 @@
 </script>
 
 {#if user && !open}
-  <button type="button" class="pill" bind:this={button} onclick={show}>Notes{#if stuck}<span>, not in your account yet</span>{/if}</button>
+  <button type="button" class="opener" bind:this={button} onclick={show}>Notes{#if stuck}<span>, not in your account yet</span>{/if}</button>
 {/if}
 
 {#if open}
@@ -96,7 +96,7 @@
       disabled={load === 'loading' && empty}
       maxlength="20000"
       aria-label="Notes"
-      placeholder="Only you can see these."
+      placeholder="These aren't shown to anybody else."
     ></textarea>
     <p role="status">
       {#if stuck}These are safe in this browser. They go to your account when there's a connection.
@@ -110,7 +110,7 @@
 {/if}
 
 <style>
-  .pill,
+  .opener,
   .panel {
     position: fixed;
     right: max(1rem, env(safe-area-inset-right));
@@ -121,18 +121,18 @@
     color: var(--site-fg);
     box-shadow: var(--shadow-md);
   }
-  .pill {
+  .opener {
     min-height: 44px;
     padding: 0 1.25rem;
     border-radius: var(--radius-pill);
     font-weight: 600;
     cursor: pointer;
   }
-  .pill:hover { border-color: var(--river); }
-  .pill span { font-weight: 400; color: var(--site-fg-muted); }
+  .opener:hover { border-color: var(--river); }
+  .opener span { font-weight: 400; color: var(--site-fg-muted); }
   /* A phone is too narrow for this and the otter's offer side by side. */
   @media (max-width: 460px) {
-    :global(body:has([data-hint-offer])) .pill { bottom: 5.5rem; }
+    :global(body:has([data-hint-offer])) :is(.opener, .panel) { bottom: 5.5rem; }
   }
   .panel {
     display: flex;
