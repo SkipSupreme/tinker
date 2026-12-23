@@ -1,295 +1,115 @@
 <script lang="ts">
-  import { Mafs, Coordinates, MovablePoint, Point, Plot, Text, Circle, Vector } from 'svelte-mafs';
-
   /**
-   * RotatePoint: the rotation map (x, y) ↦ (x·cosθ − y·sinθ, x·sinθ + y·cosθ)
-   * presented as a function on PAIRS.
-   *
-   * The learner drags two geometric objects (never a slider):
-   *   • P  — a free draggable point, the input pair.
-   *   • the ANGLE DIAL — a point constrained to a unit guide circle; its
-   *     polar angle IS the rotation angle θ.
-   *
-   * P' is computed by the rotation formula and drawn. A circular arc from
-   * P to P' shows the path of the rotation.
-   *
-   * The "RoPE view" toggle reframes the same math as rotary positional
-   * embedding — the positional scheme inside LLaMA 2/3, Mistral, Gemma,
-   * Code-LLaMA, and PaLM.
+   * Turns a point around the middle. The path to it, so far across and so far up,
+   * turns in one piece, and the end of the path is the new address.
    */
+  import { Circle, Line, Mafs, MovablePoint, Plot, Point, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { plain } from './algebra';
+  import { catchOn, follow, onCircle, roundSum, TAU } from './angles';
+  import { apply, fmt, rotation, tenths } from './row-vectors';
 
-  const DIAL_R = 1;
-  const LIM = 4.4; // clamp bound (just inside viewBox)
+  const EDGE = 2.75;
+  /** As far out as the point can go and still be in the chart after any turn. */
+  const REACH = 2.4;
+  const QUARTERS = [0, 1, 2, 3, 4].map((n) => (n * TAU) / 4);
 
-  // The input pair P — free drag, clamped to the viewBox.
-  let px = $state(3);
-  let py = $state(1);
+  let point = $state<Vec2>([2, 1]);
+  let theta = $state(1);
+  const [x, y] = $derived(point);
 
-  // The angle dial — constrained to the guide circle of radius DIAL_R.
-  let dialX = $state(DIAL_R * Math.cos(Math.PI / 6));
-  let dialY = $state(DIAL_R * Math.sin(Math.PI / 6));
+  /** Where one step across and one step up end up. */
+  const [blueStep, redStep] = $derived(rotation(theta));
+  const bend = $derived(apply([x, 0], [blueStep, redStep]));
+  const landed = $derived(apply(point, [blueStep, redStep]));
+  const newX = $derived(roundSum(x * blueStep[0], y * redStep[0]));
+  const newY = $derived(roundSum(x * blueStep[1], y * redStep[1]));
 
-  // RoPE reframing toggle.
-  let rope = $state(false);
-
-  // θ derived from the dial's polar angle, normalized to [0, 2π).
-  const theta = $derived(((Math.atan2(dialY, dialX)) + 2 * Math.PI) % (2 * Math.PI));
-  const cosT = $derived(Math.cos(theta));
-  const sinT = $derived(Math.sin(theta));
-
-  // The rotated pair P'.
-  const ppx = $derived(px * cosT - py * sinT);
-  const ppy = $derived(px * sinT + py * cosT);
-
-  // Radius and base angle of P, for the connecting arc.
-  const opMag = $derived(Math.hypot(px, py));
-  const pAngle = $derived(Math.atan2(py, px));
-
-  const clamp = (v: number) => Math.max(-LIM, Math.min(LIM, v));
-  const fmt = (n: number) => {
-    const s = n.toFixed(2);
-    return n >= 0 ? s : `(${s})`;
+  const inReach: Constraint = (p) => {
+    const shrink = Math.min(1, REACH / Math.hypot(...p));
+    point = [tenths(shrink * p[0]), tenths(shrink * p[1])];
+    return point;
   };
-  const fmtDeg = () => `${((theta * 180) / Math.PI).toFixed(0)}°`;
+  const turn: Constraint = (p) => {
+    theta = catchOn(follow(theta, p), QUARTERS, 0.04);
+    return onCircle(theta);
+  };
+  /** The point's own trip around the middle. */
+  const trip = $derived.by(() => {
+    const [size, from] = [Math.hypot(x, y), Math.atan2(y, x)];
+    return (t: number) => onCircle(from + t, size);
+  });
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <div class="title">
-      {#if rope}
-        <span>rotary positional embedding — <em>q′ = R(mθ<sub>i</sub>) q</em></span>
-      {:else}
-        <span>rotation map — <em>(x, y) ↦ (x cosθ − y sinθ,&nbsp; x sinθ + y cosθ)</em></span>
-      {/if}
+  <p class="try">Turn the path with the point on the small circle. Try a quarter turn, then a half turn, and compare the two addresses.</p>
+
+  <div class="body">
+    <div class="stage">
+      <Mafs width={400} height={400} viewBox={{ x: [-EDGE, EDGE], y: [-EDGE, EDGE] }} label="A path of blue and red steps, before and after a turn">
+        <Line.Segment point1={[-EDGE, 0]} point2={[EDGE, 0]} color="var(--mafs-line-color)" weight={1} />
+        <Line.Segment point1={[0, -EDGE]} point2={[0, EDGE]} color="var(--mafs-line-color)" weight={1} />
+        <Circle center={[0, 0]} radius={1} color="var(--site-fg-muted)" weight={1.5} />
+        <Plot.Parametric xy={(t) => onCircle(t)} t={[0, theta]} color="var(--ink-orange)" weight={4} />
+        <Plot.Parametric xy={trip} t={[0, theta]} color="var(--site-fg-muted)" weight={1.5} style="dashed" />
+
+        <Line.Segment point1={[0, 0]} point2={[x, 0]} color="var(--ink-sea)" weight={2} />
+        <Line.Segment point1={[x, 0]} point2={[x, y]} color="var(--ink-red)" weight={2} />
+        <Line.Segment point1={[0, 0]} point2={bend} color="var(--ink-sea)" weight={5} />
+        <Line.Segment point1={bend} point2={landed} color="var(--ink-red)" weight={5} />
+        <Point x={landed[0]} y={landed[1]} color="var(--ink-teal)" />
+
+        <MovablePoint {x} {y} constrain={inReach} color="var(--ink-orange)" label="The point before the turn" />
+        <MovablePoint x={blueStep[0]} y={blueStep[1]} constrain={turn} color="var(--ink-orange)" label="Point on the small circle, sets the turn" />
+      </Mafs>
     </div>
-    <button
-      type="button"
-      class="toggle"
-      class:on={rope}
-      aria-pressed={rope}
-      onclick={() => (rope = !rope)}
-    >
-      RoPE view{rope ? ' · on' : ''}
-    </button>
+
+    <table>
+      <thead>
+        <tr><td class="orange">turned by {fmt(theta, 2)}</td><th scope="col">across</th><th scope="col">up</th></tr>
+      </thead>
+      <tbody>
+        <tr class="orange"><th scope="row">before</th><td>{plain(x)}</td><td>{plain(y)}</td></tr>
+        <tr class="sea"><th scope="row">{plain(x)} × ({fmt(blueStep[0], 2)}, {fmt(blueStep[1], 2)})</th><td>{fmt(newX[0], 2)}</td><td>{fmt(newY[0], 2)}</td></tr>
+        <tr class="red"><th scope="row">{plain(y)} × ({fmt(redStep[0], 2)}, {fmt(redStep[1], 2)})</th><td>{fmt(newX[1], 2)}</td><td>{fmt(newY[1], 2)}</td></tr>
+        <tr class="teal total"><th scope="row">after</th><td>{fmt(newX[2], 2)}</td><td>{fmt(newY[2], 2)}</td></tr>
+      </tbody>
+    </table>
   </div>
-
-  <div class="stage">
-    <Mafs width={520} height={460} viewBox={{ x: [-4.5, 4.5], y: [-4.5, 4.5] }}>
-      <Coordinates.Cartesian />
-
-      <!-- Faint guide circle the angle dial rides on. -->
-      <Circle
-        center={[0, 0]}
-        radius={DIAL_R}
-        color="var(--ink-sea)"
-        weight={1.25}
-        strokeOpacity={0.55}
-        fillColor="var(--ink-sea)"
-        fillOpacity={0.05}
-      />
-
-      <!-- Radius vectors O→P and O→P'. -->
-      <Vector tail={[0, 0]} tip={[px, py]} color="var(--ink-red)" weight={1.5} opacity={0.45} />
-      <Vector tail={[0, 0]} tip={[ppx, ppy]} color="var(--ink-sun)" weight={1.5} opacity={0.55} />
-
-      <!-- Circular arc carrying P to P' (radius |OP|, swept by θ). -->
-      <Plot.Parametric
-        xy={(t) => [opMag * Math.cos(pAngle + t), opMag * Math.sin(pAngle + t)]}
-        t={[0, theta]}
-        color="var(--ink-coral)"
-        weight={2}
-        opacity={0.9}
-      />
-
-      <!-- The rotated pair P'. -->
-      <Point x={ppx} y={ppy} color="var(--ink-sun)" />
-      <Text x={ppx} y={ppy + 0.45} latex={rope ? "q'" : "P'"} size={18} color="var(--ink-sun)" />
-
-      <!-- The angle dial — drag around the guide circle. -->
-      <MovablePoint
-        bind:x={dialX}
-        bind:y={dialY}
-        color="var(--ink-coral)"
-        constrain={([x, y]) => {
-          const m = Math.hypot(x, y) || 1;
-          return [(x / m) * DIAL_R, (y / m) * DIAL_R];
-        }}
-        label="rotation angle θ"
-      />
-
-      <!-- The input pair P — free drag, clamped to the viewBox. -->
-      <MovablePoint
-        bind:x={px}
-        bind:y={py}
-        color="var(--ink-red)"
-        constrain={([x, y]) => [clamp(x), clamp(y)]}
-        label={rope ? 'query pair (q1, q2)' : 'input pair P'}
-      />
-    </Mafs>
-  </div>
-
-  <div class="readout" aria-live="polite">
-    <div class="given">
-      {#if rope}
-        <span><b>q₁</b> = {px.toFixed(2)}</span>
-        <span><b>q₂</b> = {py.toFixed(2)}</span>
-        <span><b>mθ<sub>i</sub></b> = {fmtDeg()}</span>
-      {:else}
-        <span><b>x</b> = {px.toFixed(2)}</span>
-        <span><b>y</b> = {py.toFixed(2)}</span>
-        <span><b>θ</b> = {fmtDeg()}</span>
-      {/if}
-      <span>cosθ = {cosT.toFixed(3)}</span>
-      <span>sinθ = {sinT.toFixed(3)}</span>
-    </div>
-    <pre class="steps">x' = x·cosθ − y·sinθ = ({px.toFixed(2)})({cosT.toFixed(3)}) − ({py.toFixed(2)})({sinT.toFixed(3)}) = {ppx.toFixed(3)}
-y' = x·sinθ + y·cosθ = ({px.toFixed(2)})({sinT.toFixed(3)}) + ({py.toFixed(2)})({cosT.toFixed(3)}) = {ppy.toFixed(3)}</pre>
-    <div class="result">
-      {rope ? "q'" : "P'"} = ({ppx.toFixed(2)}, {ppy.toFixed(2)})
-    </div>
-  </div>
-
-  {#if rope}
-    <p class="caption">
-      This is rotary positional embedding (RoPE) — the positional scheme inside
-      LLaMA 2/3, Mistral, Gemma, Code-LLaMA, and PaLM. The angle is proportional
-      to the token's position. You will meet it again in the attention module.
-    </p>
-  {/if}
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.8rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-  }
-  .title {
-    font-family: var(--font-display);
-    font-size: 0.95rem;
-    color: var(--site-fg);
-  }
-  .title em {
-    font-style: italic;
-    font-family: var(--font-mono);
-    font-size: 0.88rem;
-    color: var(--site-fg-muted);
-  }
-
-  .toggle {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    padding: 0.4rem 0.85rem;
-    border-radius: 999px;
-    border: 1px solid var(--demo-card-border);
-    background: var(--demo-stage);
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-  .toggle:hover {
-    border-color: var(--ink-teal);
-    color: var(--site-fg);
-  }
-  .toggle.on {
-    background: color-mix(in srgb, var(--ink-teal) 18%, transparent);
-    border-color: var(--ink-teal);
-    color: var(--site-fg);
-  }
-
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .body { display: grid; gap: 0.9rem 1.75rem; }
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-  .stage :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-  }
-
-  .readout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    font-family: var(--font-mono);
-  }
-  .given {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.1rem;
-    font-size: 0.84rem;
-    color: var(--site-fg-muted);
-  }
-  .given b {
-    color: var(--site-fg);
-    font-weight: 700;
-  }
-  .steps {
-    margin: 0;
-    padding: 0.7rem 0.85rem;
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
-    border-radius: 10px;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    line-height: 1.7;
-    color: var(--site-fg);
-    white-space: pre-wrap;
-    word-break: break-word;
   }
-  .result {
-    font-size: 1rem;
-    font-weight: 700;
-    color: var(--cta-hover);
-  }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .caption {
-    margin: 0;
-    padding: 0.7rem 0.85rem;
-    background: color-mix(in srgb, var(--ink-teal) 10%, transparent);
-    border-left: 3px solid var(--ink-teal);
-    border-radius: 8px;
-    font-family: var(--font-body);
-    font-size: 0.84rem;
-    line-height: 1.55;
-    color: var(--site-fg);
-  }
+  /* Fixed columns, so that nothing moves when a minus sign comes or goes. */
+  .body table { display: table; width: 100%; margin: 0; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .body :is(th, td) { width: 4rem; padding: 0.4rem 0; border: 0; font-weight: 400; text-align: right; }
+  .body :is(th[scope='row'], thead td) { width: auto; text-align: left; }
+  thead th { color: var(--site-fg-muted); }
+  .body tbody td { font-weight: 600; }
+  .body .total :is(th, td) { border-top: 1.5px solid var(--site-fg-muted); }
+  .orange { color: var(--ink-orange-text); }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  .teal { color: var(--ink-teal-text); }
 
-  @media (max-width: 520px) {
-    .controls {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-    .title {
-      font-size: 0.86rem;
-    }
-    .title em {
-      font-size: 0.78rem;
-    }
-    .steps {
-      font-size: 0.72rem;
-    }
-    .given {
-      font-size: 0.78rem;
-    }
+  @media (min-width: 640px) {
+    .body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; }
   }
 </style>

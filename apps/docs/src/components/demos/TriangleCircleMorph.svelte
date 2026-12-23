@@ -1,257 +1,228 @@
 <script lang="ts">
-  import { Mafs, Coordinates, MovablePoint, Circle, Polygon, Line, Text } from 'svelte-mafs';
+  /**
+   * Right triangles, three ways.
+   *   proof    four of them slide around in a square, which proves Pythagoras
+   *   stretch  one in the unit circle and a bigger copy: the sides change, their ratios don't
+   *   slope    stretch it until it is 1 across, and its height is the tangent
+   */
+  import { untrack } from 'svelte';
+  import { Circle, clamp, Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { catchOn, follow, onCircle, TAU } from './angles';
+  import { fmt } from './row-vectors';
 
-  // The learner drags vertex P freely in the first quadrant.
-  // Everything else — the triangle, the legs, the ratios — is derived from P.
-  let px = $state(1.6);
-  let py = $state(1.2);
+  type Show = 'proof' | 'stretch' | 'slope';
+  const { show = 'stretch' }: { show?: Show } = $props();
 
-  // Constrain P to the first quadrant and clamp its distance from the origin.
-  const R_MIN = 0.3;
-  const R_MAX = 3.5;
-  function constrainP([x, y]: [number, number]): [number, number] {
-    let cx = Math.max(0.05, x);
-    let cy = Math.max(0.05, y);
-    const r = Math.hypot(cx, cy);
-    if (r < R_MIN) {
-      const s = R_MIN / r;
-      cx *= s;
-      cy *= s;
-    } else if (r > R_MAX) {
-      const s = R_MAX / r;
-      cx *= s;
-      cy *= s;
-    }
-    return [cx, cy];
-  }
+  // --- proof. The big square is a + b wide, and that never changes.
+  const WIDE = 7;
+  let a = $state(3);
+  const b = $derived(WIDE - a);
+  let slid = $state(0);
+  const shift = (points: Vec2[], by: Vec2) => points.map(([px, py]): Vec2 => [px + by[0], py + by[1]]);
+  /** Two of them stay put. The other two take turns, one along the slope and one around the corner, so nothing ever overlaps. */
+  const triangles = $derived.by(() => {
+    const [third, across, down] = [2 * slid, 4 * slid - 2, 4 * slid - 3].map((v) => clamp(v, 0, 1));
+    return [
+      [[0, 0], [a, 0], [0, b]],
+      [[WIDE, 0], [a, 0], [WIDE, a]],
+      shift([[WIDE, WIDE], [b, WIDE], [WIDE, a]], [-b * third, -a * third]),
+      shift([[0, WIDE], [b, WIDE], [0, b]], [a * across, -b * down]),
+    ] as Vec2[][];
+  });
+  const alongFloor: Constraint = ([px]) => [clamp(Math.round(2 * px) / 2, 1.5, WIDE - 1.5), 0];
 
-  const r = $derived(Math.hypot(px, py));
-  const theta = $derived(Math.atan2(py, px));
+  // --- stretch and slope
+  /** The slope picture starts further around, where the handle doesn't cover the teal mark. */
+  let theta = $state(untrack(() => (show === 'slope' ? 0.7 : 0.4)));
+  const [x, y] = $derived(onCircle(theta));
 
-  // Triangle vertices: origin, foot of perpendicular, P.
-  const O: [number, number] = [0, 0];
-  const F = $derived<[number, number]>([r * Math.cos(theta), 0]);
-  const P = $derived<[number, number]>([r * Math.cos(theta), r * Math.sin(theta)]);
+  let pull = $state(3);
+  /** The longest that still fits in the chart at this angle. */
+  const longest = $derived(Math.min(3.5, 3.5 / x, 2.45 / y));
+  const r = $derived(Math.min(pull, longest));
+  const turn: Constraint = (p) => {
+    theta = follow(theta, p, 0.3, 1.2);
+    return onCircle(theta);
+  };
+  const outward: Constraint = ([px, py]) => {
+    pull = clamp(catchOn(px * x + py * y, [2, 3], 0.05), 1.6, longest);
+    return [pull * x, pull * y];
+  };
 
-  const adjLen = $derived(r * Math.cos(theta)); // along the x-axis
-  const oppLen = $derived(r * Math.sin(theta)); // vertical leg
-
-  // The ratios — the heart of the widget. These depend only on theta.
-  const sinT = $derived(oppLen / r);
-  const cosT = $derived(adjLen / r);
-
-  const fmt = (n: number) => n.toFixed(3);
-  const deg = $derived((theta * 180) / Math.PI);
-
-  // Right-angle square mark at F (small, scaled to the view).
-  const tick = 0.18;
-  const rightAngle = $derived<[number, number][]>([
-    [F[0] - tick, 0],
-    [F[0] - tick, tick],
-    [F[0], tick],
-  ]);
-
-  function snapToUnit() {
-    px = Math.cos(theta);
-    py = Math.sin(theta);
-  }
+  const EIGHTHS = Array.from({ length: 9 }, (_, i) => (i * TAU) / 8);
+  const around: Constraint = (p) => {
+    theta = catchOn(follow(theta, p), EIGHTHS, 0.03);
+    return onCircle(theta);
+  };
+  /** Straight up there is nothing to divide by. */
+  const tan = $derived(Math.abs(x) < 1e-9 ? null : y / x);
+  const EDGE = 1.6;
+  const inView = $derived(tan !== null && Math.abs(tan) < EDGE);
+  /** The line through the point, as far as the chart goes, or up to the teal line if it gets there. */
+  const slopeLine = $derived.by((): [Vec2, Vec2] => {
+    if (tan === null || !inView) return [[(-EDGE * x) / y, -EDGE], [(EDGE * x) / y, EDGE]];
+    return [[-1.3, -1.3 * tan], [1, tan]];
+  });
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <button type="button" class="snap" onclick={snapToUnit}>snap r to 1</button>
-    <span class="hint">Drag the coral point.</span>
+  <p class="try">
+    {#if show === 'proof'}
+      Slide the four triangles and watch the empty part. Then change their shape and do it again.
+    {:else if show === 'stretch'}
+      Pull the outer corner along its line. Which rows of the table stay the same?
+    {:else}
+      Move the point up towards the top. What does the teal mark do?
+    {/if}
+  </p>
+
+  <div class="body {show}">
+    <div class="stage">
+      {#if show === 'proof'}
+        <Mafs width={400} height={400} viewBox={{ x: [-0.75, 7.75], y: [-0.75, 7.75] }} label="Four copies of a right triangle inside a square">
+          {#if slid === 0}
+            <Polygon points={[[a, 0], [WIDE, a], [b, WIDE], [0, b]]} weight={0} fillColor="var(--ink-teal)" fillOpacity={0.2} />
+            <Text x={WIDE / 2} y={WIDE / 2} latex="c^2" size={24} color="var(--ink-teal-text)" />
+            <Text x={a / 2 + (0.45 * b) / Math.hypot(a, b)} y={b / 2 + (0.45 * a) / Math.hypot(a, b)} latex="c" size={18} />
+          {:else if slid === 1}
+            <Polygon points={[[0, b], [a, b], [a, WIDE], [0, WIDE]]} weight={0} fillColor="var(--ink-sea)" fillOpacity={0.2} />
+            <Polygon points={[[a, a], [WIDE, a], [WIDE, WIDE], [a, WIDE]]} weight={0} fillColor="var(--ink-red)" fillOpacity={0.2} />
+            <Text x={a / 2} y={b + a / 2} latex="a^2" size={24} color="var(--ink-sea-text)" />
+            <Text x={a + b / 2} y={a + b / 2} latex="b^2" size={24} color="var(--ink-red-text)" />
+            <Text x={a / 2} y={WIDE + 0.4} latex="a" size={18} />
+            <Text x={a + b / 2} y={WIDE + 0.4} latex="b" size={18} />
+          {/if}
+          {#each triangles as corners, i (i)}
+            <Polygon points={corners} color="var(--site-fg-muted)" weight={1.5} fillColor="var(--ink-sun)" fillOpacity={0.45} />
+          {/each}
+          <Polygon points={[[0, 0], [WIDE, 0], [WIDE, WIDE], [0, WIDE]]} color="var(--site-fg)" weight={2} />
+          <Text x={a / 2} y={-0.42} latex="a" size={18} />
+          <Text x={a + b / 2} y={-0.42} latex="b" size={18} />
+          <MovablePoint bind:x={a} y={0} constrain={alongFloor} step={0.5} color="var(--ink-orange)" label="Where side a ends and side b begins" />
+        </Mafs>
+      {:else if show === 'stretch'}
+        <Mafs width={420} height={330} viewBox={{ x: [-0.3, 3.8], y: [-0.45, 2.75] }} label="A small right triangle inside a big one, with the same angle">
+          <Plot.Parametric xy={(t) => onCircle(t)} t={[-0.3, Math.PI / 2 + 0.2]} color="var(--site-fg-muted)" weight={1.5} />
+          <Polygon points={[[0, 0], [r * x, 0], [r * x, r * y]]} weight={0} fillColor="var(--ink-sun)" fillOpacity={0.2} />
+          <Polygon points={[[0, 0], [x, 0], [x, y]]} weight={0} fillColor="var(--ink-sun)" fillOpacity={0.35} />
+          <Line.Segment point1={[0, 0]} point2={[r * x, r * y]} color="var(--site-fg)" weight={2} />
+          <Line.Segment point1={[0, 0]} point2={[r * x, 0]} color="var(--ink-sea)" weight={5} />
+          <Line.Segment point1={[x, 0]} point2={[x, y]} color="var(--ink-red)" weight={5} />
+          <Line.Segment point1={[r * x, 0]} point2={[r * x, r * y]} color="var(--ink-red)" weight={5} />
+          <Point {x} y={0} color="var(--ink-sea)" />
+          <MovablePoint {x} {y} constrain={turn} color="var(--ink-orange)" label="Corner on the unit circle, sets the angle" />
+          <MovablePoint x={r * x} y={r * y} constrain={outward} color="var(--ink-orange)" label="Outer corner, sets the size" />
+        </Mafs>
+      {:else}
+        <Mafs width={400} height={376} viewBox={{ x: [-1.4, 2], y: [-EDGE, EDGE] }} label="A line through the middle of the unit circle, and where it crosses the line that touches the circle at the right">
+          <Line.Segment point1={[-1.3, 0]} point2={[1.3, 0]} color="var(--mafs-line-color)" weight={1} />
+          <Line.Segment point1={[0, -EDGE]} point2={[0, EDGE]} color="var(--mafs-line-color)" weight={1} />
+          <Circle center={[0, 0]} radius={1} color="var(--site-fg-muted)" weight={1.5} />
+          <Line.Segment point1={[1, -EDGE]} point2={[1, EDGE]} color="var(--ink-teal)" weight={1.5} />
+          <Line.Segment point1={slopeLine[0]} point2={slopeLine[1]} color="var(--ink-orange)" weight={2} />
+          <Line.Segment point1={[0, 0]} point2={[x, 0]} color="var(--ink-sea)" weight={5} />
+          <Line.Segment point1={[x, 0]} point2={[x, y]} color="var(--ink-red)" weight={5} />
+          {#if tan !== null}
+            <Line.Segment point1={[1, 0]} point2={[1, clamp(tan, -EDGE, EDGE)]} color="var(--ink-teal)" weight={6} />
+          {/if}
+          {#if inView && tan !== null}
+            <Point x={1} y={tan} color="var(--ink-teal)" />
+            <Text x={1.5} y={clamp(tan, -1.4, 1.4)} latex="\tan\theta" size={18} color="var(--ink-teal-text)" />
+          {/if}
+          <MovablePoint {x} {y} constrain={around} color="var(--ink-orange)" label="Point on the unit circle" />
+        </Mafs>
+      {/if}
+    </div>
+
+    <div class="side">
+      {#if show === 'proof'}
+        <input type="range" min="0" max="1" step="0.01" bind:value={slid} aria-label="Slide the triangles" />
+        <p class="status" role="status">
+          {#if slid === 0}
+            The empty part is a tilted square with <Tex math="c" /> on every side.
+          {:else if slid === 1}
+            Now it's two squares, one with side <Tex math="a" /> and one with side <Tex math="b" />.
+          {:else}
+            The triangles don't change and never overlap. So the empty part changes its shape, but not its size.
+          {/if}
+        </p>
+      {:else if show === 'stretch'}
+        <table>
+          <thead>
+            <tr><td></td><th scope="col">small</th><th scope="col">big</th></tr>
+          </thead>
+          <tbody>
+            <tr class="red"><th scope="row">up</th><td>{fmt(y, 2)}</td><td>{fmt(r * y, 2)}</td></tr>
+            <tr class="sea"><th scope="row">across</th><td>{fmt(x, 2)}</td><td>{fmt(r * x, 2)}</td></tr>
+            <tr><th scope="row">long side</th><td>1.00</td><td>{fmt(r, 2)}</td></tr>
+            <tr class="red ratio"><th scope="row">up ÷ long side</th><td>{fmt(y, 2)}</td><td>{fmt(y, 2)}</td></tr>
+            <tr class="sea"><th scope="row">across ÷ long side</th><td>{fmt(x, 2)}</td><td>{fmt(x, 2)}</td></tr>
+          </tbody>
+        </table>
+      {:else}
+        <dl>
+          <dt class="red">up</dt><dd>{fmt(y, 3)}</dd>
+          <dt class="sea">across</dt><dd>{fmt(x, 3)}</dd>
+          <dt class="teal">up ÷ across</dt><dd>{tan === null ? 'none' : fmt(tan, 2)}</dd>
+        </dl>
+        <p class="status" role="status">
+          {#if tan === null}
+            The line goes straight up and never meets the teal one. There's nothing across to divide by.
+          {:else if !inView}
+            The line meets the teal one off the chart, at a height of {fmt(tan, 2)}.
+          {:else}
+            One step across, the line is at a height of {fmt(tan, 2)}.
+          {/if}
+        </p>
+      {/if}
+    </div>
   </div>
-
-  <div class="stage">
-    <Mafs width={520} height={420} viewBox={{ x: [-1, 4], y: [-1, 4] }}>
-      <Coordinates.Cartesian />
-
-      <!-- Faint unit circle: the reference the triangle morphs against. -->
-      <Circle
-        center={[0, 0]}
-        radius={1}
-        color="var(--ink-sea)"
-        weight={1.5}
-        strokeOpacity={0.4}
-        fillOpacity={0}
-      />
-
-      <!-- The right triangle, faintly filled. -->
-      <Polygon
-        points={[O, F, P]}
-        color="var(--ink-sea)"
-        weight={0}
-        fillColor="var(--ink-sun)"
-        fillOpacity={0.16}
-      />
-
-      <!-- Adjacent leg along the x-axis. -->
-      <Line.Segment point1={O} point2={F} color="var(--ink-sea)" weight={3} />
-      <!-- Opposite leg, vertical. -->
-      <Line.Segment point1={F} point2={P} color="var(--ink-red)" weight={3} />
-      <!-- Hypotenuse OP. -->
-      <Line.Segment point1={O} point2={P} color="var(--ink-red)" weight={3} />
-
-      <!-- Right-angle square mark at the foot. -->
-      <Line.Segment point1={rightAngle[0]} point2={rightAngle[1]} color="var(--ink-sea)" weight={1.5} />
-      <Line.Segment point1={rightAngle[1]} point2={rightAngle[2]} color="var(--ink-sea)" weight={1.5} />
-
-      <!-- Leg + hypotenuse labels. -->
-      <Text x={F[0] + 0.9} y={oppLen / 2} latex={`r\\sin\\theta = ${fmt(oppLen)}`} size={16} color="var(--ink-red)" />
-      <Text x={adjLen / 2} y={-0.32} latex={`r\\cos\\theta = ${fmt(adjLen)}`} size={16} color="var(--ink-sea)" />
-      <Text x={P[0] / 2 - 0.34} y={P[1] / 2 + 0.3} latex={`r = ${fmt(r)}`} size={16} color="var(--ink-red)" />
-
-      <MovablePoint bind:x={px} bind:y={py} color="var(--ink-coral)" constrain={constrainP} />
-    </Mafs>
-  </div>
-
-  <dl class="readout" aria-live="polite">
-    <div class="row">
-      <dt>r</dt><dd>{fmt(r)}</dd>
-    </div>
-    <div class="row">
-      <dt>θ</dt><dd>{fmt(theta)} rad &nbsp;·&nbsp; {deg.toFixed(1)}°</dd>
-    </div>
-    <div class="row">
-      <dt>opposite = r·sinθ</dt><dd>{fmt(oppLen)}</dd>
-    </div>
-    <div class="row">
-      <dt>adjacent = r·cosθ</dt><dd>{fmt(adjLen)}</dd>
-    </div>
-    <div class="row">
-      <dt>hypotenuse = r</dt><dd>{fmt(r)}</dd>
-    </div>
-
-    <div class="ratios">
-      <div class="row key">
-        <dt>opposite / hypotenuse = sin θ</dt><dd>{fmt(sinT)}</dd>
-      </div>
-      <div class="row key">
-        <dt>adjacent / hypotenuse = cos θ</dt><dd>{fmt(cosT)}</dd>
-      </div>
-    </div>
-
-    <p class="note">
-      Stretch the hypotenuse: the leg lengths change, but the ratios don't.
-      That ratio is sine and cosine.
-    </p>
-  </dl>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.8rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 50%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-
-  .controls {
-    display: flex;
-    gap: 0.75rem;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .snap {
-    padding: 0.55rem 0.9rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1.5px solid var(--ink-coral);
-    color: var(--ink-coral);
-    background: transparent;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .snap:hover {
-    background: color-mix(in srgb, var(--ink-coral) 10%, transparent);
-  }
-  .hint {
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .body { display: grid; gap: 0.9rem 1.75rem; }
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .readout {
-    margin: 0;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    color: var(--site-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .row {
-    display: flex;
-    justify-content: space-between;
+  input { width: 100%; }
+  .status { min-height: 4.8em; margin-top: 0.75rem; line-height: 1.6; font-variant-numeric: tabular-nums; }
+
+  .red { color: var(--ink-red-text); }
+  .sea { color: var(--ink-sea-text); }
+  .teal { color: var(--ink-teal-text); }
+
+  .body table { display: table; width: 100%; margin: 0; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .body :is(th, td) { width: 4rem; padding: 0.35rem 0; border: 0; font-weight: 400; text-align: right; }
+  .body th[scope='row'] { width: auto; text-align: left; }
+  thead th { color: var(--site-fg-muted); }
+  .body td { font-weight: 600; }
+  .body .ratio :is(th, td) { border-top: 1.5px solid var(--site-fg-muted); }
+
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
     align-items: baseline;
-    gap: 1rem;
+    gap: 0.45rem 1.25rem;
   }
-  .row dt {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .row dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-  }
+  dt { white-space: nowrap; }
+  dd { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-  .ratios {
-    margin-top: 0.45rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--cta-hover) 12%, transparent);
-    border: 1.5px solid color-mix(in srgb, var(--cta-hover) 45%, transparent);
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .row.key dt {
-    color: var(--site-fg);
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 0.84rem;
-  }
-  .row.key dd {
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: var(--cta-hover);
-  }
-
-  .note {
-    margin: 0.2rem 0 0;
-    font-family: var(--font-body);
-    font-size: 0.84rem;
-    line-height: 1.45;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .row { gap: 0.5rem; }
-    .row dt { font-size: 0.74rem; }
-    .row.key dd { font-size: 1rem; }
+  @media (min-width: 640px) {
+    .body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; }
   }
 </style>

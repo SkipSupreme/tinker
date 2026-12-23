@@ -1,8 +1,8 @@
 ---
 title: What a radian actually is
 module: m3-trigonometry
-summary: An angle is a turn. The unit circle is its natural home. A radian is not a mysterious unit, it is just the length of the arc your turn carves out on a circle of radius one.
-estimatedMinutes: 20
+summary: "Measure a turn by how far a point walks around a circle, and you get the unit that the rest of this course uses for angles. You'll also find out exactly where that point is standing."
+estimatedMinutes: 16
 order: 1
 conceptsCovered:
   - angle-as-rotation
@@ -13,131 +13,189 @@ conceptsCovered:
   - radian-measure
   - degree-radian-conversion
   - reference-angles
+transformer: "At every training step your model has 206,016 corrections to make, one for each of its numbers. Pythagoras turns them into a single length, with 206,016 squares under the root instead of two. If that length is over 1, all the corrections shrink until it's exactly 1. That's a unit circle with 206,016 directions."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import UnitCircleScrubber from '../../components/demos/UnitCircleScrubber.svelte';
+import TriangleCircleMorph from '../../components/demos/TriangleCircleMorph.svelte';
 
-<Step title="An angle is a turn">
-Forget, for a moment, that an angle is a wedge in a textbook diagram. An **angle** is an amount of *turning*. You start with a ray pointing along the positive $x$-axis, you pivot it counterclockwise about its base, and the angle is how far you turned.
+<Step title="Go for a walk">
+This circle has a radius of 1, so every spot on the rim is 1 away from the middle. The point starts at the right and walks along the rim.
 
-That is the whole idea. An angle measures rotation.
+<UnitCircleScrubber client:visible show="walk" />
 
-<UnitCircleScrubber client:visible />
-
-Grab the point and drag it around the circle. The radius sweeping behind it is your turning ray. Everything in this module, every formula, every wave, every rotation, is a fact about this one picture.
+It's the same string twice. Once it's bent around the rim, and once it's pulled straight, so you can see how long it is. At 1 it's as long as the radius.
 </Step>
 
-<Step title="Degrees are a human choice">
-You already know one way to measure a turn: **degrees**. A full turn is $360^\circ$, a quarter turn is $90^\circ$.
+<Step title="The walk is the angle">
+An angle is an amount of turning, and now you have a way to measure it. Turn until the point has walked 1, and that's an angle of 1 **radian**. Let it walk 2 and it's 2 radians.
 
-But notice that nothing about the circle *asks* for 360. The Babylonians picked it because 360 divides cleanly into halves, thirds, quarters, fifths, sixths, and a dozen other pieces, and because their year was roughly 360 days. It is a convenient number, not a geometric one. A circle does not come with tick marks.
+There's an agreement about where to start and which way to go. Angles start at the right and go counterclockwise, against the hands of a clock. Go the other way and the angle is negative. The usual letter for an angle is $\theta$, which is Greek and called theta.
 
-So degrees are a unit we *imposed*. The question worth asking is whether the circle suggests a measurement of its own, one that comes from the geometry instead of from a calendar. It does. We will find it in three steps.
+How far is it once around? That's a question for $\pi$. Take any circle, divide the distance around it by the distance across it, and you get 3.14159 and so on, every time. That's all $\pi$ is.
 </Step>
 
-<Step title="Pythagoras, once">
-First, the one fact this whole module leans on. For a right triangle with legs $a$ and $b$ and hypotenuse $c$,
+<StepCheck
+  id="what-a-radian-actually-is#full-revolution-arc-length"
+  title="Once around"
+  prompt="distance ="
+  answer={6.2832}
+  tolerance={0.02}
+  hint="$\pi$ says how many times the distance *across* the circle fits around it. How far across is this one?"
+  why="The circle is 2 across, so once around is $2\pi$, about 6.2832. That's also how many radians there are in a full turn."
+  mistakes={{
+    3.1416: "That's $\\pi$ times the radius. It goes with the distance all the way across, and that's twice as much.",
+    6: "That's what you get when $\\pi$ is 3. It's a little more.",
+    360: "That's a full turn in degrees. This asks how far the point walks.",
+  }}
+>
+A circle has a radius of 1. How far does the point walk to go around it once? A decimal will do.
+</StepCheck>
+
+<Step title="Any circle will do">
+On a circle with twice the radius, the same turn makes for a walk that's twice as long. So for a radius $r$ and an angle $\theta$ in radians:
+
+$$
+\text{walk} = r\,\theta
+$$
+
+With a radius of 1 there's nothing to multiply, and the walk and the angle are the same number. That's why this circle gets a name of its own, the **unit circle**.
+</Step>
+
+<StepCheck
+  id="what-a-radian-actually-is#wheel-four-radians"
+  title="A wheel on the road"
+  prompt="meters ="
+  answer={1.4}
+  tolerance={0.01}
+  hint="One radian of turning rolls the bike forward by one radius."
+  why="Each radian is one radius of road, and $4 \times 0.35$ is 1.4."
+  mistakes={{
+    8.796: "That's 4 full turns. A radian is a lot less than a full turn. It's one radius of road.",
+    11.43: "That's $4 \\div 0.35$. A bigger wheel gets further with the same turn, so multiply by the radius.",
+    4: "That would be right for a wheel with a radius of 1 meter. This one is smaller.",
+  }}
+>
+A bike wheel has a radius of 0.35 meters. It turns by 4 radians. How many meters does the bike roll?
+</StepCheck>
+
+<Step title="And degrees?">
+You probably learned to measure angles in degrees, with 360 of them in a full turn. Nobody knows for sure why it's 360. The best guess is that it started with Babylonian astronomers, who counted in sixties. Nothing about a circle asks for that number.
+
+The circle's own number is $2\pi$. Half a turn is half of that:
+
+$$
+180^\circ = \pi \text{ radians}
+$$
+
+That one line is enough to convert anything. Ask what part of a half turn you have. $90^\circ$ is half of a half turn, so it's $\tfrac{\pi}{2}$. And one radian is $180 \div \pi$ degrees, or about $57.3^\circ$.
+</Step>
+
+<StepCheck
+  id="what-a-radian-actually-is#convert-60-degrees-to-radians"
+  title="From degrees to radians"
+  prompt="radians ="
+  answer={1.0472}
+  tolerance={0.02}
+  hint="What part of $180^\circ$ is it? Take that part of $\pi$."
+  why="$60^\circ$ is a third of a half turn, so it's $\frac{\pi}{3}$, about 1.0472."
+  mistakes={{
+    0.3333: "That's the right part, a third. Now take a third of $\\pi$, because a half turn is $\\pi$ radians.",
+    0.1667: "That's what part of a *full* turn it is. A full turn is $2\\pi$ radians, so multiply by that.",
+    3437.75: "That's $60 \\times 180 \\div \\pi$, which goes from radians to degrees. $60^\\circ$ is less than half a turn, so your answer has to be less than $\\pi$.",
+  }}
+>
+How many radians is $60^\circ$?
+</StepCheck>
+
+<StepCheck
+  id="what-a-radian-actually-is#radian-from-arc-length-three"
+  title="A walk of 3"
+  prompt="radians ="
+  answer={3}
+  tolerance={0.01}
+  hint="Go back to what a radian is. What does it measure?"
+  why="The walk *is* the angle. $\pi$ isn't a unit, and an angle doesn't need one in it. It turns up when you want a simple part of a turn, such as half or a quarter."
+  mistakes={{
+    9.4248: "That's $3\\pi$, one and a half times around. Nothing here needs a $\\pi$.",
+    171.9: "That's the angle in degrees. In radians there's nothing to convert.",
+    0.955: "That's $3 \\div \\pi$, which says how much of a half turn it is.",
+  }}
+>
+A point on the unit circle has walked 3 along the rim. What's its angle, in radians?
+</StepCheck>
+
+<StepChoice
+  id="what-a-radian-actually-is#where-is-four-radians"
+  title="Where does it stop?"
+  single
+  hint="Half a turn is 3.14. How far is three quarters of a turn?"
+  why="4 is more than half a turn, which is 3.14, and less than three quarters, which is 4.71. So the point is past the left side and hasn't reached the bottom yet."
+>
+The point sets off from the right and walks 4 along the rim of the unit circle. Which part of the circle does it end up in?
+
+<Choice why="It leaves the top right after a quarter turn, and that's a walk of 1.57.">Top right</Choice>
+<Choice why="That's from 1.57 to 3.14. A walk of 4 goes past the halfway mark.">Top left</Choice>
+<Choice correct>Bottom left</Choice>
+<Choice why="It gets there after three quarters of a turn, and that's a walk of 4.71.">Bottom right</Choice>
+</StepChoice>
+
+<Step title="A rule about right triangles">
+The angle says how far the point has walked. Where it's standing takes two other numbers, how far across and how far up. Together with the radius they make a triangle with a right angle in it, and triangles like that follow a famous rule. Four copies of one show you why.
+
+<TriangleCircleMorph client:visible show="proof" />
+
+At first the empty part is a square on the long side, $c^2$. After the slide it's two squares, $a^2$ and $b^2$. The big square and the four triangles are the same as before, so the empty part is as big as it was:
 
 $$
 a^2 + b^2 = c^2
 $$
 
-Here is why, in one picture you can hold in your head. Take a square of side $a + b$. Drop four copies of the right triangle into its corners, each rotated a quarter turn from the last. The four triangles leave a tilted square hole in the middle, and that hole has side $c$.
+That's the theorem of **Pythagoras**. The long side, across from the right angle, is called the **hypotenuse**.
 
-Now the same big square, rearranged: slide the triangles into pairs and the hole splits into two squares, one of side $a$ and one of side $b$. Same outer square, same four triangles, so the leftover area is the same either way: $c^2 = a^2 + b^2$. Nothing was measured. Areas were just moved.
+If you're wondering whether the tilted shape really is a square, good. Give the whole picture a quarter turn, and each side of the tilted shape lands on the next one. So neighboring sides are a quarter turn apart, and that's a right angle.
 </Step>
 
-<Step title="The unit circle">
-Now the stage. The **unit circle** is the circle of radius $1$ centered at the origin. By Pythagoras, a point $(x, y)$ sits on it exactly when
+<Step title="The equation of a circle">
+Now put that triangle in the unit circle. The short sides are $x$ and $y$, and the long side is the radius, which is 1:
 
 $$
 x^2 + y^2 = 1
 $$
 
-because the segment from the origin to $(x, y)$ is the hypotenuse of a right triangle with legs $x$ and $y$, and we are demanding that hypotenuse have length $1$.
-
-Radius $1$ is not a throwaway choice. It is what makes the next idea work. Keep your eye on the circle in the widget above; it has radius $1$.
-</Step>
-
-<Step title="The arc is the angle">
-Here is the measurement the circle hands us for free.
-
-When you turn through some angle, the tip of your ray traces an **arc** along the circle. That arc has a *length*. On the unit circle, define the **radian measure** of the angle to be exactly that arc length.
-
-That is the entire definition. Turn a little, short arc, small radian measure. Turn a lot, long arc, large radian measure. The angle and the distance walked along the circle are the same number.
-
-In the widget, drag the point and watch the swept arc thicken. The arc-length readout *is* the angle in radians. No calendar, no 360. Just: how far did the tip travel.
+In Module 2 an equation was a filter for points. This one keeps the points that are exactly 1 away from the middle, so its graph is the unit circle.
 </Step>
 
 <StepCheck
-  id="what-a-radian-actually-is#full-revolution-arc-length"
-  title="One full revolution"
-  prompt="arc length = "
-  answer={6.2832}
-  tolerance={0.02}
-  hint="The circumference of a circle is 2πr. Here r = 1, so one full lap has length 2π ≈ 6.2832."
+  id="what-a-radian-actually-is#coordinate-at-45-degrees"
+  title="Halfway up"
+  prompt="$x =$"
+  answer={0.7071}
+  tolerance={0.005}
+  hint="$x$ and $y$ are the same number here, so the equation says $x^2 + x^2 = 1$."
+  why="$2x^2 = 1$, so $x^2$ is $\frac{1}{2}$, and $x$ is the square root of that."
+  mistakes={{
+    0.5: "That's $x^2$. You're one square root away.",
+    1: "Check it. $1^2 + 1^2$ is 2, so that point is outside the circle.",
+  }}
 >
-You turn all the way around, one complete revolution, back to where you started.
-
-The tip of the ray has walked the entire circumference of the unit circle. **What arc length did it cover?** (Give a decimal.)
+At $45^\circ$ the point is as far across as it is up. How far across is it?
 </StepCheck>
 
-<Step title="So 180 degrees is pi radians">
-You just found that one full turn is $2\pi$ radians, because the circumference of a circle of radius $1$ is $2\pi$.
+<Step title="Five numbers">
+A few angles come up all the time. Here they all are.
 
-Line that up against degrees. One full turn is $360^\circ$ and also $2\pi$ radians, so
+<UnitCircleScrubber client:visible show="landmarks" />
 
-$$
-360^\circ = 2\pi \text{ rad}, \qquad 180^\circ = \pi \text{ rad}
-$$
+There are sixteen spots and only five numbers, 0, $\tfrac{1}{2}$, $\tfrac{\sqrt{2}}{2}$, $\tfrac{\sqrt{3}}{2}$ and 1. The rest is minus signs.
 
-That second equation is the only conversion fact you need. To go from degrees to radians, multiply by $\pi/180$. To go back, multiply by $180/\pi$.
+The one in the middle is yours. The square root of $\tfrac{1}{2}$ can also be written $\tfrac{\sqrt{2}}{2}$, and most people do.
 
-And notice what $\pi$ is doing here. It is not a label that means "radians." It is just a number, about $3.14159$, that happens to show up because circumferences involve it. A radian measure of $3$ is a perfectly good angle, and it has no $\pi$ in it at all.
-</Step>
+The two next to it come from $60^\circ$, which is the corner of a triangle with three equal sides. Make each side 1 and cut the triangle down the middle. The bottom of each half is $\tfrac{1}{2}$, and Pythagoras says how high it is, $\sqrt{1 - \tfrac{1}{4}} = \tfrac{\sqrt{3}}{2}$.
 
-<StepCheck
-  id="what-a-radian-actually-is#convert-60-degrees-to-radians"
-  title="Convert to radians"
-  prompt="60° in radians = "
-  answer={1.0472}
-  tolerance={0.02}
-  hint="Multiply by π/180. So 60 · π/180 = π/3 ≈ 1.0472."
->
-Convert $60^\circ$ to radians by multiplying by $\pi/180$.
-
-**What is the result, as a decimal?**
-</StepCheck>
-
-<Step title="The reference angles">
-A handful of angles come up constantly, and their points on the unit circle have exact, clean coordinates. These are the **reference angles**:
-
-$$
-0, \quad \frac{\pi}{6}, \quad \frac{\pi}{4}, \quad \frac{\pi}{3}, \quad \frac{\pi}{2}
-$$
-
-in radians, which are $0^\circ, 30^\circ, 45^\circ, 60^\circ, 90^\circ$. Every other angle worth memorizing is one of these reflected into another quadrant.
-
-Turn on "snap to reference angles" in the widget and drag the point. It clicks to each of these in turn, and you can read its coordinates straight off. You do not memorize four quadrants. You learn one, and the rest come from symmetry.
-</Step>
-
-<StepCheck
-  id="what-a-radian-actually-is#radian-from-arc-length-three"
-  title="Arc length and radian measure"
-  prompt="radian measure = "
-  answer={3}
-  tolerance={0.01}
-  hint="On a circle of radius 1, the radian measure of an angle is defined to BE the arc length it sweeps. The arc is 3, so the angle is 3."
->
-On the unit circle, an angle sweeps out an arc of length $3$.
-
-**What is the radian measure of that angle?** (This is not a trick. Read the definition of a radian once more if you need to.)
-</StepCheck>
-
-<Step title="Where this goes next">
-You now have the stage and its natural ruler: a circle of radius $1$, and angles measured by the arc length they carve out of it.
-
-Next lesson, two numbers walk onto this stage. The $x$ and $y$ coordinates of the point you have been dragging turn out to be the most useful functions in this entire course. You already know their names. They are cosine and sine, and they are hiding in plain sight as the coordinates of that point.
+Don't learn all sixteen. Learn the ones up to a quarter turn, because the others are their mirror images.
 </Step>

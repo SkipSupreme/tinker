@@ -1,8 +1,8 @@
 ---
 title: Sine and cosine are coordinates
 module: m3-trigonometry
-summary: Cosine and sine are just the x and y of a point on the unit circle. Inside a right triangle the same two numbers reappear as ratios of sides. It is one definition wearing two outfits, not two topics to memorize.
-estimatedMinutes: 24
+summary: "Cosine says how far across a point on the circle is, and sine says how far up. The triangles from school turn out to be the same two numbers, made bigger."
+estimatedMinutes: 16
 order: 2
 conceptsCovered:
   - cos-sin-as-coordinates
@@ -10,157 +10,160 @@ conceptsCovered:
   - circle-triangle-reconciliation
   - tangent-as-slope
   - pythagorean-identity
+transformer: "When an attention head compares two characters, it takes a list of 16 numbers from each. The score is the cosine of the angle between those two lists, times both of their lengths, divided by 4."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import UnitCircleScrubber from '../../components/demos/UnitCircleScrubber.svelte';
 import TriangleCircleMorph from '../../components/demos/TriangleCircleMorph.svelte';
 
-<Step title="The definition">
-Stand on the unit circle from last lesson. Pick an angle $\theta$. Rotate the point $(1, 0)$ counterclockwise by $\theta$. It lands somewhere on the circle, at some coordinates $(x, y)$.
+<Step title="Two names">
+Last lesson was about how far the point has walked. This one is about where it's standing.
 
-Those coordinates have names:
+<UnitCircleScrubber client:visible show="coordinates" />
+
+The **cosine** of an angle tells you how far across the point is, and the **sine** tells you how far up:
 
 $$
-\cos\theta = x, \qquad \sin\theta = y
+\cos\theta = x \quad\text{and}\quad \sin\theta = y
 $$
 
-That is the definition. **Cosine is the $x$-coordinate of the point. Sine is the $y$-coordinate.** Nothing is happening here except naming the two numbers that locate a point on a circle.
+They're two names for two coordinates, and that's all there is to them. The signs take care of themselves. To the left of the middle the cosine is negative, and below the middle the sine is.
 
-<UnitCircleScrubber client:visible />
-
-Drag the point. The horizontal segment is $\cos\theta$, the vertical drop is $\sin\theta$. They are the coordinates, live.
-</Step>
-
-<Step title="Signs come from the picture">
-Because $\cos\theta$ and $\sin\theta$ are just coordinates, their signs are not a rule to memorize. They are wherever the point is.
-
-In the first quadrant both are positive. In the second quadrant the point is up and to the left, so $x < 0$ and $y > 0$: cosine negative, sine positive. Third quadrant, both negative. Fourth, $x > 0$ and $y < 0$.
-
-Do not memorize a sign chart. Drag the point into each quadrant and read the signs off the axes. The picture *is* the chart.
+The names are no help at all. *Sine* goes back to a mix-up in the 1100s. Arabic had borrowed the Sanskrit word for a bowstring. A translator took it for the Arabic word for a bay, and the Latin for bay is *sinus*.
 </Step>
 
 <StepCheck
   id="sine-and-cosine-are-coordinates#cos-of-three-pi-over-4"
   title="Read a coordinate"
-  prompt="cos(3π/4) = "
+  prompt="$\cos\tfrac{3\pi}{4} =$"
   answer={-0.7071}
   tolerance={0.02}
-  hint="3π/4 is 135°, in the second quadrant. It is the π/4 point reflected across the y-axis, so its coordinates are (−√2/2, √2/2). Cosine is the x-coordinate: −0.7071."
+  hint="The point stops a quarter of $\pi$ short of half a turn. Is that to the left or to the right of the middle?"
+  why="The point is a mirror image of the one at $45^\circ$. It's as far to the left as that one is to the right, so its cosine is $-\frac{\sqrt{2}}{2}$."
+  mistakes={{
+    0.7071: "That's the sine, how far up it is. Sideways it's the same distance, but to the left.",
+    0.9992: "Your calculator is set to degrees. Switch it to radians, or give it 135.",
+  }}
 >
-Drag the point to $\theta = 3\pi/4$ (use the angle input, or snap-to-reference and the degree readout: $3\pi/4$ is $135^\circ$).
-
-**What is $\cos\theta$, as a decimal?**
+What is $\cos\tfrac{3\pi}{4}$, as a decimal?
 </StepCheck>
 
-<Step title="Drop a triangle out of the circle">
-Most people meet sine and cosine first as triangle ratios, months before they ever see a circle. Those two stories get filed as separate topics. They are not. They are the same picture.
+<StepChoice
+  id="sine-and-cosine-are-coordinates#sine-of-30-in-code"
+  title="A surprise in code"
+  single
+  hint="What does the 30 mean to Python? About how many times around is that?"
+  why="The point walks 30 along the rim. That's nearly five times around, and it stops close to the bottom. For 30 degrees, write `math.sin(math.radians(30))`."
+>
+The sine of $30^\circ$ is $\tfrac{1}{2}$. But in Python, `math.sin(30)` gives `-0.988`. What happened?
 
-Take the point $(\cos\theta, \sin\theta)$ on the unit circle and drop a straight vertical line from it to the $x$-axis. You have just drawn a right triangle:
+<Choice correct>Python takes angles in radians.</Choice>
+<Choice why="Rounding only changes the last few digits, and $\frac{1}{2}$ is a number that computers store exactly.">It's a rounding error.</Choice>
+<Choice why="Python starts at the right and goes counterclockwise, like everybody else.">Python measures angles clockwise, from the top.</Choice>
+<Choice why="The sine is always how far up. The cosine of 30 radians is 0.154, so mixing them up doesn't give $-0.988$ either.">Python has the sine and the cosine the other way round.</Choice>
+</StepChoice>
 
-- the **hypotenuse** is the radius, running from the origin to the point, length $1$,
-- the **opposite** leg is the vertical drop, length $\sin\theta$,
-- the **adjacent** leg lies along the $x$-axis, length $\cos\theta$.
+<Step title="The same triangle, bigger">
+If you met sine and cosine at school, there probably wasn't a circle in sight. There was a triangle.
 
-<TriangleCircleMorph client:visible />
+<TriangleCircleMorph client:visible show="stretch" />
 
-The triangle was inside the circle the whole time. Its legs are literally the coordinates.
-</Step>
+The small triangle has one corner on the unit circle. Its long side is 1, so its other two sides are the cosine and the sine. The big one is the same shape, $r$ times as large. Every side has an $r$ in it, and when you divide one by another the $r$ drops out. That's why the bottom two rows never moved.
 
-<Step title="Stretch the hypotenuse">
-Now the part that makes the two stories one story.
-
-In the widget, drag the vertex outward so the hypotenuse grows past length $1$. The triangle gets bigger. The leg lengths grow to $r\sin\theta$ and $r\cos\theta$, where $r$ is the new hypotenuse length.
-
-But watch the two **ratios** in the readout:
-
-$$
-\frac{\text{opposite}}{\text{hypotenuse}} = \frac{r\sin\theta}{r} = \sin\theta, \qquad \frac{\text{adjacent}}{\text{hypotenuse}} = \frac{r\cos\theta}{r} = \cos\theta
-$$
-
-The $r$ cancels. Stretch the triangle as much as you like: the leg *lengths* change, but those two ratios do not budge. They depend only on the angle.
-</Step>
-
-<Step title="SOH-CAH-TOA, finally earned">
-That is the school mnemonic, and now it is a consequence instead of a starting point:
+So you can find a sine in any right triangle:
 
 $$
-\sin\theta = \frac{\text{opposite}}{\text{hypotenuse}}, \qquad \cos\theta = \frac{\text{adjacent}}{\text{hypotenuse}}
+\begin{aligned}
+\sin\theta &= \frac{\text{opposite}}{\text{hypotenuse}} \\[0.9em]
+\cos\theta &= \frac{\text{adjacent}}{\text{hypotenuse}}
+\end{aligned}
 $$
 
-It works for *any* right triangle, not just ones with hypotenuse $1$, precisely because the ratio cancels the scale. The unit circle is just the case where the hypotenuse is $1$ and the ratios are the legs themselves.
-
-One definition. The circle is the clean version; the triangle is what you get when the hypotenuse is some other length $r$.
+The **opposite** side is the one across from the angle. The **adjacent** side is next to the angle, and so is the hypotenuse, but that one is always the longest.
 </Step>
 
 <StepCheck
   id="sine-and-cosine-are-coordinates#opposite-leg-30-degrees-hyp-10"
-  title="Use the ratio"
-  prompt="opposite leg = "
+  title="How high is the ramp?"
+  prompt="meters ="
   answer={5}
   tolerance={0.01}
-  hint="sin(30°) = opposite / hypotenuse, so opposite = hypotenuse · sin(30°) = 10 · 0.5 = 5."
+  hint="The ramp is the long side, and the height is across from the angle. Which of the two has that side on top?"
+  why="$\sin 30^\circ$ is $\frac{1}{2}$, so the height is half of the long side."
+  mistakes={{
+    8.66: "That's $10\\cos 30^\\circ$, how far the ramp gets along the ground.",
+    '-9.88': "Your calculator is set to radians. Switch it to degrees, or remember that $\\sin 30^\\circ$ is $\\frac{1}{2}$.",
+    20: "That's 10 divided by $\\frac{1}{2}$. Nothing in a right triangle is longer than the long side.",
+  }}
 >
-A right triangle has hypotenuse $10$, and the angle at one vertex is $30^\circ$. Recall $\sin(30^\circ) = \tfrac12$.
-
-**How long is the leg opposite that angle?**
+A ramp is 10 meters long and goes up at $30^\circ$. How high is the top of it?
 </StepCheck>
 
-<Step title="Tangent is the third ratio">
-There is one more combination worth a name. Define
+<Step title="Slope is back">
+There's one more pair of sides to divide, up by across. You know that one from Module 2.
+
+<TriangleCircleMorph client:visible show="slope" />
+
+It's the slope of the line from the middle to the point. On a circle it's called the **tangent** of the angle:
 
 $$
 \tan\theta = \frac{\sin\theta}{\cos\theta}
 $$
 
-Two ways to see it. As a triangle ratio, dividing $\text{opposite}/\text{hypotenuse}$ by $\text{adjacent}/\text{hypotenuse}$ cancels the hypotenuse and leaves $\text{opposite}/\text{adjacent}$.
+A slope says how far you climb for each step across, and the teal line is exactly one step across. So the two lines meet at a height of $\tan\theta$. The teal line touches the circle at a single spot, and that's where the name comes from. *Tangens* is Latin for touching.
 
-As a circle fact, $\tan\theta$ is the **slope** of the radius drawn to $(\cos\theta, \sin\theta)$: rise over run is $\sin\theta / \cos\theta$. Tangent is steepness. It blows up toward infinity as $\theta$ approaches $90^\circ$, exactly when the radius goes vertical and the run hits zero.
+As the point gets close to the top, the tangent grows without end. At the top there isn't one. The cosine is 0 there, and you can't divide by 0.
 </Step>
 
 <StepCheck
   id="sine-and-cosine-are-coordinates#tan-of-pi-over-4"
   title="A tangent value"
-  prompt="tan(π/4) = "
+  prompt="$\tan\tfrac{\pi}{4} =$"
   answer={1}
   tolerance={0.01}
-  hint="At π/4 (45°) the point is (√2/2, √2/2), so x and y are equal. tan = sin/cos = 1."
+  hint="Where is the point at $45^\circ$? Compare how far up it is with how far across."
+  why="Up and across are the same there, and a number divided by itself is 1. It's the slope of the line $y = x$."
+  mistakes={{
+    0.7071: "That's the sine, and the cosine too. The tangent is one divided by the other.",
+    0.0137: "Your calculator is set to degrees, and $\\frac{\\pi}{4}$ is in radians.",
+  }}
 >
-At $\theta = \pi/4$ the unit-circle point has equal coordinates.
-
-**What is $\tan(\pi/4) = \sin\theta / \cos\theta$?**
+What is $\tan\tfrac{\pi}{4}$?
 </StepCheck>
 
-<Step title="The Pythagorean identity, in one line">
-Here is the most-quoted identity in trigonometry, and it costs you nothing.
+<Step title="A bar that stays full">
+Square both numbers and lay them end to end.
 
-The point $(\cos\theta, \sin\theta)$ is on the unit circle. The unit circle is the set where $x^2 + y^2 = 1$. Substitute $x = \cos\theta$ and $y = \sin\theta$:
+<UnitCircleScrubber client:visible show="identity" />
+
+You know why it stays full. Every point on the unit circle passes the test $x^2 + y^2 = 1$, and now $x$ is the cosine and $y$ is the sine:
 
 $$
-\sin^2\theta + \cos^2\theta = 1
+\cos^2\theta + \sin^2\theta = 1
 $$
 
-That is it. It is not a trick pulled out of nowhere; it is the Pythagorean theorem with the legs renamed. Watch the `sin²θ + cos²θ` readout in the circle widget as you drag: it sits at $1.000$ forever, because the point never leaves the circle.
+The small 2 goes behind the name. $\sin^2\theta$ means $\sin\theta \times \sin\theta$, and it's written like that so nobody takes it for the sine of $\theta^2$.
 
-The identity is a labor-saver. If you know one of $\sin\theta$ or $\cos\theta$, you know the other up to a sign, and the quadrant fixes the sign.
+It's a handy trade. If you know one of the two, you can work out the other, all but its sign. For the sign you have to know which side of the circle you're on.
 </Step>
 
 <StepCheck
   id="sine-and-cosine-are-coordinates#pythagorean-sin-from-cos-0-6"
-  title="Trade one coordinate for the other"
-  prompt="sin θ = "
+  title="Trade one for the other"
+  prompt="$\sin\theta =$"
   answer={0.8}
   tolerance={0.01}
-  hint="sin²θ = 1 − cos²θ = 1 − 0.36 = 0.64, so sinθ = √0.64 = 0.8. Positive because θ is in the first quadrant."
+  hint="Square the one you have. How much of the 1 is left?"
+  why="$0.6^2$ is 0.36, which leaves 0.64 for $\sin^2\theta$. Its square root is 0.8."
+  mistakes={{
+    0.4: "That's $1 - 0.6$. It's the squares that add up to 1, so square the 0.6 first.",
+    0.64: "That's $\\sin^2\\theta$. Take the square root.",
+    '-0.8': "That's the point with the same cosine in the bottom half. This one is in the top half.",
+  }}
 >
-You are told $\cos\theta = 0.6$ and that $\theta$ is in the first quadrant.
-
-Use $\sin^2\theta + \cos^2\theta = 1$ to find $\sin\theta$. **What is it?**
+An angle has a cosine of 0.6, and its point is in the top half of the circle. What is its sine?
 </StepCheck>
-
-<Step title="Where this goes next">
-From here on, when this course says $\sin$ or $\cos$, it means the unit-circle coordinate. The triangle picture is the special case at hypotenuse $1$, and you can always summon it by dropping a vertical line.
-
-So far $\theta$ has been an *angle*. Next lesson we cut that cord. We feed $\sin$ and $\cos$ any real number at all and watch what their outputs draw. The answer is a wave, and that wave is the shape a transformer will later use to tell positions apart.
-</Step>

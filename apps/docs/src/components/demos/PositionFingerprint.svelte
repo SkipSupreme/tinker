@@ -1,370 +1,170 @@
 <script lang="ts">
-  // --- frequency bands -----------------------------------------------------
-  const wavelengths = [1, 10, 100, 1000];
-  const bandLabel = (w: number) => (w === 1 ? "" : `/${w}`);
+  /**
+   * Clock hands that turn as you count through the positions in a text.
+   *   one   a single hand, 1 radian per position. Position 44 looks almost like position 0.
+   *   four  three slower hands beside it, and the eight numbers they give every position
+   */
+  import { untrack } from 'svelte';
+  import { Circle, Line, Mafs, Point } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { onCircle, TAU } from './angles';
+  import { fmt } from './row-vectors';
 
-  let p = $state(7);
-  let bands = $state([true, true, true, true]);
+  type Show = 'one' | 'four';
+  const { show = 'four' }: { show?: Show } = $props();
 
-  function toggleBand(i: number) {
-    bands[i] = !bands[i];
+  const LAST = 63;
+  /** How many positions each hand needs for one radian. */
+  const CLOCKS = $derived(show === 'one' ? [1] : [1, 10, 100, 1000]);
+  let position = $state(untrack(() => (show === 'one' ? 1 : 44)));
+  const hands = $derived(CLOCKS.map((slow) => ({ speed: slow === 1 ? '1 radian' : `1/${slow} radian`, tip: onCircle(position / slow) })));
+
+  // --- one: which position looks like position 0?
+  /** The angle between this hand and the one at position 0, the short way. */
+  const gap = $derived(Math.abs(position - TAU * Math.round(position / TAU)));
+  const found = $derived(position > 0 && gap < 0.05);
+  let stage = $state<HTMLDivElement>();
+  let celebrated = false;
+  /** Runs when the slider is let go, so sliding past the answer doesn't count. */
+  function settle() {
+    if (show !== 'one' || !found || celebrated) return;
+    celebrated = true;
+    celebrateCorrect(stage!);
   }
-  function step(d: number) {
-    p = Math.max(0, Math.min(100, p + d));
-  }
-
-  // active components, in order: for each active band -> sin then cos
-  type Comp = { kind: "sin" | "cos"; w: number; label: string };
-  const activeComps = $derived.by<Comp[]>(() => {
-    const out: Comp[] = [];
-    wavelengths.forEach((w, i) => {
-      if (!bands[i]) return;
-      out.push({ kind: "sin", w, label: `sin p${bandLabel(w)}` });
-      out.push({ kind: "cos", w, label: `cos p${bandLabel(w)}` });
-    });
-    return out;
-  });
-
-  const valueAt = (c: Comp, pos: number) =>
-    c.kind === "sin" ? Math.sin(pos / c.w) : Math.cos(pos / c.w);
-
-  const vector = $derived(activeComps.map((c) => valueAt(c, p)));
-
-  const readout = $derived(
-    activeComps.length === 0
-      ? "no bands active"
-      : activeComps
-          .map((c, i) => `${c.label} = ${vector[i].toFixed(3)}`)
-          .join("   ·   "),
-  );
-
-  // --- bar chart geometry --------------------------------------------------
-  const barW = 760;
-  const barH = 240;
-  const barPadX = 56;
-  const barMidY = barH / 2 - 14;
-  const barHalf = barH / 2 - 34;
-  const barSlot = $derived(
-    activeComps.length > 0 ? (barW - barPadX * 2) / activeComps.length : 0,
-  );
-
-  function fillFor(c: Comp) {
-    return c.kind === "sin" ? "var(--ink-red)" : "var(--ink-sea)";
+  function move(by: number) {
+    position += by;
+    settle();
   }
 
-  // --- heatmap geometry ----------------------------------------------------
-  const rows = Array.from({ length: 31 }, (_, i) => i);
-  const hmLeft = 40;
-  const hmTop = 48;
-  const hmCellW = 76;
-  const hmCellH = 16;
-  const hmW = $derived(hmLeft + activeComps.length * hmCellW + 8);
-  const hmH = hmTop + rows.length * hmCellH + 8;
-
-  function cellFill(v: number) {
-    const mag = Math.round(Math.abs(v) * 85);
-    const tok = v >= 0 ? "var(--ink-red)" : "var(--ink-sea)";
-    return `color-mix(in srgb, ${tok} ${mag}%, transparent)`;
-  }
+  // --- four
+  const positions = Array.from({ length: LAST + 1 }, (_, p) => p);
+  const numbersOf = (p: number) => CLOCKS.flatMap((slow) => [Math.sin(p / slow), Math.cos(p / slow)]);
+  /** -1 is no color at all and 1 is all of it. */
+  const shade = (v: number, i: number) => `color-mix(in srgb, var(${i % 2 ? '--ink-sea' : '--ink-red'}) ${Math.round(50 * (v + 1))}%, transparent)`;
 </script>
 
 <div class="widget">
-  <div class="controls">
-    <div class="pos-row">
-      <button class="step" onclick={() => step(-1)} aria-label="decrease position">−1</button>
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="1"
-        bind:value={p}
-        aria-label="position index p"
-      />
-      <button class="step" onclick={() => step(1)} aria-label="increase position">+1</button>
-      <span class="ptag">p = {p}</span>
-    </div>
-    <div class="band-row">
-      {#each wavelengths as w, i}
-        <button
-          class="band"
-          class:on={bands[i]}
-          onclick={() => toggleBand(i)}
-          aria-pressed={bands[i]}
-        >
-          band w={w}
-        </button>
-      {/each}
-    </div>
-  </div>
-
-  <!-- TOP: bar chart of active components at current p -->
-  <figure class="chart">
-    <figcaption>Fingerprint vector at p = {p}</figcaption>
-    <svg viewBox={`0 0 ${barW} ${barH}`} role="img" aria-label={`bar chart of positional encoding vector at position ${p}`}>
-      <line
-        x1={barPadX}
-        x2={barW - barPadX}
-        y1={barMidY}
-        y2={barMidY}
-        stroke="var(--site-fg-muted)"
-        stroke-width="1"
-        stroke-dasharray="3 4"
-        opacity="0.5"
-      />
-      {#each activeComps as c, i}
-        {@const v = vector[i]}
-        {@const cx = barPadX + barSlot * (i + 0.5)}
-        {@const h = Math.abs(v) * barHalf}
-        <rect
-          x={cx - barSlot * 0.32}
-          y={v >= 0 ? barMidY - h : barMidY}
-          width={barSlot * 0.64}
-          height={Math.max(h, 0.5)}
-          rx="3"
-          fill={fillFor(c)}
-        />
-        <text
-          x={cx}
-          y={barH - 16}
-          text-anchor="middle"
-          class="bar-label"
-        >{c.label}</text>
-        <text
-          x={cx}
-          y={v >= 0 ? barMidY - h - 6 : barMidY + h + 14}
-          text-anchor="middle"
-          class="bar-val"
-        >{v.toFixed(2)}</text>
-      {/each}
-      {#if activeComps.length === 0}
-        <text x={barW / 2} y={barMidY} text-anchor="middle" class="empty">
-          enable a frequency band
-        </text>
-      {/if}
-    </svg>
-  </figure>
-
-  <!-- BOTTOM: heatmap, rows = positions 0..30, columns = active components -->
-  <figure class="chart">
-    <figcaption>Same vector across positions 0 – 30 (current p highlighted)</figcaption>
-    <svg viewBox={`0 0 ${hmW} ${hmH}`} role="img" aria-label="heatmap of positional encoding across positions">
-      {#each activeComps as c, ci}
-        <text
-          x={hmLeft + hmCellW * (ci + 0.5)}
-          y={hmTop - 14}
-          text-anchor="middle"
-          class="col-label"
-        >{c.label}</text>
-      {/each}
-      {#each rows as r}
-        {#if r % 10 === 0}
-          <text
-            x={hmLeft - 8}
-            y={hmTop + hmCellH * (r + 0.7)}
-            text-anchor="end"
-            class="row-label"
-          >{r}</text>
-        {/if}
-        {#each activeComps as c, ci}
-          <rect
-            x={hmLeft + hmCellW * ci}
-            y={hmTop + hmCellH * r}
-            width={hmCellW - 1.5}
-            height={hmCellH - 1.5}
-            fill={cellFill(valueAt(c, r))}
-          />
-        {/each}
-        {#if r === p && p <= 30}
-          <rect
-            x={hmLeft - 1.5}
-            y={hmTop + hmCellH * r - 1.5}
-            width={activeComps.length * hmCellW + 1.5}
-            height={hmCellH + 1.5}
-            fill="none"
-            stroke="var(--ink-coral)"
-            stroke-width="2.5"
-          />
-        {/if}
-      {/each}
-      {#if activeComps.length === 0}
-        <text x={hmW / 2} y={hmTop + 60} text-anchor="middle" class="empty">
-          enable a frequency band
-        </text>
-      {/if}
-    </svg>
-  </figure>
-
-  <div class="readout" aria-live="polite">{readout}</div>
-
-  <p class="caption">
-    Every position gets a unique vector of sines and cosines sampled at many
-    frequencies. This is the positional encoding inside a transformer —
-    PE(p, 2i) = sin(p / 10000^(2i/d)), PE(p, 2i+1) = cos(p / 10000^(2i/d)).
-    You will build it again in the transformer module.
+  <p class="try">
+    {#if show === 'one'}
+      Position 0 points straight to the right. Which other position points almost the same way?
+    {:else}
+      Go through the positions, one at a time and then fast. Which hands tell neighbors apart?
+    {/if}
   </p>
+
+  <div class="body {show}">
+    <div class="dials" bind:this={stage}>
+      {#each hands as { speed, tip: [cos, sin] } (speed)}
+        <figure>
+          <div class="stage">
+            <Mafs width={200} height={200} viewBox={{ x: [-1.2, 1.2], y: [-1.2, 1.2] }} label="Hand that turns {speed} a step">
+              <Circle center={[0, 0]} radius={1} color="var(--site-fg-muted)" weight={1.5} />
+              <Line.Segment point1={[0, 0]} point2={[1, 0]} color="var(--site-fg-muted)" weight={2} />
+              <Line.Segment point1={[0, 0]} point2={[cos, 0]} color="var(--ink-sea)" weight={5} />
+              <Line.Segment point1={[cos, 0]} point2={[cos, sin]} color="var(--ink-red)" weight={5} />
+              <Line.Segment point1={[0, 0]} point2={[cos, sin]} color="var(--ink-orange)" weight={3} />
+              <Point x={cos} y={sin} color="var(--ink-orange)" />
+            </Mafs>
+          </div>
+          <figcaption>
+            {#if show === 'four'}<span>{speed} a step</span>{/if}
+            <span class="pair"><span class="red">sin <b>{fmt(sin, 2)}</b></span> <span class="sea">cos <b>{fmt(cos, 2)}</b></span></span>
+          </figcaption>
+        </figure>
+      {/each}
+    </div>
+
+    <div class="controls">
+      <span class="count">position <strong>{position}</strong></span>
+      <button type="button" aria-label="−1 position" disabled={position === 0} onclick={() => move(-1)}>−1</button>
+      <input type="range" min="0" max={LAST} step="1" bind:value={position} onchange={settle} aria-label="Position in the text" />
+      <button type="button" aria-label="+1 position" disabled={position === LAST} onclick={() => move(1)}>+1</button>
+      {#if show === 'one'}
+        <p role="status">
+          {#if position === 0}
+            This is position 0 itself.
+          {:else if found}
+            That's the one. The hand is off by {fmt(gap, 2)} radians, about 1 degree.
+          {:else if gap < 0.2}
+            Close, but off by {fmt(gap, 2)} radians. Another position comes much closer.
+          {:else}
+            Off by {fmt(gap, 2)} radians.
+          {/if}
+        </p>
+      {/if}
+    </div>
+
+    {#if show === 'four'}
+      <figure class="table">
+        <div class="rows" role="img" aria-label="The eight numbers of all 64 positions">
+          {#each positions as p (p)}
+            <div class={['row', { now: p === position }]}>
+              {#each numbersOf(p) as v, i (i)}<i style:background={shade(v, i)}></i>{/each}
+            </div>
+          {/each}
+        </div>
+        <figcaption>Full color is 1, no color is −1.</figcaption>
+      </figure>
+    {/if}
+  </div>
 </div>
 
 <style>
   .widget {
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-sea) 50%, transparent);
-    font-family: var(--font-body);
-    color: var(--site-fg);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-
-  .controls {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-  }
-
-  .pos-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-  }
-
-  .pos-row input[type="range"] {
-    flex: 1;
-    min-width: 140px;
-    accent-color: var(--ink-coral);
-  }
-
-  .step {
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-    min-width: 2.6rem;
-    padding: 0.32rem 0.5rem;
-    border-radius: 9px;
-    border: 1px solid var(--demo-card-border, var(--site-border));
+  p, figure { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
   }
-  .step:hover {
-    border-color: var(--ink-coral);
-  }
+  .stage :global(svg) { width: 100%; height: auto; }
 
-  .ptag {
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
+  .body { display: grid; gap: 0.9rem 1.75rem; }
+  .four .dials { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.6rem; margin-top: 0.35rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .four figcaption { font-size: 0.9rem; }
+  .pair { display: flex; gap: 0.6rem; }
+  b { font-weight: 600; }
+  .red { color: var(--ink-red-text); }
+  .sea { color: var(--ink-sea-text); }
+
+  .table { display: grid; grid-template-rows: 1fr auto; }
+  .rows { display: grid; grid-auto-rows: 1fr; min-height: 15rem; }
+  .row { display: grid; grid-template-columns: repeat(8, 1fr); }
+  .now { outline: 2px solid var(--site-fg); }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; font-variant-numeric: tabular-nums; }
+  .count { flex: 1; }
+  strong { font-size: 1.25rem; }
+  .controls p { order: 2; flex: 1 0 100%; min-height: 3.2em; line-height: 1.6; }
+  input { order: 1; flex: 1 0 100%; min-width: 0; }
+  button {
+    padding: 0.4rem 0.8rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
     font-weight: 600;
-    color: var(--ink-red);
-  }
-
-  .band-row {
-    display: flex;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-  }
-
-  .band {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    padding: 0.34rem 0.6rem;
-    border-radius: 999px;
-    border: 1px solid var(--site-border);
-    background: var(--demo-stage);
-    color: var(--site-fg-muted);
     cursor: pointer;
-    transition: background 0.12s ease, color 0.12s ease;
   }
-  .band.on {
-    background: color-mix(in srgb, var(--ink-teal) 22%, transparent);
-    border-color: var(--ink-teal);
-    color: var(--site-fg);
-  }
+  button:hover:enabled { border-color: var(--river); }
+  button:disabled { opacity: 0.5; cursor: default; }
 
-  .chart {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-
-  figcaption {
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-  }
-
-  svg {
-    display: block;
-    width: 100%;
-    height: auto;
-    max-width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
-  }
-
-  .bar-label {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    fill: var(--site-fg-muted);
-  }
-  .bar-val {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg);
-  }
-  .col-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-  }
-  .row-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-  }
-  .empty {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    fill: var(--site-fg-muted);
-  }
-
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    line-height: 1.55;
-    color: var(--site-fg);
-    background: var(--demo-stage);
-    border-radius: 10px;
-    padding: 0.55rem 0.7rem;
-    word-break: break-word;
-  }
-
-  .caption {
-    margin: 0;
-    font-size: 0.82rem;
-    line-height: 1.5;
-    color: var(--site-fg-muted);
-  }
-
-  @media (max-width: 520px) {
-    .bar-label,
-    .empty {
-      font-size: 11px;
-    }
-    .bar-val,
-    .col-label,
-    .row-label {
-      font-size: 9.5px;
-    }
-    .readout {
-      font-size: 0.74rem;
-    }
-    .band {
-      font-size: 0.72rem;
-    }
+  @media (min-width: 640px) {
+    .one { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; }
+    .four { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+    .four .table { grid-area: 1 / 2; }
+    .four .controls { grid-column: 1 / -1; }
+    .four .count { flex: 0 0 7rem; }
+    .four input { order: 0; flex: 1; }
   }
 </style>

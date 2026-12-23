@@ -1,168 +1,186 @@
 ---
 title: Polar coordinates and the position fingerprint
 module: m3-trigonometry
-summary: Polar coordinates are the unit circle scaled up. Inverse trig works only once you restrict the domain. Then the payoff. Tag a position with sines and cosines at many frequencies and every position gets a unique fingerprint, which is exactly a transformer's positional encoding.
-estimatedMinutes: 24
+summary: "Give a point's address as a distance and an angle, and see why getting the angle back is harder than it looks. Then use a few clock hands to give every position in a text its own list of numbers."
+estimatedMinutes: 19
 order: 5
 conceptsCovered:
   - polar-coordinates
   - inverse-trig
   - multi-frequency-position-vector
+transformer: "There are no clocks in your model. Each of its 64 positions gets a list of 64 numbers that starts out random and is learned. The random start does come from this lesson, though. For every two numbers it needs, the program picks a distance $r$ and an angle $\\theta$ at random, and takes $r\\cos\\theta$ and $r\\sin\\theta$."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import PolarSketcher from '../../components/demos/PolarSketcher.svelte';
 import PositionFingerprint from '../../components/demos/PositionFingerprint.svelte';
+import UnitCircleScrubber from '../../components/demos/UnitCircleScrubber.svelte';
 
-<Step title="A second way to name a point">
-Cartesian coordinates locate a point by "go right $x$, go up $y$." There is another way, and it is the unit circle scaled up.
+<Step title="Two addresses">
+One point, and two ways to say where it is.
 
-**Polar coordinates** name a point by $(r, \theta)$: how far it is from the origin, and at what angle. To convert to the familiar $x$ and $y$, you walk distance $r$ in the direction $\theta$:
+<PolarSketcher client:visible show="point" />
 
-$$
-x = r\cos\theta, \qquad y = r\sin\theta
-$$
+Across and up is how you'd give directions in a city with a grid of streets. Distance and angle is what you'd use at sea. Those are called **polar coordinates**, and they're written $(r, \theta)$.
 
-That is just the unit-circle definition, stretched by $r$. Cosine and sine point you in a direction; $r$ says how far to go.
-
-<PolarSketcher client:visible />
-
-Pick a curve and scrub the angle dial. The left panel draws the path in polar; the right panel plots the same $r(\theta)$ as an ordinary wave. One motion, two pictures.
-</Step>
-
-<Step title="Converting both directions">
-Forward, polar to Cartesian, is the pair above. Backward, Cartesian to polar, uses Pythagoras and an angle:
+You can already get from the second kind to the first. Start at the angle $\theta$ on the unit circle, and go $r$ times as far:
 
 $$
-r = \sqrt{x^2 + y^2}, \qquad \theta = \operatorname{atan2}(y, x)
+x = r\cos\theta \quad\text{and}\quad y = r\sin\theta
 $$
 
-The radius is easy. The angle needs care, and that is the next idea: getting an angle *back* out of a coordinate is what inverse trig is for, and it has a catch.
+Going back, the distance is Pythagoras, $r = \sqrt{x^2 + y^2}$. The angle takes a bit more care, so it gets a step of its own.
 </Step>
 
 <StepCheck
   id="polar-coordinates-and-the-fingerprint#polar-to-cartesian-5-pi-over-6"
-  title="Polar to Cartesian"
-  prompt="x = "
+  title="From polar to across"
+  prompt="$x =$"
   answer={4.3301}
   tolerance={0.02}
-  hint="x = r·cosθ = 5·cos(π/6) = 5·(√3/2) = 5√3/2 ≈ 4.3301."
+  hint="Find the spot at $\tfrac{\pi}{6}$ on the unit circle first. This point is 5 times as far out."
+  why="$\cos\frac{\pi}{6}$ is $\frac{\sqrt{3}}{2}$, about 0.866, and 5 times that is 4.3301."
+  mistakes={{
+    2.5: "That's $5\\sin\\frac{\\pi}{6}$, how far *up* the point is.",
+    4.9998: "Your calculator is set to degrees, and $\\frac{\\pi}{6}$ is in radians.",
+    0.866: "That's where it would be on the unit circle. This point is 5 times as far out.",
+  }}
 >
-Convert the polar point $(r, \theta) = (5, \pi/6)$ to Cartesian. Recall $\cos(\pi/6) = \sqrt{3}/2 \approx 0.866$.
-
-**What is the $x$-coordinate?**
+A point is at a distance of 5 and an angle of $\tfrac{\pi}{6}$. How far across is it?
 </StepCheck>
 
-<Step title="Inverse trig needs a restricted domain">
-You want to go from a sine value back to the angle. Define $\arcsin$: "the angle whose sine is this."
+<Step title="Bend a wave around a point">
+Now the distance follows a rule. At every angle, it's 1 plus a cosine.
 
-But there is a problem. $\sin\theta = \tfrac12$ is true at $\theta = \pi/6$, and again at $5\pi/6$, and again every full turn after each of those. Infinitely many angles share a sine. So "the angle whose sine is $\tfrac12$" is not a function yet, because a function must return *one* answer.
+<PolarSketcher client:visible show="curve" />
 
-The fix is the same one you saw in algebra with $f(x) = x^2$, where $\sqrt{\ }$ returns only the non-negative root. We **restrict the domain** to a stretch where sine hits each value exactly once, the interval $[-\pi/2, \pi/2]$, and define $\arcsin$ to return the angle from that stretch. That chosen stretch is called the **principal branch**.
-
-$$
-\arcsin: [-1, 1] \to [-\tfrac{\pi}{2}, \tfrac{\pi}{2}]
-$$
-
-Cosine and tangent get the same treatment: $\arccos$ returns angles in $[0, \pi]$, and $\arctan$ returns angles in $(-\pi/2, \pi/2)$.
+It's the same $k$ as in the wave lesson, and here it says how many waves fit in one lap. Every wave top becomes a petal, and a single one makes a heart.
 </Step>
 
-<Step title="The reciprocal trap">
-One notation warning. You will see $\arcsin$ written as $\sin^{-1}$. The $-1$ there means "inverse function," not "reciprocal."
+<Step title="Going backwards">
+You can go from an angle to its sine. The way back is called **arcsin**. The name says what it does. It gives you the arc, the length of the walk, that belongs to a sine.
 
-$$
-\sin^{-1}(x) \ \text{means}\ \arcsin(x), \qquad \text{NOT}\ \ \frac{1}{\sin x}
-$$
+<UnitCircleScrubber client:visible show="undo" />
 
-The reciprocal $1/\sin x$ has its own name, cosecant, and it is a different thing. When in doubt, write $\arcsin$. It cannot be misread.
+There's a catch. Two points on the circle have the same height, and a height is all that arcsin gets to see. It has to pick one, so it always picks the one on the right. A square root does the same. Both 3 and $-3$ have a square of 9, and $\sqrt{9}$ only ever says 3.
+
+**Arccos** undoes a cosine, and it always answers from the top half. **Arctan** undoes a tangent, and it answers from the right half. (The fourth button comes after the next question.)
+
+Calculators write $\sin^{-1}$ for arcsin. It's the small $-1$ from Module 2 that means *undo*, and not one over the sine.
 </Step>
 
 <StepCheck
   id="polar-coordinates-and-the-fingerprint#arcsin-of-one-half"
-  title="An inverse sine"
-  prompt="arcsin(1/2) = "
+  title="Undo a sine"
+  prompt="$\arcsin\tfrac{1}{2} =$"
   answer={0.5236}
   tolerance={0.02}
-  hint="arcsin returns the angle in [−π/2, π/2] whose sine is 1/2. That angle is π/6 ≈ 0.5236."
+  hint="Two points on the unit circle are at a height of $\tfrac{1}{2}$. Which one does arcsin pick?"
+  why="The sine is $\frac{1}{2}$ at $\frac{\pi}{6}$ and at $\frac{5\pi}{6}$, and arcsin picks the one on the right."
+  mistakes={{
+    2.618: "The sine of that is $\\frac{1}{2}$, but it's on the left. Arcsin always answers from the right half.",
+    30: "That's the angle in degrees. In radians it's a sixth of $\\pi$.",
+    0.4794: "That's the sine of $\\frac{1}{2}$. You want the angle that *has* a sine of $\\frac{1}{2}$.",
+  }}
 >
-Evaluate $\arcsin(1/2)$, the principal angle whose sine is $\tfrac12$.
-
-**What is it, in radians?**
+What is $\arcsin\tfrac{1}{2}$, in radians?
 </StepCheck>
+
+<Step title="Why atan2 takes two numbers">
+Back to the angle of a point. The slope of the line to it is $\tfrac{y}{x}$, so arctan of that should do it. But $(1, 1)$ and $(-1, -1)$ both have a slope of 1, and they're on opposite sides of the middle. Once you've divided, nobody can tell which one you had.
+
+So nearly every programming language has a function that takes the two numbers separately:
+
+```python
+import math
+
+math.atan2(1, 1)    #  0.785
+math.atan2(-1, -1)  # -2.356
+```
+
+It never mixes the two up, and it answers with something from $-\pi$ to $\pi$. You can try it with the last button on the widget you just used.
+
+*Up* goes first and *across* goes second. Everybody gets that wrong at least once.
+</Step>
 
 <StepCheck
-  id="polar-coordinates-and-the-fingerprint#arctan-of-one"
-  title="An inverse tangent"
-  prompt="arctan(1) = "
-  answer={0.7854}
+  id="polar-coordinates-and-the-fingerprint#angle-of-minus-one-one"
+  title="Which way is it?"
+  prompt="radians ="
+  answer={2.3562}
   tolerance={0.02}
-  hint="arctan returns the angle in (−π/2, π/2) whose tangent is 1. Tangent is 1 when sine equals cosine, at π/4 ≈ 0.7854."
+  hint="Up goes first. Where is the point that's 1 up and 1 to the left?"
+  why="It's halfway between straight up, $\frac{\pi}{2}$, and straight left, $\pi$. That's $\frac{3\pi}{4}$."
+  mistakes={{
+    '-0.7854': "That's for 1 to the right and 1 down. The first number is how far up.",
+    0.7854: "That's for 1 up and 1 to the right. The second number is $-1$, so the point is on the left.",
+    135: "That's the angle in degrees. `atan2` answers in radians.",
+  }}
 >
-Evaluate $\arctan(1)$, the principal angle whose tangent is $1$.
-
-**What is it, in radians?**
+What does `math.atan2(1, -1)` give?
 </StepCheck>
 
-<Step title="Why atan2 exists">
-Back to converting a Cartesian point to its angle. Here is the catch in concrete form.
+<Step title="One hand isn't enough">
+Now put the circle to work. A program gets a text and has to know which character came first, and which came tenth. You want to give each position some numbers of its own.
 
-The point $(1, 1)$ and the point $(-1, -1)$ have the same ratio $y/x = 1$. Feed that ratio to $\arctan$ and it returns $\pi/4$ for both. But the two points are in *opposite* quadrants, $\pi$ apart. $\arctan$ alone cannot tell them apart, because it only ever saw the ratio.
+So take a clock hand that turns by 1 radian at every position. (It turns the way angles do, counterclockwise from the right.) Its sine and its cosine are two numbers for each position.
 
-That is why code has a two-argument version, `atan2(y, x)`. It takes both coordinates separately, so it can see the signs, and it returns the angle in the correct quadrant across the full $[-\pi, \pi]$. If you have ever written `Math.atan2` in a program without quite knowing why it took two arguments, that is the reason: one argument throws away the quadrant.
+<PositionFingerprint client:visible show="one" />
+
+At position 44 the hand has gone around 7 times, and $7 \times 2\pi$ is 43.98. To a program that only sees this hand, positions 0 and 44 are practically the same place.
+
+(Divide 44 by twice 7 and you get $\tfrac{22}{7}$, which schools used to teach as a stand-in for $\pi$. It's the same near miss.)
 </Step>
 
-<Step title="Tagging a position with waves">
-Now the payoff the whole module was climbing toward.
+<Step title="Add slower hands">
+A real clock has this problem too. Its second hand is back at the top after a minute, and the minute hand is there to tell you which minute it is.
 
-Suppose you have a position, an integer $p$, and you want to hand a machine a set of numbers that uniquely identifies it, smoothly, so that nearby positions get nearby numbers. Here is the move. Sample a stack of sine and cosine waves at the input $p$, each wave at a different frequency:
+<PositionFingerprint client:visible show="four" />
 
-$$
-\Big[\ \sin(p/w_1),\ \cos(p/w_1),\ \sin(p/w_2),\ \cos(p/w_2),\ \dots\ \Big]
-$$
+The first hand tells neighbors apart, and the slower ones tell you roughly where you are. At position 44 the first hand has nothing to say, and the second one points almost straight down. At 63 the first two are both back close to where they started, and it takes the third to settle it.
 
-where the wavelengths $w_1, w_2, \dots$ span a wide range. The fast waves change a lot between $p$ and $p+1$; the slow waves barely move. Together, the list of numbers is a **fingerprint** of $p$.
-
-<PositionFingerprint client:visible />
-
-Drag the position. The bar chart is the fingerprint at the current $p$. The heatmap stacks the fingerprints of positions $0$ through $30$, one per row.
-</Step>
-
-<Step title="Why many frequencies">
-Look at the heatmap. The high-frequency columns on the left flicker rapidly as you move down the rows: those waves separate adjacent positions sharply. The low-frequency columns on the right change slowly: those waves tell *far apart* from *nearby*.
-
-Use only fast waves and distant positions start to look alike once the waves wrap around. Use only slow waves and neighbors are nearly identical. Use a spread of frequencies and you get both at once: every position gets a fingerprint that is unique, and that varies smoothly, so "close" and "far" are both visible in the numbers.
+Every position now has eight numbers, a sine and a cosine from each hand. They work like a fingerprint, and each row of the picture is one.
 </Step>
 
 <StepCheck
   id="polar-coordinates-and-the-fingerprint#fingerprint-cosines-at-zero"
-  title="The fingerprint at position zero"
-  prompt="components equal to 1 = "
+  title="The first fingerprint"
+  prompt="ones ="
   answer={4}
-  tolerance={0.01}
-  hint="At p = 0, every sin(0/w) = 0 and every cos(0/w) = 1. With 4 frequency bands there are 4 cosine components, so 4 of the 8 components equal 1."
+  tolerance={0}
+  hint="At position 0 every hand points straight to the right. What are its sine and its cosine?"
+  why="Each hand has a cosine of 1 and a sine of 0 there, and there are four hands."
+  mistakes={{
+    8: "The sines aren't 1. A hand that points to the right isn't up at all.",
+    0: "The cosine of 0 is 1, because the hand points all the way across.",
+    1: "That's from one hand. There are four of them.",
+  }}
 >
-At $p = 0$, every $\sin$ term is $\sin(0) = 0$ and every $\cos$ term is $\cos(0) = 1$.
-
-With $4$ frequency bands switched on, the fingerprint has $8$ components. **How many of them equal $1$?**
+Four clock hands give each position a sine and a cosine each, eight numbers in all. At position 0, how many of the eight are 1?
 </StepCheck>
 
-<Step title="The endgame: where this whole module was going">
-Here is the artifact you have been building toward, named at last.
+<StepCheck
+  id="polar-coordinates-and-the-fingerprint#third-clock-full-turn"
+  title="Once around, slowly"
+  prompt="positions ="
+  answer={628.3}
+  tolerance={1}
+  hint="How many radians does it need for a full turn? And how many positions does it take for one radian?"
+  why="A full turn is $2\pi$ radians, and each radian takes 100 positions. $100 \times 2\pi$ is about 628."
+  mistakes={{
+    100: "After 100 positions it has turned 1 radian. A full turn is $2\\pi$ of them.",
+    360: "A full turn is $360^\\circ$, but this hand moves in hundredths of a radian.",
+    0.0628: "That's $2\\pi \\div 100$. The hand is slow, so it needs more positions, not fewer.",
+  }}
+>
+A slow clock hand turns by $\tfrac{1}{100}$ of a radian at each position in a text. After about how many positions has it gone around once?
+</StepCheck>
 
-A transformer sees a bag of tokens with no order. "the cat sat" and "sat the cat" look identical to it unless position is added back in. To put position back, it tags each token with a vector of sines and cosines read off the unit circle at many frequencies, the exact fingerprint you just built. That is **sinusoidal positional encoding**, from the 2017 paper *Attention Is All You Need*:
+<Step title="What transformers do with it">
+The first transformer, in 2017, told its positions apart in exactly this way. It had 256 hands, so every position got 512 numbers, and the slowest hand needs about 60,000 positions to go around.
 
-$$
-\mathrm{PE}(p, 2i) = \sin\!\left(\frac{p}{10000^{2i/d}}\right), \qquad \mathrm{PE}(p, 2i+1) = \cos\!\left(\frac{p}{10000^{2i/d}}\right)
-$$
+The same paper tried something else. It started from a table of random numbers, one row for each position, and let training find good ones. The results were "nearly identical". The model you'll train at the end of this course does that, with 64 rows of 64 numbers.
 
-That fraction $10000^{2i/d}$ is just the wavelength schedule, fast waves for small $i$, slow waves for large $i$, the same spread you saw in the heatmap.
-
-And inside LLaMA 2 and 3, Mistral, and Gemma, the machine goes one step further: it *rotates* the query and key vectors by an angle proportional to position, the exact 2D rotation you derived from the angle addition formulas in the last lesson. That is RoPE. You did not just preview these ideas. You derived both halves of them.
-</Step>
-
-<Step title="What to expect next">
-The trigonometry you needed is done, and you can see the far shore from here.
-
-Module four sharpens function transformations. Module five, calculus, shows why sine and cosine are unusually well-behaved under the derivative. Module seven recasts your rotation rule as a $2\times2$ matrix. Module fifteen uses that matrix as RoPE inside attention, and module sixteen uses the multi-frequency fingerprint you built in this lesson. Every one of those is a turn of the same circle you have been dragging since lesson one.
+Most newer models went back to turning. Go one position further and each hand turns by its own fixed angle, wherever you are, and you know how to turn a point. Module 15 puts all three side by side.
 </Step>

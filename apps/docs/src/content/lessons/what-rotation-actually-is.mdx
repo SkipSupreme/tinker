@@ -1,160 +1,177 @@
 ---
 title: What rotation actually is
 module: m3-trigonometry
-summary: The angle addition formulas are not party tricks to memorize. They are the algebra of stacking two turns, and out of them falls the rule for rotating any point in the plane. That rule is the one a transformer uses to track position.
-estimatedMinutes: 26
+summary: "Turn a point around the middle and find its new address with four multiplications. The rule comes straight from what sine and cosine mean, and the formulas for adding angles come with it."
+estimatedMinutes: 12
 order: 4
 conceptsCovered:
   - angle-addition-formulas
   - rotation-of-a-point
+transformer: "Your model does without this one. It learns a list of 64 numbers for each position in the text. Llama and most newer models turn pairs of numbers instead, by an angle that grows with the position, and they use the rule from this lesson to do it. Module 15 has both."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import AngleAdditionProof from '../../components/demos/AngleAdditionProof.svelte';
 import RotatePoint from '../../components/demos/RotatePoint.svelte';
 
-<Step title="Turning, then turning again">
-Turn by $\alpha$. Then, from where you stopped, turn by $\beta$ more. You have turned by $\alpha + \beta$ total. Obvious.
+<Step title="Turn the whole path">
+To get to a point you go some blue steps across and some red steps up. Here the whole path turns as one piece.
 
-The non-obvious question: if you know the coordinates of the point at angle $\alpha$ and the coordinates at angle $\beta$, can you compute the coordinates at angle $\alpha + \beta$ without measuring anything new?
+<RotatePoint client:visible />
 
-You can, and the recipe is the **angle addition formulas**. They are the arithmetic of stacking turns. Once you have them, the rule for rotating a point falls out for free, and that rule is the destination of this whole module.
+The turn does nothing to the path itself. It's still 2 blue steps and 1 red step, or whatever you set it to. Only the steps point somewhere else now. So if you know where one blue step goes, and where one red step goes, you know where every point goes.
 </Step>
 
-<Step title="The formula for sine">
-Here is the sine of a sum:
+<Step title="Two steps are enough">
+One blue step ends at $(1, 0)$, which is where the walking point starts. Turn it by $\theta$ and it ends at $(\cos\theta, \sin\theta)$, because that's what cosine and sine mean.
+
+One red step is always a quarter turn ahead of the blue one. You know what a quarter turn does from Module 2. Across becomes up, and up becomes across to the left. So the red step ends at $(-\sin\theta, \cos\theta)$.
+
+Now take $x$ of the first and $y$ of the second, and add them up. With $x'$ and $y'$ for the new address:
 
 $$
-\sin(\alpha + \beta) = \sin\alpha\cos\beta + \cos\alpha\sin\beta
+\begin{aligned}
+x' &= x\cos\theta - y\sin\theta \\
+y' &= x\sin\theta + y\cos\theta
+\end{aligned}
 $$
 
-First, a warning about the obvious wrong guess. Addition does **not** distribute through sine: $\sin(\alpha + \beta)$ is not $\sin\alpha + \sin\beta$. Check it with $\alpha = \beta = \pi/2$: the left side is $\sin\pi = 0$, the right side is $1 + 1 = 2$. Trig functions are not linear, and that single counterexample settles it forever.
+That's the rule for turning a point counterclockwise around the middle, by any angle. Each line is one column of the table in the widget.
+</Step>
+
+<StepCheck
+  id="what-rotation-actually-is#quarter-turn-of-3-5-x"
+  title="A quarter turn"
+  prompt="new $x =$"
+  answer={-5}
+  tolerance={0.01}
+  hint="For a quarter turn the cosine is 0 and the sine is 1. Put those in the rule for the new $x$."
+  why="$3 \times 0 - 5 \times 1$ is $-5$. The 5 used to go up, and now it goes to the left."
+  mistakes={{
+    5: "That's the right size. But does *up* turn to the right or to the left?",
+    3: "That's the new $y$. The 3 used to go across, and now it goes up.",
+  }}
+>
+Turn $(3, 5)$ counterclockwise by a quarter turn. What is its new $x$?
+</StepCheck>
+
+<StepCheck
+  id="what-rotation-actually-is#rotate-2-1-by-0-6-0-8-x"
+  title="Some other angle"
+  prompt="new $x =$"
+  answer={0.4}
+  tolerance={0.01}
+  hint="You don't need the angle itself. The rule only asks for its cosine and its sine."
+  why="$2 \times 0.6 - 1 \times 0.8$ is 0.4. The new $y$ is 2.2. The point is as far from the middle as it was, because $0.4^2 + 2.2^2$ and $2^2 + 1^2$ are both 5."
+  mistakes={{
+    2: "That adds the two parts. After the turn, the *up* part leans to the left, so for the new $x$ you take it away.",
+    2.2: "That's the new $y$. The new $x$ is the one with the minus in it.",
+    1.2: "That's only what the 2 across gives you. After the turn, the 1 up leans to the left, so there's something to take away.",
+  }}
+>
+An angle has a cosine of 0.6 and a sine of 0.8. Turn $(2, 1)$ counterclockwise by that angle. What is its new $x$?
+</StepCheck>
+
+<Step title="Turn twice">
+Put the point on the unit circle, at an angle $\alpha$. Its path is $\cos\alpha$ across and $\sin\alpha$ up. Now turn that path by $\beta$. (Those are alpha and beta.)
 
 <AngleAdditionProof client:visible />
 
-Drag $P_\alpha$ and $P_\beta$. The widget reads their four coordinates straight off the circle, plugs them into the formula, and shows the result landing exactly on $P_{\alpha+\beta}$.
+The point has turned by $\alpha$ and then by $\beta$, so it's at the angle $\alpha + \beta$. And you have a rule for where it is. Put its path in for $x$ and $y$:
+
+$$
+\begin{aligned}
+\cos(\alpha + \beta) &= \cos\alpha\cos\beta - \sin\alpha\sin\beta \\
+\sin(\alpha + \beta) &= \cos\alpha\sin\beta + \sin\alpha\cos\beta
+\end{aligned}
+$$
+
+These are the **angle addition formulas**. Generations of students have learned them by heart. You turned a point.
+
+The four products are the four edges in the picture. The minus sign is the piece at the top right, where the red part of the path leans back to the left. The picture stops at a quarter turn, but the rule works for every angle, so the formulas do too.
 </Step>
 
-<Step title="The formula for cosine">
-And the cosine of a sum:
+<Step title="Sines don't add up">
+It would be nice if $\sin(\alpha + \beta)$ were $\sin\alpha + \sin\beta$. Try it with two quarter turns. The sines add up to $1 + 1$, and no point on the circle is ever 2 high. After half a turn, its height is 0.
+
+You can also turn back. A walk of $-\beta$ goes the other way and ends at a mirror image, just as far across, but down where it was up. So the cosine stays and the sine changes its sign:
 
 $$
-\cos(\alpha + \beta) = \cos\alpha\cos\beta - \sin\alpha\sin\beta
+\begin{aligned}
+\cos(-\beta) &= \cos\beta \\
+\sin(-\beta) &= -\sin\beta
+\end{aligned}
 $$
 
-Mind the **minus sign**. Sine of a sum adds its two terms; cosine of a sum subtracts. That sign is the single most common slip in this lesson, and it is the sign that will later separate a counterclockwise rotation from a clockwise one. The widget verifies this one too: the computed $\cos\alpha\cos\beta - \sin\alpha\sin\beta$ matches the $x$-coordinate of $P_{\alpha+\beta}$ every time.
+Put $-\beta$ in the first formula, and its minus turns into a plus:
 
-You do not have to memorize four formulas. Memorize these two for the plus case. The minus versions come from $\sin(-\beta) = -\sin\beta$ and $\cos(-\beta) = \cos\beta$: just flip the sign of $\beta$ and watch the second term flip with it.
+$$
+\cos(\alpha - \beta) = \cos\alpha\cos\beta + \sin\alpha\sin\beta
+$$
+
+Module 7 uses that one to get the angle between two arrows.
 </Step>
 
 <StepCheck
   id="what-rotation-actually-is#sin-75-via-45-plus-30"
-  title="Build an exact value"
-  prompt="sin(75°) = "
+  title="Build a new angle"
+  prompt="$\sin 75^\circ =$"
   answer={0.9659}
   tolerance={0.01}
-  hint="75 = 45 + 30. sin(75°) = sin45·cos30 + cos45·sin30 = (√2/2)(√3/2) + (√2/2)(1/2) = (√6 + √2)/4 ≈ 0.9659."
+  hint="$75$ is $45 + 30$, and you know both of those spots on the circle."
+  why="Both products start with $\cos 45^\circ$ or $\sin 45^\circ$, which is 0.7071. That's $0.7071 \times 0.5 + 0.7071 \times 0.8660$, about 0.9659."
+  mistakes={{
+    1.2071: "That's $\\sin 45^\\circ + \\sin 30^\\circ$, and no point on the unit circle is that high.",
+    0.2588: "That's $\\cos 75^\\circ$, from the first of the two formulas. Use the one with the plus.",
+    '-0.3878': "Your calculator is set to radians, and 75 is in degrees.",
+  }}
 >
-You cannot read $\sin(75^\circ)$ off the unit circle directly, but $75 = 45 + 30$, and both of those are reference angles.
-
-Apply $\sin(\alpha+\beta) = \sin\alpha\cos\beta + \cos\alpha\sin\beta$ with $\alpha = 45^\circ$, $\beta = 30^\circ$. **What is $\sin(75^\circ)$, as a decimal?**
+You know the coordinates at $45^\circ$ and at $30^\circ$. Use them to work out $\sin 75^\circ$.
 </StepCheck>
 
-<Step title="Double angles, for free">
-Set $\beta = \alpha$ in the two formulas and you get the **double-angle formulas** with no extra work:
+<Step title="In code">
+Two formulas with four numbers in them fit in a small table, a **matrix**:
 
-$$
-\sin(2\theta) = 2\sin\theta\cos\theta, \qquad \cos(2\theta) = \cos^2\theta - \sin^2\theta
-$$
+```python
+import numpy as np
 
-These are not new facts to file away. They are the angle addition formulas with both inputs equal. Mention them so you recognize them later; they cost nothing.
+def turn(p, angle):
+    c = np.cos(angle)
+    s = np.sin(angle)
+    R = np.array([[ c, s],
+                  [-s, c]])
+    return p @ R
+
+p = np.array([2, 1])
+turn(p, np.pi / 2)  # [-1.  2.]
+```
+
+The first row is where one blue step goes, and the second row is where one red step goes. `p @ R` takes 2 of the first row and 1 of the second, and adds them up. It's the table from the widget again.
+
+If you look this up elsewhere, the minus sign is often in the other corner. Those books write a point as a column and put the matrix in front of it. Both are right, but mix them and every point turns the wrong way. We write points as rows all through this course, and Module 7 comes back to the difference.
 </Step>
 
-<Step title="The load-bearing step">
-Now the reason this lesson exists.
-
-Take any point $P = (x, y)$. Write it in circle language: it sits at some distance $r$ from the origin, at some angle $\alpha$. By the definition of sine and cosine scaled up by $r$,
-
-$$
-x = r\cos\alpha, \qquad y = r\sin\alpha
-$$
-
-**Rotate $P$ counterclockwise by an angle $\theta$.** It stays the same distance $r$ from the origin, it just swings to a new angle, $\alpha + \theta$. So its new coordinates are $(r\cos(\alpha + \theta),\ r\sin(\alpha + \theta))$.
-
-Those are angle-sum expressions. Expand them.
-</Step>
-
-<Step title="Out falls the rotation rule">
-Expand $r\cos(\alpha + \theta)$ with the cosine formula:
-
-$$
-r\cos(\alpha+\theta) = r\cos\alpha\cos\theta - r\sin\alpha\sin\theta = x\cos\theta - y\sin\theta
-$$
-
-because $r\cos\alpha$ is just $x$ and $r\sin\alpha$ is just $y$. Do the same with sine:
-
-$$
-r\sin(\alpha+\theta) = r\sin\alpha\cos\theta + r\cos\alpha\sin\theta = y\cos\theta + x\sin\theta
-$$
-
-Put them together. **Rotating $(x, y)$ counterclockwise by $\theta$ sends it to:**
-
-$$
-(x, y) \;\longmapsto\; (x\cos\theta - y\sin\theta,\ \ x\sin\theta + y\cos\theta)
-$$
-
-This was derived, not declared. It is the angle addition formulas read as a map on coordinate pairs. The $r$ and $\alpha$ vanished; you never need them.
-</Step>
-
-<Step title="Watch it run">
-The rotation rule is a plain function: feed it a pair of numbers and an angle, get a pair of numbers out.
-
-<RotatePoint client:visible />
-
-Drag the point $P$ anywhere. Drag the angle dial to set $\theta$. The second dot is $P'$, and the readout substitutes your current numbers into $x\cos\theta - y\sin\theta$ and $x\sin\theta + y\cos\theta$ step by step. No matrices, no magic. Two formulas, plugged in.
-</Step>
-
-<StepCheck
-  id="what-rotation-actually-is#rotate-3-0-by-pi-over-2-x"
-  title="Rotate a point, x-coordinate"
-  prompt="new x = "
-  answer={0}
-  tolerance={0.01}
-  hint="With θ = π/2, cosθ = 0 and sinθ = 1. New x = x·cosθ − y·sinθ = 3·0 − 0·1 = 0."
+<StepChoice
+  id="what-rotation-actually-is#which-way-does-this-turn"
+  title="Find the bug"
+  single
+  hint="Try a point you can follow. Where does it send $(1, 0)$ when `c` is 0 and `s` is 1?"
+  why="With a quarter turn, $(1, 0)$ goes to $(0, -1)$, straight down. Both signs in front of the `s` are swapped, and that's the same as turning by $-\theta$."
 >
-Rotate the point $(3, 0)$ counterclockwise by $\theta = \pi/2$. Recall $\cos(\pi/2) = 0$ and $\sin(\pi/2) = 1$.
+This should turn a point counterclockwise by $\theta$. `c` is the cosine of $\theta$, and `s` is the sine.
 
-Use $x' = x\cos\theta - y\sin\theta$. **What is the new $x$-coordinate?**
-</StepCheck>
+```python
+new_x = x * c + y * s
+new_y = y * c - x * s
+```
 
-<StepCheck
-  id="what-rotation-actually-is#rotate-3-0-by-pi-over-2-y"
-  title="Rotate a point, y-coordinate"
-  prompt="new y = "
-  answer={3}
-  tolerance={0.01}
-  hint="New y = x·sinθ + y·cosθ = 3·1 + 0·0 = 3. The point (3,0) swings up to (0,3), a clean quarter turn."
->
-Same rotation: $(3, 0)$ turned counterclockwise by $\pi/2$.
+What does it really do?
 
-Use $y' = x\sin\theta + y\cos\theta$. **What is the new $y$-coordinate?**
-</StepCheck>
-
-<Step title="A note for later">
-One aside for the curious. If you have seen linear algebra, you will recognize the rotation rule as multiplication by the matrix
-
-$$
-\begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}
-$$
-
-That is the same map, repackaged. Module seven will introduce that packaging properly. The point worth making now: nothing you learned here will need to be unlearned. The matrix is just a tidier way to write the two formulas you derived.
-</Step>
-
-<Step title="Where this goes next">
-You just derived rotation from scratch, and that is not a small thing.
-
-A transformer reads its words with no position attached. To fix that, it rotates pairs of numbers inside each word's query and key vectors by an angle proportional to that word's position. The mechanism has a name, **rotary positional embedding**, or **RoPE**, and it is the positional scheme inside LLaMA 2 and 3, Mistral, Gemma, Code-LLaMA, and PaLM. Flip the "RoPE view" toggle in the widget to see the same rotation relabeled in transformer terms.
-
-The rotation is settled. The last lesson collects the other tools, polar coordinates and inverse trig, and then builds the position fingerprint itself.
-</Step>
+<Choice why="Try it on $(1, 0)$ with a quarter turn. It should end up at the top, and it doesn't.">What it should do. The order of the terms doesn't matter.</Choice>
+<Choice correct>It turns the point clockwise.</Choice>
+<Choice why="A flip would turn a left hand into a right hand. Here $(1, 0)$ and $(0, 1)$ both make a quarter turn, and in the same direction.">It flips the point over, like a mirror.</Choice>
+<Choice why="Square both lines and add them, and you get $x^2 + y^2$ again. The distance stays the same.">It moves the point further from the middle.</Choice>
+</StepChoice>

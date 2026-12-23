@@ -1,132 +1,132 @@
 ---
 title: The wave they make
 module: m3-trigonometry
-summary: Stop thinking of sine and cosine as angle machines. Feed them any real number and their outputs trace a wave. You can stretch it, squeeze it, and slide it, and every transformer you ever meet is built from waves like these.
-estimatedMinutes: 20
+summary: "Write down how high the walking point is as it goes, and the circle turns into a wave. Then make a wave taller, faster or earlier, until it lies on top of another one."
+estimatedMinutes: 12
 order: 3
 conceptsCovered:
   - sin-cos-as-functions-of-real-numbers
   - graphs-period-amplitude
   - phase-relationship
   - frequency-scaling
+transformer: "The learning rate says how big a step your model takes each time it learns. After a short warmup it follows half a cosine wave, down from 0.003 to 0.0003 over 1,900 steps. A whole wave would take 3,800 steps and end up back at the top."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
-import UnitCircleScrubber from '../../components/demos/UnitCircleScrubber.svelte';
 import WaveLab from '../../components/demos/WaveLab.svelte';
 
-<Step title="From angle to function">
-Until now $\theta$ has meant "an angle." Drop that. Treat $\sin$ as an ordinary **function**: hand it a real number, get a real number back. The input does not have to be an angle in any picture. $\sin(1)$, $\sin(2.5)$, $\sin(100)$ are all perfectly good outputs.
+<Step title="Let the circle draw">
+On the left is the point you know. On the right, its height gets written down as it walks.
 
-Mechanically nothing changed. To compute $\sin(\theta)$ you still walk a distance $\theta$ around the unit circle and read off the height. But now $\theta$ is just "how far along the input axis we are," and we are going to plot the output.
+<WaveLab client:visible show="trace" />
 
-<UnitCircleScrubber client:visible />
+The orange line is the string from the first lesson, pulled straight. At every spot on it, the red curve is as high as the point was when it got there. That makes it the graph of $\sin\theta$, and it's called a **sine wave**.
 
-As you drag the point, the $\sin\theta$ readout is the height. Imagine pulling that height out sideways and plotting it against $\theta$. That is the next step.
+It stays between $-1$ and 1, because the circle does. On the second lap the point goes through all the same spots, so the wave starts over. It repeats every $2\pi$, and that distance is called its **period**.
+
+The point can walk as far as you like, so you can take the sine of any number at all. In Module 2's words, its domain is every number, and its range is everything from $-1$ to 1.
 </Step>
 
-<Step title="The graph of sine">
-Walk the input $\theta$ steadily from $0$ upward and plot $\sin\theta$ as you go.
+<StepCheck
+  id="the-wave-they-make#sine-of-100-pi"
+  title="A long walk"
+  prompt="$\sin(100\pi) =$"
+  answer={0}
+  tolerance={0.001}
+  hint="How long is one lap? How many laps does that make, and where does the point stop?"
+  why="A lap is $2\pi$, so that's 50 laps and nothing left over. The point is back where it started, and its height is 0."
+  mistakes={{
+    1: "That's how far *across* the point is. The sine is how far up.",
+    '-0.7174': "Your calculator is set to degrees. $100\\pi$ is in radians.",
+  }}
+>
+What is $\sin(100\pi)$?
+</StepCheck>
 
-At $\theta = 0$ the height is $0$. It climbs to $1$ at $\theta = \pi/2$, falls back through $0$ at $\theta = \pi$, down to $-1$ at $\theta = 3\pi/2$, and returns to $0$ at $\theta = 2\pi$. Then it does the exact same thing again, forever, because going around the circle again retraces the same heights.
+<Step title="Cosine has a head start">
+Now there's a second point on the circle.
 
-The result is a smooth, endlessly repeating **wave**. Its height never exceeds $1$ or drops below $-1$, and one full copy takes a horizontal distance of $2\pi$ before repeating.
-</Step>
+<WaveLab client:visible show="pair" />
 
-<Step title="The graph of cosine is the same wave">
-Now plot $\cos\theta$, the $x$-coordinate, the same way. You get a wave of the identical shape: same height limits, same repeat distance $2\pi$.
+In Module 2 a quarter turn made *across* into *up*. So however far across the orange point is, that's how high the blue one is. Its height is $\cos\theta$, and the blue wave is the graph of the cosine.
 
-The only difference is where it starts. Cosine begins at its *peak*: $\cos 0 = 1$. Sine begins at zero on the way up. Slide the cosine wave to the right by a quarter of a full cycle and it lands exactly on the sine wave.
-
-There is only one wave shape in this lesson. Sine and cosine are two readings of it, a quarter-turn apart.
+It's the same wave as the red one. It got there first, that's all.
 </Step>
 
 <StepCheck
   id="the-wave-they-make#cosine-as-shifted-sine"
-  title="Cosine as shifted sine"
-  prompt="shift amount = "
+  title="How big is the head start?"
+  prompt="$c =$"
   answer={1.5708}
   tolerance={0.02}
-  hint="Cosine leads sine by a quarter of a full 2π cycle. A quarter of 2π is π/2 ≈ 1.5708. So cos θ = sin(θ + π/2)."
+  hint="The cosine is always a quarter turn ahead of the sine. How far is it once around?"
+  why="A quarter of $2\pi$ is $\frac{\pi}{2}$. Whatever the cosine does now, the sine does a quarter turn later."
+  mistakes={{
+    '-1.5708': "That puts the sine even further behind. Try it at $\\theta = 0$. The cosine is 1 there, and $\\sin(-\\frac{\\pi}{2})$ is $-1$.",
+    90: "That's a quarter turn in degrees. In radians it's a quarter of $2\\pi$.",
+    3.1416: "That's half a turn, and it would turn the wave upside down.",
+  }}
 >
-Cosine is sine shifted left. We can write $\cos\theta = \sin(\theta + c)$ for the right constant $c$.
-
-**What is $c$?** (Give a decimal. It is a quarter of a full cycle.)
+Sine turns into cosine when you give it a head start, $\cos\theta = \sin(\theta + c)$. What is $c$?
 </StepCheck>
 
-<Step title="Three knobs on the wave">
-Every wave you will ever care about is a plain sine wave with three things adjusted. The general form is
+<Step title="Taller, faster, earlier">
+Most waves you'll meet are this one with a few numbers changed.
+
+<WaveLab client:visible show="match" />
+
+Each handle has a number of its own in the equation:
 
 $$
-y = A\sin(k\theta + \phi)
+y = A\sin(kx + \phi)
 $$
 
-and each letter is one independent knob:
+The one at the top changes $A$, how high the wave goes. That's its **amplitude**. On the circle it's the radius.
 
-- **$A$**, the **amplitude**, sets the height of the peaks.
-- **$k$**, the **frequency factor**, sets how tightly the wave is packed horizontally.
-- **$\phi$**, the **phase**, slides the whole wave left or right.
+The one at the end of the orange line changes $k$, how fast the point walks. When $k$ is 2, it walks 2 radians for every 1 of $x$, and each lap is done twice as soon. A lap is $2\pi$, so one wave is $\tfrac{2\pi}{k}$ long.
 
-<WaveLab client:visible />
+The one at the start changes $\phi$, the **phase**. That's the Greek letter phi, and it's the head start from before, the angle the point has already got when $x$ is 0. A head start makes everything happen earlier, so a positive $\phi$ moves the wave to the left.
 
-The three handles on the curve each grab one knob. Drag the top handle to stretch the peaks, the side handle to squeeze the cycles closer, the baseline handle to slide it. Watch the equation update.
-</Step>
-
-<Step title="Amplitude and period are different knobs">
-This is the confusion the widget exists to kill.
-
-**Amplitude** is vertical. $A\sin\theta$ has peaks at height $A$ instead of $1$. Pulling the peaks taller never changes how often the wave repeats.
-
-**Period** is horizontal: the input distance for one full cycle. Plain $\sin\theta$ has period $2\pi$. In $\sin(k\theta)$, the inside finishes a full $2\pi$ when $\theta$ has only travelled $2\pi/k$, so
-
-$$
-\text{period of } \sin(k\theta) = \frac{2\pi}{k}
-$$
-
-Multiply the input by $k$ and the wave speeds up by a factor of $k$, so its period *shrinks*. Bigger $k$, tighter wave. They are separate handles in the widget because they are separate ideas.
+Once the start has moved away from 0, the end handle changes $\phi$ too. The wave still starts in the same place, but a faster point has walked further by the time $x$ gets to 0.
 </Step>
 
 <StepCheck
   id="the-wave-they-make#period-of-sin-4-theta"
-  title="Period from frequency"
-  prompt="period of sin(4θ) = "
+  title="How long is one wave?"
+  prompt="period ="
   answer={1.5708}
   tolerance={0.02}
-  hint="Period is 2π/k. Here k = 4, so the period is 2π/4 = π/2 ≈ 1.5708."
+  hint="One wave is done when $4\theta$ has covered a whole lap. How far has $\theta$ got by then?"
+  why="It goes 4 times as fast, so it's done in a quarter of the distance. $2\pi \div 4$ is $\frac{\pi}{2}$."
+  mistakes={{
+    25.13: "That's $4 \\times 2\\pi$. A faster wave is a shorter one, so divide.",
+    4: "That's $k$, how fast it goes. How long is one wave at that speed?",
+    0.7854: "That's $\\pi \\div 4$, and it's only half a wave. A whole lap is $2\\pi$.",
+  }}
 >
-Consider the wave $\sin(4\theta)$.
-
-Using period $= 2\pi/k$, **what is its period?** (Give a decimal.)
+What is the period of $\sin(4\theta)$?
 </StepCheck>
 
-<Step title="Frequency, the engineering word">
-**Period** is "input per cycle." Its reciprocal is **frequency**: "cycles per unit input." They move in opposite directions: squeeze the period and the frequency rises.
+<Step title="Laps or radians?">
+There are two ways to say how fast a wave is, and people mix them up all the time. $k$ counts radians. **Frequency** counts laps. A lap is $2\pi$ radians, so $k$ is always $2\pi$ times the frequency.
 
-Engineers usually write a wave as $\sin(2\pi f\theta)$, where $f$ is the frequency directly. Check it: that has $k = 2\pi f$, so its period is $2\pi / (2\pi f) = 1/f$. A wave at $f = 60$ cycles per second repeats every $1/60$ of a second. The widget shows both numbers at once so you can watch them trade off.
+The note that orchestras tune to has a frequency of 440, which is 440 laps a second. Its $k$ is about 2,765. Papers on machine learning often write "frequency" and mean $k$, so check which one you've got.
 </Step>
 
 <StepCheck
-  id="the-wave-they-make#recover-k-from-period"
-  title="Recover k from the period"
-  prompt="k = "
-  answer={10}
-  tolerance={0.01}
-  hint="period = 2π/k, so k = 2π/period. If the period is 2π/10, then k = 2π ÷ (2π/10) = 10."
+  id="the-wave-they-make#second-hand-radians-per-second"
+  title="The second hand"
+  prompt="$k =$"
+  answer={0.1047}
+  tolerance={0.002}
+  hint="How many radians are in one lap? And how many seconds does the hand take for it?"
+  why="One lap is $2\pi$ radians and takes 60 seconds, and $2\pi \div 60$ is about 0.1047."
+  mistakes={{
+    6: "That's in degrees per second. A lap is $2\\pi$ radians.",
+    0.0167: "That's laps per second, so it's the frequency. Every lap is $2\\pi$ radians.",
+    9.549: "That's $60 \\div 2\\pi$, the number of seconds for one radian. You want radians for one second.",
+  }}
 >
-A wave $\sin(k\theta)$ is observed to have period $2\pi/10$.
-
-**What is $k$?**
+The second hand of a clock goes around once a minute. What is its $k$, in radians per second? (Never mind that it goes clockwise.)
 </StepCheck>
-
-<Step title="Phase is a delay">
-The last knob, $\phi$, does not change the shape or the spacing at all. It slides the wave bodily along the input axis. A positive $\phi$ shifts it left, meaning the wave reaches each value *earlier*; a negative $\phi$ delays it.
-
-This is exactly the relationship from earlier: $\cos\theta = \sin(\theta + \pi/2)$ is a sine wave with $\phi = \pi/2$. Toggle the cosine overlay in the widget and you see two waves of identical shape, offset by that one quarter-cycle of phase.
-</Step>
-
-<Step title="Where this goes next">
-You now have the full vocabulary of a wave: amplitude, frequency, period, phase.
-
-Hold onto the frequency knob in particular. A transformer has no built-in sense of *where* a word sits in a sentence. To give it one, it tags each position with a stack of these waves, every one ticking at a different frequency $k$. Sample them all at the same input and you get a list of numbers that is unique to that position. You will build that list by hand in lesson five, and the lesson before it shows what those waves do when you start rotating with them.
-</Step>
