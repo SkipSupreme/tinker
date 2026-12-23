@@ -1,137 +1,195 @@
 ---
-title: loss.backward() is a Vector–Jacobian Product
+title: Why training runs backward
 module: m6-multivariable
-summary: A neural network is a long function composition. Its derivative is a long product of Jacobians. We never build those Jacobians; we multiply them onto a row vector from right to left. That walk is backprop.
-estimatedMinutes: 20
+summary: One trip forward through a network gives you the slopes for one input. One trip back gives you the slopes for one output. Training has a great many weights and a single loss.
+estimatedMinutes: 14
 order: 5
 prereqs:
   - jacobians-and-chaining
 conceptsCovered:
   - loss-as-scalar-function
   - jacobian-vector-product
+transformer: "Each step of training makes 2,048 guesses, one for every character in 32 stretches of 64, and averages how bad they were into one loss. One number out means one trip back, and that trip brings home the slopes of all 206,016 parameters."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import JvpPlayground from '../../components/demos/JvpPlayground.svelte';
 
-<Step title="Forward or reverse: pick a direction.">
-Below is a 2-to-2 function $\mathbf{F}(x, y) = (x^2 + y,\; xy)$. The Jacobian at the marked base point $\mathbf{p}$ is
-
-$$
-J = \begin{bmatrix}\, 2x & 1 \,\\\, y & x \,\end{bmatrix}.
-$$
+<Step title="Fill the table">
+A network has a slope for every output and every input, and last lesson you worked them out one box at a time. This time you get a whole trip at a time.
 
 <JvpPlayground client:visible />
 
-Two modes:
+A trip forward starts at one input and asks what moves when it does. Every output gets an answer, so it fills a column. A trip back starts at one output and asks what it depends on. Every input gets an answer, so it fills a row. Either way, each circle in the middle only has to carry one number.
 
-- **Forward (JVP)**: drag the input tangent on the left. The widget computes the output tangent as $J \cdot d\mathbf{v}$ on the right.
-- **Reverse (VJP)**: drag the output cotangent on the right. The widget computes the input cotangent as $J^\top \cdot \mathbf{w}$ on the left.
+So count. Four inputs and two outputs take four trips forward, or two trips back. With two inputs and four outputs it's the other way round.
 
-Same Jacobian, opposite direction of action. The pedagogy of this whole lesson is in that toggle.
+And then there's the last one. Six weights, one loss, one trip.
 </Step>
 
-<Step title="The loss, as a function">
-A neural network has parameters: weights $w_1, \dots, w_P$ and biases. Collectively, $\mathbf{w} \in \mathbb{R}^P$: a single tuple with one entry per parameter.
+<Step title="The shape of training">
+Now make the numbers real. The network you'll train has 206,016 weights and one loss, so its table of slopes is a single row, 206,016 boxes long.
 
-For a given training example, the network produces a prediction, compares it to the target, and outputs a single number: the loss. So the loss is a function
+Going forward would take 206,016 trips, and you'd have to do that again for every step of training. Going back takes one.
 
-$$
-L: \mathbb{R}^P \longrightarrow \mathbb{R}.
-$$
+A trip back costs about as much as running the network twice, whether it has 6 weights or 6 billion.
 
-Many inputs (millions for a real model). One output (a scalar).
+There's a catch, and it's memory. The slopes depend on the numbers that went through the network, so you have to run it forward first and keep those numbers until the trip back needs them. That's a big part of why training takes so much more memory than using the model afterwards.
 
-Training means: nudge $\mathbf{w}$ in the direction that reduces $L$. The direction that reduces $L$ fastest is $-\nabla L$. Training is: compute $\nabla L$, step against it, repeat.
-
-The only real question: **how do you compute $\nabla L$ when $L$ is the composition of thirty operations, each itself a vector-valued function?**
+Running the network is called the **forward pass**, and the trip back is the **backward pass**. You'll hear both all the time.
 </Step>
 
-<Step title="A net is a composition">
-The network as a chain:
+<Step title="One trip, by hand">
+Here's a small one, all the way through. Two numbers from the data, two weights, a bias, and Module 5's loss, the miss squared.
 
-$$
-L \;=\; \ell \,\circ\, f_k \,\circ\, f_{k-1} \,\circ\, \cdots \,\circ\, f_2 \,\circ\, f_1
-$$
+<JvpPlayground client:visible show="back" />
 
-where $f_i$ is the $i$-th layer (linear + nonlinearity) and $\ell$ is the final loss function. The input is the example's features; the output is one number.
+Look at the last move. The same $-6$ arrives for all three, and each one multiplies it by the number on its own wire. That number is the input the weight was used on, because that's how far the guess moves when the weight moves by 1.
 
-By the chain rule, the Jacobian of $L$ with respect to the parameters is the product of all those layer Jacobians:
+**A weight's slope is what arrives from the loss, times the input the weight was used on.** $w_1$ was used on 2 and gets $-12$. $w_2$ was used on $-1$, which flips the sign. $b$ is added on by itself, as if its input were 1.
 
-$$
-J_L \;=\; J_\ell \cdot J_{f_k} \cdot J_{f_{k-1}} \cdots J_{f_2} \cdot J_{f_1}.
-$$
-
-$L$ has one output, so $J_L$ is a $1 \times P$ row, which is exactly $\nabla L$, written sideways.
-</Step>
-
-<Step title="The trick: don't materialize the Jacobians">
-If each layer's Jacobian were $10{,}000 \times 10{,}000$ and you multiplied them all together, you'd be moving giant matrices for nothing. You don't need the product matrix. You only need its top row: the gradient.
-
-Here's the move. The leftmost factor, $J_\ell$, is a $1 \times n$ *row* (because $\ell$ is scalar-output). When you multiply a $1 \times n$ row by an $n \times m$ matrix, you get a $1 \times m$ row. That row is a **vector–Jacobian product** (VJP):
-
-$$
-\text{row} \;\times\; J \;=\; \text{row}.
-$$
-
-Instead of building the full layer Jacobian and multiplying the next one in, you keep a row around and shrink/resize it by VJP-ing it with each layer's Jacobian from right to left. You work left-to-right in the *expression*, but consuming layers right-to-left from the *graph's perspective*: output first, input last.
-
-That's why it's called the **backward pass**. At the end, the row you have is $\nabla L$. Every entry is a $\partial L / \partial w_i$. `loss.backward()` walks exactly this path and writes those numbers into `parameter.grad`.
-</Step>
-
-<Step title="Forward mode vs reverse mode">
-Two ways to walk a chain of Jacobians. You played with both:
-
-- **Forward (JVP)**: multiply from the *right*. Push a tangent vector $\mathbf{v}$ from the input side through each layer. Good when $n$ (inputs) is small.
-- **Reverse (VJP)**: multiply from the *left*. Pull a cotangent from the output side back through each layer. Good when $m$ (outputs) is small. Perfect for scalar-output losses.
-
-A neural-network loss has $m = 1$ output and $P \approx$ millions of inputs. Reverse mode wins by a factor of $P$. That's why deep learning frameworks all use reverse-mode autodiff, and why `.backward()` exists on the scalar loss tensor, not on individual parameters.
-</Step>
-
-<Step title="Work a real example by hand">
-Let's do one. Loss $L(w, b) = (wx + b - y)^2$, for a fixed training example $x = 2$, $y = 5$. Evaluate at $(w, b) = (1, 1)$.
-
-Forward pass:
-- $\hat y = wx + b = 1 \cdot 2 + 1 = 3$.
-- Error $e = \hat y - y = 3 - 5 = -2$.
-- Loss $L = e^2 = 4$.
-
-Backward pass (chain rule, walked from the loss outward):
-- $\dfrac{\partial L}{\partial e} = 2e = -4$.
-- $\dfrac{\partial L}{\partial \hat y} = -4 \cdot 1 = -4$.
-- $\dfrac{\partial L}{\partial w} = -4 \cdot x = -4 \cdot 2 = -8$.
-- $\dfrac{\partial L}{\partial b} = -4 \cdot 1 = -4$.
-
-So $\nabla L = (-8, -4)$. Each coordinate was computed by multiplying "the gradient so far" (a single number at this scale, because $L$ is scalar) by the local partial at one edge. At scale, those scalars become rows and the partials become layer Jacobians, but the algorithm is identical.
-
-This is, literally, every time `loss.backward()` runs.
+You can check any of them with a nudge. Raise $w_1$ from 1 to 1.01 and the loss goes from 9 to 8.8804. That's down 0.1196 for a nudge of 0.01, or about $-12$ for each unit.
 </Step>
 
 <StepCheck
   id="backward-pass-jvp#partial-L-by-w"
-  title="Compute ∂L/∂w"
-  prompt="∂L/∂w = "
+  title="Back to the weight"
+  prompt="$\frac{\partial L}{\partial w} =$"
   answer={-8}
-  tolerance={0.01}
-  hint="Forward: ŷ = wx + b = 3, error e = −2. Then ∂L/∂w = 2e · x = 2(−2)(2)."
+  tolerance={0.05}
+  hint="Go forward first and find the guess and the miss. Then come back from the loss, one slope at a time."
+  why="The guess is 3 and the miss is $-2$, so $2 \cdot (-2) = -4$ arrives from the loss. The weight was used on 2, and $-4 \cdot 2 = -8$."
+  mistakes={{
+    "-4": "That's what arrives from the loss. The weight still has to multiply it by the input it was used on.",
+    4: "That's the loss itself. You want its slope when $w$ moves.",
+    12: "That puts the guess, 3, where the miss belongs. The square is given $wx + b - y$.",
+  }}
 >
-Same loss with $x = 2$, $y = 5$, $(w, b) = (1, 1)$. Confirm $\dfrac{\partial L}{\partial w}$.
+A network guesses $wx + b$, and its loss is $L = (wx + b - y)^2$. The data is $x = 2$ and $y = 5$. Right now $w = 1$ and $b = 1$.
+
+**What is the slope of the loss when $w$ moves?**
 </StepCheck>
 
 <StepCheck
   id="backward-pass-jvp#partial-L-by-b"
-  title="And ∂L/∂b"
-  prompt="∂L/∂b = "
+  title="Back to the bias"
+  prompt="$\frac{\partial L}{\partial b} =$"
   answer={-4}
-  tolerance={0.01}
-  hint="∂L/∂b = 2e · 1 = 2(−2)."
+  tolerance={0.04}
+  hint="Find the guess and the miss first, and come back from the loss. How far does the guess move when $b$ moves by 1?"
+  why="The guess moves 1 for 1 with $b$, so what arrives goes through unchanged, and that's $2 \cdot (-2)$."
+  mistakes={{
+    "-8": "That's the slope for $w$. The bias isn't multiplied by $x$.",
+    "-2": "That's the miss. The slope of a square is twice the thing being squared.",
+  }}
 >
-Same setup. Confirm $\dfrac{\partial L}{\partial b}$.
+A network guesses $wx + b$, and its loss is $L = (wx + b - y)^2$. The data is $x = 2$ and $y = 5$. Right now $w = 1$ and $b = 1$.
+
+**What is the slope of the loss when $b$ moves?**
 </StepCheck>
 
-<Step title="Where this lands">
-You just did, by hand, what `loss.backward()` does for a network of two parameters. In Module 12 we'll build **micrograd**, a tiny scalar autograd engine that walks a computation graph and fills in `.grad` fields using exactly this procedure, then vectorize it from scalars to tensors. Module 15 wires it through an attention layer, and Module 18 uses all of it to train a character-level transformer in your browser.
+<Step title="The same trip in PyTorch">
+This is the network you walked back through by hand, with the same numbers in it.
 
-The algorithm is already known to you. Everything else is bookkeeping at scale.
+```python
+import torch
+
+x = torch.tensor([[2., -1.]])
+W = torch.tensor([[1.], [3.]], requires_grad=True)
+b = torch.tensor(2., requires_grad=True)
+
+p = x @ W + b
+L = ((p - 4) ** 2).sum()
+L.backward()
+
+print(W.grad.tolist())  # [[-12.0], [6.0]]
+print(b.grad.item())    # -6.0
+```
+
+`x @ W` is the row times column from last lesson. `requires_grad=True` marks the numbers you want slopes for, so PyTorch keeps what it needs on the way forward. Then `L.backward()` makes the trip and leaves each slope in `.grad`, next to the weight it belongs to.
+</Step>
+
+<Step title="A whole layer at a time">
+A real layer has many outputs, so what arrives is a whole row, with a slope of the loss for each of them. Call that row `dy`. To get it across the layer, every input collects from every output it fed.
+
+You know how to do that. A row, times the layer's table of slopes, and that table is $W^\top$. So the trip back through `y = x @ W` is one line:
+
+```python
+dx = dy @ W.T    # to the layer before
+```
+
+The slopes for the weights are one more. Each is what arrives, times the input the weight was used on:
+
+```python
+dW = x.T @ dy    # the same shape as W
+```
+
+Neither line costs more than the layer itself did, and that's why the trip is cheap. (Textbooks that use columns write the first one as $W^\top$ times a column, with their own $W$. It comes to the same numbers.)
+
+A row times a Jacobian is called a **vector-Jacobian product**, or VJP. That's one trip back. A trip forward is a **Jacobian-vector product**, or JVP. The names are far too alike. If you see a V first, think of starting at the end.
+</Step>
+
+<StepCheck
+  id="backward-pass-jvp#signal-through-a-layer"
+  title="Carry it across"
+  prompt="slope for $x_1$ ="
+  answer={11}
+  tolerance={0.05}
+  hint="Which outputs does $x_1$ feed, and with which weights? Multiply each weight by what arrived at that output."
+  why="$x_1$ feeds $y_1$ with weight 2 and $y_2$ with weight 3. So it collects $4 \cdot 2 + 1 \cdot 3 = 11$. In code that's the first number of `dy @ W.T`."
+  mistakes={{
+    13: "That uses 2 and 5, the weights going *into* $y_1$. You want the ones coming *out of* $x_1$.",
+    8: "That's what comes back from $y_1$. $x_1$ feeds $y_2$ as well.",
+    5: "Those are the two weights added up. Each one has to be multiplied by what arrived at its output.",
+    19: "That's what $x_2$ collects.",
+  }}
+>
+A layer does $y_1 = 2x_1 + 5x_2$ and $y_2 = 3x_1 - x_2$. From the loss, `dy = [4, 1]` arrives. That's the slope of the loss for $y_1$ and for $y_2$.
+
+**What is the slope of the loss for $x_1$?**
+</StepCheck>
+
+<StepCheck
+  id="backward-pass-jvp#fewest-trips-3-in-500-out"
+  title="When forward wins"
+  prompt="trips ="
+  answer={3}
+  tolerance={0}
+  hint="Picture the table, with a row for each output and a column for each input. What does one trip in each direction fill?"
+  why="A trip forward fills a column, and there are only 3 of those. Going back would take 500. This table is tall and narrow, and training's is the other way round."
+  mistakes={{
+    500: "That's one trip back for each output. Try starting from the inputs.",
+    1500: "That's how many boxes there are. One trip fills a whole row or a whole column.",
+    1: "One trip back would do it if there were one output. Here there are 500.",
+  }}
+>
+A weather simulation has 3 dials you can turn and gives back 500 numbers. You want its whole table of slopes. A trip forward starts at one dial, and a trip back starts at one of the 500 numbers.
+
+**What is the smallest number of trips that will do it?**
+</StepCheck>
+
+<StepChoice
+  id="backward-pass-jvp#why-backward"
+  title="Why backward?"
+  single
+  hint="Picture the table of slopes, with a row for each output and a column for each weight. How many rows does it have in training?"
+  why="The table of slopes has one row, because there's one loss. A trip back fills a row. A trip forward fills one column, and there's a column for every weight."
+>
+**Why does training find its slopes by going backward?**
+
+<Choice why="Stepping against the gradient comes later, and it's about where the weights go. Going backward is about how you find the slopes in the first place.">The loss has to go down, so you go the other way.</Choice>
+<Choice why="Both directions multiply and add the same numbers, and they get the same slopes. One of them needs a trip for every weight.">Slopes found going backward are more accurate.</Choice>
+<Choice correct>There's one loss and a huge number of weights, and one trip back finds a slope for every weight.</Choice>
+<Choice why="Nothing gets undone. What travels back is slopes, and it uses the numbers that were kept on the way forward.">It undoes the network, to see where the mistake came in.</Choice>
+</StepChoice>
+
+<Step title="Say it yourself">
+Now explain it to somebody, out loud. There are a million weights and one loss, and going forward would give exactly the same slopes. So why does everyone go back?
+
+A person is best, but a cat will do. If you said that one trip back finds a slope for every weight, and that going forward takes a trip for each of them, you've got it.
+
+You'll build that trip yourself in Module 12. First, those tables of numbers turn out to be something you can watch, and that's Module 7.
 </Step>

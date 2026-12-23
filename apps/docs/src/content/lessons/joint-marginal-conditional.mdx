@@ -1,8 +1,9 @@
 ---
 title: Joint, marginal, conditional
 module: m8-probability
-summary: When two random variables share a world, the joint pmf is the whole picture, marginals are projections, and conditioning is taking a slice and renormalizing it. Bayes' theorem is the punchline.
-estimatedMinutes: 16
+summary: Two random things at once make a table. Add up a line and you're left with one of them. Lift a line out and you have one of them given the other.
+transformer: "What the model gives you is a conditional, $P(\\text{next character} \\mid \\text{the ones before it})$, looking up to 64 characters back. Multiply those along a line of text and the chain rule gives you the probability of the whole line."
+estimatedMinutes: 20
 order: 2
 prereqs:
   - what-does-probability-measure
@@ -20,160 +21,255 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import JointMarginalScrub from '../../components/demos/JointMarginalScrub.svelte';
 import BayesGrid from '../../components/demos/BayesGrid.svelte';
 
-<Step title="Two flips, one table">
-Flip two coins. There are four outcomes: $HH$, $HT$, $TH$, $TT$. If both coins are fair, each outcome has probability $1/4$.
+<Step title="A thousand pairs">
+At the end of this course you'll train a model on a million characters of Shakespeare. Go through the plays and pick out every pair of neighboring letters made from `h`, `e`, `a`, `r` and `t`. Out of every 1,000 of those pairs, this is what you get.
 
-The whole world fits in a 2×2 table. That table (the probability of each *pair* of outcomes) is called the **joint pmf**. Written $p_{X,Y}(x, y)$, it answers one question: *what's the probability that $X = x$ AND $Y = y$?* For two independent fair flips, every cell is $0.25$.
+<JointMarginalScrub client:visible show="sums" />
 
-When two random variables live in the same universe, the joint is the whole story. Everything else in this lesson (marginals, conditionals, Bayes) is a way of asking *less* of it.
+Each cell is about two things at once. The first letter is `t` **and** the next one is `h` in 203 pairs out of 1,000, so $P(t, h) = 0.203$. The whole table is called the **joint distribution** of the two letters.
+
+When you add up a row, you stop caring what the second letter was. 283 pairs in 1,000 start with `t`, whatever comes after it.
 </Step>
 
-<Step title="Joints on a grid">
-Real distributions are rarely 2×2 and rarely uniform. Below is a 5×5 joint pmf. The shade of each cell is its probability: darker means more likely. The cells sum to 1.
+<Step title="In the margin">
+Those sums go in the margin of the page, and that's why they're called **marginals**. The right-hand margin is the distribution of the first letter by itself. The bottom one is the distribution of the next letter by itself.
 
-<JointMarginalScrub client:visible />
-
-Drag on a cell to paint more weight onto it (shift-drag to subtract). The other 24 cells auto-rescale so the whole thing still sums to 1. The bars on top and right are *marginals*; you'll meet them in the next step. The labels along the axes ($x_1, \ldots, x_5$ and $y_1, \ldots, y_5$) are clickable; that's coming too.
-</Step>
-
-<Step title="Marginal = sum out the variable you don't care about">
-Sometimes you don't care about both variables. You want to know $P(X = x)$ without conditioning on what $Y$ does. The fix is to *sum* the joint over every possible value of $Y$:
+Call the first letter $X$ and the next one $Y$. Then adding up a row looks like this:
 
 $$
-p_X(x) \;=\; \sum_{y} p_{X,Y}(x, y).
+P(X = x) = \sum_y P(X = x,\, Y = y)
 $$
 
-That's it. Project the 2D joint down onto the $X$ axis by collapsing the $Y$ axis. The result is called the **marginal** of $X$. The reason the operation has a name is that in the days of paper-and-ink probability tables, you'd literally write the row-sums in the *margin* of the page.
-
-The top strip of bars on the widget is $p_X$. The right strip is $p_Y$. Drag cells around; watch the margins update. They are continuously *projections* of whatever joint you're painting.
+The comma means "and". The sum runs over everything $Y$ could have been.
 </Step>
 
 <StepCheck
   id="joint-marginal-conditional#marginal-of-X-eq-1"
-  title="Marginal of X"
-  prompt="P(X = 1) = "
+  title="Add up a line"
+  prompt="$P(X = 1)$ ="
   answer={0.5}
   tolerance={0.001}
-  hint="Sum the joint over Y. P(X=1) = p(X=1, Y=0) + p(X=1, Y=1) = 0.3 + 0.2 = 0.5. Note: row-major means rows are X values."
+  hint="Find the line where X is 1. Does it matter what Y is?"
+  why="The row where X is 1 adds up to 0.3 + 0.2. What Y did is no longer part of the question."
+  mistakes={{
+    0.6: "That's the column where Y is 1. You want the row where X is 1.",
+    0.4: "That's the column where Y is 0. You want the row where X is 1.",
+    0.2: "That's one cell, where X and Y are both 1. Y can be anything here, so take the whole row."
+  }}
 >
-The joint pmf on $\{0, 1\} \times \{0, 1\}$ has values
+Here is a smaller joint distribution.
 
-$$
-p(0, 0) = 0.1, \quad p(0, 1) = 0.4, \quad p(1, 0) = 0.3, \quad p(1, 1) = 0.2.
-$$
+| | $Y = 0$ | $Y = 1$ |
+|---|---|---|
+| $X = 0$ | 0.1 | 0.4 |
+| $X = 1$ | 0.3 | 0.2 |
 
-(Here the first index is $X$, the second is $Y$.)
-
-**What is the marginal $P(X = 1)$?**
+What is $P(X = 1)$?
 </StepCheck>
 
-<Step title="Conditional = slice + renormalize">
-Now suppose you *do* know what $Y$ is. You want $P(X = x \mid Y = y)$: the probability of $X$ taking value $x$ given that $Y$ took value $y$.
+<Step title="Look at one line">
+Now suppose you've read the first letter already, and it was a `t`.
 
-Geometrically, it's a two-step move. **Slice** the joint to just the row (or column) where $Y = y$. Then **renormalize**: divide every entry by the row's total so the slice sums to 1.
+<JointMarginalScrub client:visible show="slices" />
+
+That leaves you in the bottom row, and every pair that starts with something else is out of the running. The five numbers in the row still have the right proportions, but they add up to 283, and probabilities have to add up to 1. So you divide each of them by 283.
+
+What you get is a **conditional distribution**. It's the distribution of the next letter, given that the first one was a `t`. The word "given" is written as a bar.
 
 $$
-P(X = x \mid Y = y) \;=\; \frac{P(X = x, \, Y = y)}{P(Y = y)}.
+\begin{gathered}
+P(Y = y \mid X = x) \\[4pt]
+= \frac{P(X = x,\, Y = y)}{P(X = x)}
+\end{gathered}
 $$
 
-The numerator is one cell of the joint. The denominator is the marginal of $Y$. Click a row label ($y_1, \ldots, y_5$) or a column label ($x_1, \ldots, x_5$) on the widget. The picked slice gets renormalized and appears as a conditional bar chart below. *That* is what "conditioning on" means: take a slice, rescale.
+It's one cell, divided by the sum of its line.
 </Step>
 
 <StepCheck
   id="joint-marginal-conditional#conditional-Y-given-X-eq-1"
-  title="Slice and rescale"
-  prompt="P(Y = 1 | X = 1) = "
+  title="Lift out a row"
+  prompt="chance ="
   answer={0.4}
   tolerance={0.001}
-  hint="Slice the joint to the row where X = 1: cells (1,0)=0.3 and (1,1)=0.2. That row sums to 0.5 (the marginal P(X=1)). Now divide: P(Y=1|X=1) = 0.2 / 0.5 = 0.4."
+  hint="Being told that X is 1 puts you in one row. What do the numbers in that row add up to?"
+  why="The row where X is 1 adds up to 0.5, and 0.2 is four tenths of that."
+  mistakes={{
+    0.2: "That's the cell before you share the row out again. The row adds up to 0.5 so far, not 1.",
+    0.333: "You divided by the sum of the column, 0.6. That gives you X given Y, the other way round.",
+    0.6: "That's the chance that Y is 0, given that X is 1. You want the other cell in the row."
+  }}
 >
-Using the same joint from before ($p(0,0)=0.1, p(0,1)=0.4, p(1,0)=0.3, p(1,1)=0.2$) **what is $P(Y = 1 \mid X = 1)$?**
+The same small table:
+
+| | $Y = 0$ | $Y = 1$ |
+|---|---|---|
+| $X = 0$ | 0.1 | 0.4 |
+| $X = 1$ | 0.3 | 0.2 |
+
+What is $P(Y = 1 \mid X = 1)$?
 </StepCheck>
 
-<Step title="Independence: when the joint is just the product">
-Two random variables are **independent** when knowing one tells you nothing about the other. The mathematical version of that sentence is: the joint factors as the product of the marginals.
+<Step title="It matters which way you ask">
+Go back to the big table and press `t` down the side. After a `t`, the next letter is an `h` 72% of the time. Now press `h` along the top. Before an `h`, the letter was a `t` 99% of the time.
+
+Both answers come from the same cell, the one with 203 in it. One divides it by its row and the other by its column. $X$ is still the first letter and $Y$ the next one:
 
 $$
-X \perp Y \;\iff\; p_{X,Y}(x, y) \;=\; p_X(x)\, p_Y(y) \quad \text{for all } x, y.
+\begin{aligned}
+P(Y = h \mid X = t) &= \tfrac{203}{283} = 0.717 \\[4pt]
+P(X = t \mid Y = h) &= \tfrac{203}{205} = 0.990
+\end{aligned}
 $$
 
-If you painted a joint where every cell is $p_X(\text{its column}) \cdot p_Y(\text{its row})$, you'd have independence. *Most* real distributions aren't independent; that's why we care about joints at all. The whole reason a language model has 175 billion parameters is to capture how tokens are *not* independent of context.
-
-(A second, subtler form: $X \perp Y \mid Z$, "conditionally independent given $Z$." Naive Bayes pretends this holds even when it doesn't, and gets away with it for spam classification. Self-attention exists *precisely* to model the conditional dependencies naive Bayes ignores. We'll come back to this in module 15.)
+These are two different questions. People mix them up all the time, and they do it in courtrooms and hospitals as well as in homework.
 </Step>
 
-<Step title="Chain rule of probability: the spine of every LM">
-Take any joint over $n$ variables. By applying the conditional-probability identity over and over, you get a *guaranteed* factorization:
+<StepCheck
+  id="joint-marginal-conditional#q-before-u"
+  title="The letter before a u"
+  prompt="chance ="
+  answer={0.0281}
+  tolerance={0.0005}
+  hint="You're told that there's a u, so you're standing in the crowd of all the u's. How many of them have a q in front?"
+  why="840 of the 29,897 u's have a q before them, so about 1 in 36. A q makes you certain of a u. A u hardly tells you a thing about a q."
+  mistakes={{
+    1: "That's the chance of a u after a q. This asks about the letter in front of a u."
+  }}
+>
+The letter `q` comes up 840 times in the plays, and every single time there's a `u` after it. So $P(Y = u \mid X = q) = 1$.
+
+The letter `u` comes up 29,897 times. Look at one of them. What is $P(X = q \mid Y = u)$, the chance that the letter in front of it is a `q`?
+</StepCheck>
+
+<Step title="When one tells you nothing">
+<JointMarginalScrub client:visible show="independent" />
+
+As counted, the rows have little in common. An `h` hardly ever comes after an `a`, and after a `t` it's what you'd bet on. The first letter changes what you expect next.
+
+The other table is built from the margins and nothing else. In that one every row has the same split, and it's the split you see along the bottom. Knowing the first letter does nothing for you. When that happens, $X$ and $Y$ are **independent**, and every cell is the product of its two margins:
 
 $$
-P(X_1, X_2, \ldots, X_n) \;=\; \prod_{i=1}^{n} P(X_i \mid X_1, \ldots, X_{i-1}).
+\begin{gathered}
+P(X = x,\, Y = y) \\[2pt]
+= P(X = x)\,P(Y = y)
+\end{gathered}
 $$
 
-This is the **chain rule of probability**. It is not an assumption; it is an algebraic identity, true for *every* joint distribution. It says: any joint can be factored into a product of conditional distributions, each conditioning on everything that came before.
+If letters ignored each other, `th` would come up $0.283 \times 0.205 = 0.058$ of the time, or 58 times in 1,000. In the plays it's 203. Differences like that one are what a language model is there to learn.
+</Step>
 
-Now read it again with the right substitution. Replace $X_i$ with "the $i$-th token in a sentence." That product on the right is *exactly* what a language model computes: $P(\text{token}_i \mid \text{all previous tokens})$, multiplied together to score the whole sentence. The transformer architecture exists to estimate each factor of this product. The chain rule is the contract; the model is one way to fulfill it.
+<Step title="The chain rule">
+Turn the conditional around and you get a way to build a joint. The chance of `t` and then `h` is the chance of a `t`, times the chance of an `h` after a `t`, which is $0.283 \times 0.717 = 0.203$.
+
+You can keep going for as long as you like, one letter at a time:
+
+$$
+\begin{gathered}
+P(x_1, x_2, x_3, \dots) \\[2pt]
+= P(x_1)\,P(x_2 \mid x_1)\,P(x_3 \mid x_1, x_2) \cdots
+\end{gathered}
+$$
+
+This is the **chain rule** of probability, which has nothing to do with the one for derivatives. There's no approximation in it and nothing is assumed. To get the probability of any text, predict each character from all the ones before it and multiply as you go.
+
+A **bigram** model cheats. It looks one character back and acts as if the rest of the text had never happened. That gives it a short table to learn, and a short memory.
 </Step>
 
 <StepCheck
   id="joint-marginal-conditional#bigram-chain-rule-score"
-  title="Score a sentence with a bigram model"
-  prompt="P(·ab·) = "
+  title="Score a word"
+  prompt="$P(\cdot ab \cdot)$ ="
   answer={0.024}
   tolerance={0.0005}
-  hint="By the chain rule, P(·ab·) = P(a|·) · P(b|a) · P(·|b). Multiply the three given numbers: 0.3 · 0.4 · 0.2 = 0.024."
+  hint="Walk through it one step at a time. How many steps are there, if you count the one that ends the word?"
+  why="Three steps, so three chances multiplied: 0.3 × 0.4 × 0.2."
+  mistakes={{
+    0.12: "That gets you as far as the b. The word also has to end there, and the chance of that is 0.2.",
+    0.9: "That's the sum. All three things have to happen, one after another, so multiply."
+  }}
 >
-A tiny bigram language model has these conditional probabilities for a particular sequence:
+In a small bigram model, a dot marks where a word starts and where it ends. The model has these three chances, where $P(b \mid a)$ is the chance of a `b` right after an `a`:
 
 $$
-P(a \mid \cdot) = 0.3, \qquad P(b \mid a) = 0.4, \qquad P(\cdot \mid b) = 0.2.
+\begin{aligned}
+P(a \mid \cdot) &= 0.3 \\
+P(b \mid a) &= 0.4 \\
+P(\cdot \mid b) &= 0.2
+\end{aligned}
 $$
 
-(The dot $\cdot$ is the start/end token.) **What probability does the model assign to the full sequence $\cdot a b \cdot$?**
+What probability does it give to the whole word $\cdot ab \cdot$?
 </StepCheck>
 
-<Step title="Bayes' theorem is one line of algebra">
-You already know how to compute $P(Y \mid X)$ from the joint. By the same definition,
+<Step title="A good test">
+An illness is going around, and there's a good test for it. It flags 99% of the people who are sick and only 1% of the people who are well.
 
-$$
-P(X \mid Y) \;=\; \frac{P(X, Y)}{P(Y)} \;=\; \frac{P(Y \mid X)\, P(X)}{P(Y)}.
-$$
+<BayesGrid client:visible />
 
-That's **Bayes' theorem**. One line of algebra. It lets you *flip* the direction of conditioning: if you know $P(Y \mid X)$ but want $P(X \mid Y)$, multiply by $P(X) / P(Y)$.
+Yet when 1 person in 100 is sick, half of the people who test positive are fine. Make the illness rarer and it gets worse, even though nothing about the test has changed.
 
-The reason it has a name (and a whole school of philosophy) is the *names* you give those four quantities. $P(X)$ is the **prior**: what you believed before seeing data. $P(Y \mid X)$ is the **likelihood**: how plausible the data is under each hypothesis. $P(X \mid Y)$ is the **posterior**: what you believe after seeing data. $P(Y)$ is the **evidence**: a normalizer that makes the posterior a valid distribution.
+The well outnumber the sick by so much that 1% of them is a big crowd. Being flagged puts you in with everybody else who was flagged, and most of those people never had it.
 
-You'll see Bayes everywhere. Spam filters. Medical tests. The "Bayesian" interpretation of neural-network weights. It is one line, and the next step shows why it's also deeply counterintuitive.
-</Step>
-
-<Step title="The disease test that catches everyone">
-A disease has prevalence $0.1\%$ in the general population. A test for it has $99\%$ sensitivity (it correctly flags the sick) and $99\%$ specificity (it correctly clears the well). You take the test. It comes back positive.
-
-What is the probability that you actually have the disease?
-
-The intuitive answer is $99\%$. That answer is wrong. *Drag the prevalence slider to about 0.1%* (the horizontal line near the top of the sick stripe, drag it almost all the way up) and look at the posterior on the upper-right.
-
-<BayesGrid client:visible initialPrev={0.001} initialSens={0.99} initialSpec={0.99} />
-
-The red block (TP) is the population of *truly sick people who tested positive*. The coral block (FP) is the population of *healthy people the test mistakenly flagged*. When the disease is rare, even a tiny false-positive *rate* produces an enormous false-positive *count*, because the test runs on an enormous well population. The two blocks are roughly the same size at $0.1\%$ prevalence and $99\%$ test accuracy. So the test result on its own doesn't tell you much.
-
-This is the canonical "posteriors live downstream of priors" demonstration. Drag the prevalence up and watch the posterior shoot up too. Drag the sensitivity around and notice how little it moves the posterior compared to dragging the prevalence. The same numbers, three different intuitions.
+"It flags 99% of the sick" is $P(+ \mid \text{sick})$. What you want to know in the waiting room is $P(\text{sick} \mid +)$. It's the same mix-up as with `t` and `h`, except that now it might get you an operation you don't need.
 </Step>
 
 <StepCheck
   id="joint-marginal-conditional#bayes-rare-disease-posterior"
-  title="Compute the posterior"
-  prompt="P(sick | +) ≈ "
+  title="You test positive"
+  prompt="$P(\text{sick} \mid +)$ ="
   answer={0.09}
-  tolerance={0.01}
-  hint="Bayes: P(sick|+) = (0.99 × 0.001) / (0.99 × 0.001 + 0.01 × 0.999). Numerator ≈ 0.00099. Denominator ≈ 0.00099 + 0.00999 ≈ 0.01098. Posterior ≈ 0.090."
+  tolerance={0.005}
+  hint="Picture 100,000 people. How many of them are sick and flagged? How many are well and flagged?"
+  why="Of 100,000 people, 100 are sick and 99 of those are flagged. 1% of the other 99,900 is 999 more. So 99 of the 1,098 flagged people are sick, about 9%."
+  mistakes={{
+    0.99: "That's the chance of a positive test if you're sick. You want the chance that you're sick if the test is positive.",
+    0.5: "That's what it comes to when 1 person in 100 is sick. Here it's 1 in 1,000.",
+    0.1: "Close. That's 99 ÷ 999, sick against well. You want 99 out of everyone who was flagged, and the 99 are in that crowd too."
+  }}
 >
-With prevalence $0.1\%$, sensitivity $99\%$, and specificity $99\%$, **what is $P(\text{sick} \mid +)$**? (Round to two decimals.)
+An illness hits 1 person in 1,000. The test flags 99% of the sick and 1% of the well, and yours comes back positive.
+
+How likely is it that you're sick? Two decimals will do.
 </StepCheck>
 
-<Step title="Where this lands: every transformer prediction is a conditional">
-The transformer's output at position $i$ is a conditional probability vector: $P(\text{next token} \mid \text{everything before it})$. Generating text is sampling from that conditional. Computing a sentence's likelihood is multiplying the conditionals together: the chain rule, line by line, $i = 1$ to $i = n$.
+<Step title="Bayes' rule">
+You worked that out by counting people. Written with probabilities it's this:
 
-Bayes' theorem shows up the moment you flip the question: given the *text*, what was the model thinking? That's the basis of mechanistic interpretability, the field that asks "what intermediate hypothesis does this attention head support, given the data?"
+$$
+P(\text{sick} \mid +) = \frac{P(+ \mid \text{sick})\,P(\text{sick})}{P(+)}
+$$
 
-Next lesson: *one* number can summarize an entire distribution. Mean, variance, covariance: three of them, used everywhere, especially in weight initialization (which is a deliberate Gaussian) and in BatchNorm (which subtracts a mean and divides by a standard deviation, exactly as the names suggest).
+On top is the red part of the bar, the people who are sick and flagged. Underneath is the whole bar, which is everyone who was flagged. There's nothing new in it. It's the definition of a conditional, with the chain rule used on the top half, and it's called **Bayes' rule**.
+
+You'll see names for the parts. $P(\text{sick})$ is the **prior**, what you'd have said before the test. $P(+ \mid \text{sick})$ is the **likelihood**. $P(\text{sick} \mid +)$ is the **posterior**, what you say afterward. The likelihood gets a lesson of its own soon.
+
+The rule turns a conditional around. Doctors know how often sick people test positive, and you want it the other way. The price of turning it around is the prior, and leaving that out is how people end up at 99%.
+</Step>
+
+<StepCheck
+  id="joint-marginal-conditional#second-positive-test"
+  title="You test positive again"
+  prompt="$P(\text{sick} \mid +, +)$ ="
+  answer={0.9075}
+  tolerance={0.008}
+  hint="Start with the 1,098 people who were flagged the first time, 99 sick and 999 well. Send that crowd through the test again."
+  why="99% of the 99 sick people is about 98, and 1% of the 999 well ones is about 10. So 98 out of 108 are sick. The first posterior became the second prior."
+  mistakes={{
+    0.09: "That's where you were after one test. The second one is evidence too.",
+    0.18: "Chances from two tests don't add up like that. Work out who is left after the second one.",
+    0.98: "That's 0.99 × 0.99, the chance that a sick person is flagged twice. You want it the other way round."
+  }}
+>
+You take the test a second time, and it's positive again. Suppose the second result doesn't depend on the first, except through whether you're sick.
+
+How likely is it that you're sick now?
+</StepCheck>
+
+<Step title="In the transformer">
+The model's output is one of these lines. Hand it some text and it gives you $P(\text{next character} \mid \text{the text so far})$, 65 numbers that add up to 1.
+
+You couldn't count your way to that. With one character of memory, the table has 65 rows and you can fill it in from the plays. With 64 characters of memory it has $65^{64}$ rows, which is about a 1 with 116 zeros behind it, and nearly all of them have never been written by anybody. So the network makes up the row it needs, on the spot, from the text in front of it.
+
+Then the chain rule does the rest. Multiply the chance of each character given the ones before it, and you have the probability the model gives to the whole text. In two lessons, that number turns into the loss.
 </Step>

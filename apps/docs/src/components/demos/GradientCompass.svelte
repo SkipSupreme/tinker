@@ -1,341 +1,373 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Ellipse, Vector, Point, Plot, MovablePoint, Line } from 'svelte-mafs';
-
   /**
-   * GradientCompass: the keystone widget for Module 6 (multivariable calculus).
-   *
-   * Function: f(x, y) = x² + 2y²  (an elliptical bowl centered at origin).
-   * Gradient: ∇f = (2x, 4y).
-   * Level curves: x² + 2y² = c, ellipses with semi-axes (√c, √(c/2)).
-   *
-   * Pedagogical flow (per research brief §4.2):
-   *   • Drag p anywhere on the contour plot.
-   *   • See ∇f(p) as a red arrow (lives in input space, perpendicular to
-   *     the level curve through p).
-   *   • Rotate the unit vector u via the angle slider.
-   *   • Watch D_u f = ∇f · u change, tracing a cosine in the side plot.
-   *   • Discover that the peak is at u = ∇f / |∇f|.
+   * Standing on the module's hill and choosing which way to go.
+   *   fog    find the steepest way up, a level way and the steepest way down by feel
+   *   mix    the slope in any direction, put together from the slopes east and north
+   *   field  the gradient as an arrow, wherever you stand
+   *   down   a loss instead of a hill, and steps with its gradient or against it
    */
+  import { untrack } from 'svelte';
+  import { Circle, Coordinates, Line, Mafs, MovablePoint, Plot, Point, Text, Vector, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { TAU, catchOn, onCircle, roundSum } from './angles';
+  import { GRID, HILL, HILL_LINES, HILL_NUMBERS, MAP, edgeMarks, heightAt, levelLine, multiples, placeAt, slopesAt, type Contour, type Ground, type Mark } from './height-map';
+  import { clamp, factor, fmt, tenths } from './row-vectors';
 
-  // Inner-product derivative: ∇f(p) · u.
-  const f  = (x: number, y: number) => x * x + 2 * y * y;
-  const gx = (x: number) => 2 * x;
-  const gy = (y: number) => 4 * y;
-
-  // The probe point p.
-  let px = $state(1);
-  let py = $state(0.6);
-
-  // The direction angle θ (radians). User rotates u via slider or ±π/12 buttons.
-  let theta = $state(Math.PI / 4);
-
-  // Gradient at p.
-  const grad = $derived<[number, number]>([gx(px), gy(py)]);
-  const gradMag = $derived(Math.hypot(grad[0], grad[1]));
-  const gradAngle = $derived(Math.atan2(grad[1], grad[0])); // the θ where D_u f peaks
-
-  // Unit direction u (length 1 in user units, drawn as a visibly-sized arrow).
-  const ux = $derived(Math.cos(theta));
-  const uy = $derived(Math.sin(theta));
-
-  // Directional derivative: the number the lesson is about.
-  const duf = $derived(grad[0] * ux + grad[1] * uy);
-
-  // For the cosine-curve side plot: D_u f as a function of θ.
-  const dufAt = (t: number) => grad[0] * Math.cos(t) + grad[1] * Math.sin(t);
-
-  // Level curves to draw (contours of x² + 2y²).
-  const levels = [0.5, 1.25, 2.5, 4.5, 7];
-  const levelRadii = levels.map((c) => [Math.sqrt(c), Math.sqrt(c / 2)] as [number, number]);
-
-  const fmt = (n: number, d = 2) => (n >= 0 ? '+' : '') + n.toFixed(d);
-  const fmtAngle = (r: number) => {
-    const deg = ((r * 180) / Math.PI) % 360;
-    const n = deg < 0 ? deg + 360 : deg;
-    return n.toFixed(0) + '°';
-  };
-
-  function nudge(delta: number) {
-    theta = (theta + delta + 2 * Math.PI) % (2 * Math.PI);
+  interface Props {
+    show?: 'fog' | 'mix' | 'field' | 'down';
   }
-  function snapToGradient() {
-    theta = gradAngle;
+  const { show = 'fog' }: Props = $props();
+
+  // --- fog and mix: one spot, and an arrow one unit long that turns around it
+  const HOME: Vec2 = [1, 0];
+  /** Centered on that spot, with room around the ring for a thumb and a label. */
+  const NEARBY = { ...MAP, viewBox: { x: [HOME[0] - 2.5, HOME[0] + 2.5] as Vec2, y: [-1.554, 1.554] as Vec2 } };
+  const LABELS = 1.38;
+  const [EAST, NORTH] = slopesAt(HILL, HOME);
+  const UPHILL = Math.atan2(NORTH, EAST);
+  const QUARTER = TAU / 4;
+  const around = (angle: number) => ((angle % TAU) + TAU) % TAU;
+  const out = (angle: number, far = 1): Vec2 => [HOME[0] + onCircle(angle, far)[0], HOME[1] + onCircle(angle, far)[1]];
+  const slopeToward = (angle: number) => EAST * Math.cos(angle) + NORTH * Math.sin(angle);
+
+  const GOALS = [
+    { says: 'steepest way up', ring: 'up', ways: [UPHILL] },
+    { says: 'a level way', ring: 'level', ways: [UPHILL - QUARTER, UPHILL + QUARTER] },
+    { says: 'steepest way down', ring: 'down', ways: [UPHILL + 2 * QUARTER] },
+  ].map((goal) => ({ ...goal, ways: goal.ways.map(around) }));
+  /** East first and then counterclockwise, the way angles go. */
+  const COMPASS = ['E', 'N', 'W', 'S'];
+  /** The arrow catches on these, because a thumb could not stop on them exactly. */
+  const STOPS = [...GOALS.flatMap((goal) => goal.ways), 0, QUARTER, 2 * QUARTER, 3 * QUARTER, TAU];
+
+  // In the mix it starts at [-0.6, 0.8], where both parts go up.
+  let angle = $state(untrack(() => (show === 'mix' ? Math.atan2(4, -3) : 0)));
+  const tip = $derived(out(angle));
+  const legs = $derived(onCircle(angle));
+  const slope = $derived(slopeToward(angle));
+  const parts = $derived(roundSum(EAST * legs[0], NORTH * legs[1]));
+
+  /** Which directions have been tried, in steps of 2 degrees. The chart under the fog shows only those. */
+  const STEP = TAU / 180;
+  const NOTHING = () => Array.from({ length: 180 }, () => false);
+  let tried = $state(NOTHING());
+  const DEGREES = 360 / TAU;
+  const trace = $derived(
+    tried.map((yes, k) => (yes ? `M${2 * k} ${slopeToward(k * STEP)}L${2 * k + 2} ${slopeToward((k + 1) * STEP)}` : '')).join(''),
+  );
+
+  function turn([x, y]: Vec2): Vec2 {
+    const caught = catchOn(around(Math.atan2(y - HOME[1], x - HOME[0])), STOPS, 0.08);
+    // Exactly one of the stops, or a goal would not recognize it.
+    const to = caught === TAU ? 0 : caught;
+    // It got there the short way round, through everything in between.
+    const swing = Math.atan2(Math.sin(to - angle), Math.cos(to - angle));
+    const steps = Math.ceil(Math.abs(swing) / STEP);
+    for (let k = 0; k <= steps; k++) tried[Math.floor(around(angle + (swing * k) / Math.max(steps, 1)) / STEP) % 180] = true;
+    angle = to;
+    return out(to);
   }
+
+  const WAVE_GRID = `${[90, 180, 270, 360].map((d) => `M${d} -3V3`).join('')}M-10 -2H370M-10 2H370`;
+
+  let done = $state([false, false, false]);
+  let lifted = $state(untrack(() => show !== 'fog'));
+  let widget: HTMLDivElement;
+  $effect(() => {
+    if (show !== 'fog') return;
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.ways.includes(angle));
+    if (at === -1) return;
+    // Only if you stop there. Sweeping past would tick all three before you noticed anything.
+    const timer = setTimeout(() => {
+      done[at] = true;
+      if (!done.every(Boolean)) return;
+      lifted = true;
+      celebrateCorrect(widget);
+    }, 350);
+    return () => clearTimeout(timer);
+  });
+  function fogBack() {
+    lifted = false;
+    done = [false, false, false];
+    tried = NOTHING();
+  }
+
+  // --- field and down: a dot that goes anywhere, and the gradient there
+  const LOSS: Ground = { top: 0, xx: 1, xy: 0, yy: 2 };
+  const LOSS_LINES: Contour[] = multiples(1, 1, 8).reverse().map((level) => ({ level, d: levelLine(LOSS, level), sun: 2 * level }));
+  const LOSS_NUMBERS: Mark[] = [1, 2, 3].map((level) => ({ at: placeAt(LOSS, level, (22 * Math.PI) / 180)!, latex: String(level) }));
+  const ground = $derived(show === 'down' ? LOSS : HILL);
+  const lines = $derived(show === 'down' ? LOSS_LINES : HILL_LINES);
+  const marks = $derived(show === 'down' ? edgeMarks('w_1', 'w_2') : edgeMarks('x', 'y'));
+  const numbers = $derived(show === 'down' ? LOSS_NUMBERS : HILL_NUMBERS);
+
+  const START: Vec2 = untrack(() => (show === 'down' ? [-1, 0.6] : [1, 0]));
+  let x = $state(START[0]);
+  let y = $state(START[1]);
+  const height = $derived(heightAt(ground, [x, y]));
+  const gradient = $derived(slopesAt(ground, [x, y]));
+  const steepness = $derived(Math.hypot(...gradient));
+  const inMap = ([px, py]: Vec2): Vec2 => [clamp(tenths(px), -1.8, 1.8), clamp(tenths(py), -1, 1)];
+
+  /** At full length the arrow would leave the map. For a loss, the part we draw is one step. */
+  const drawn = $derived(show === 'down' ? 0.1 : 0.25);
+  const head = $derived<Vec2>([x + drawn * gradient[0], y + drawn * gradient[1]]);
+  /** The mark of a right angle, between the arrow and the line it crosses. On the side where the arrow's legs are not. */
+  const corner = $derived.by(() => {
+    const [ax, ay] = gradient.map((part) => (0.2 * part) / steepness);
+    const side = gradient[0] * gradient[1] < 0 ? -1 : 1;
+    const [bx, by] = [-side * ay, side * ax];
+    return `M${x + bx} ${y + by}l${ax} ${ay}L${x + ax} ${y + ay}`;
+  });
+
+  let trail = $state<Vec2[]>([]);
+  const offMap = $derived(Math.abs(head[0]) > 2 || Math.abs(head[1]) > 1.2);
+  /** To the tip of the arrow, or as far the other way. */
+  function step(way: 1 | -1) {
+    trail.push([x, y]);
+    [x, y] = [x + way * drawn * gradient[0], y + way * drawn * gradient[1]];
+  }
+  function startOver() {
+    trail = [];
+    [x, y] = START;
+  }
+  const losses = $derived([...trail, [x, y] as Vec2].slice(-4).map((p) => fmt(heightAt(LOSS, p), 2)));
 </script>
 
-<div class="widget">
-  <header class="header">
-    <p class="title"><em>f</em>(<em>x</em>, <em>y</em>) = <em>x</em>² + 2<em>y</em>²</p>
-    <p class="hint">drag <strong>p</strong> · rotate <em>u</em> · watch the cosine emerge</p>
-  </header>
+{#snippet leg(from: Vec2, to: Vec2, color: string)}
+  <Line.Segment point1={from} point2={to} {color} weight={2.5} svg={{ 'stroke-dasharray': '6 5' }} />
+{/snippet}
 
-  <div class="grid">
-    <!-- LEFT: contour plot with probe, gradient, u. -->
-    <div class="stage">
-      <Mafs width={420} height={420} viewBox={{ x: [-3, 3], y: [-2.3, 2.3] }}>
-        <Coordinates.Cartesian />
-        <!-- Level curves (ellipses): x² + 2y² = c -->
-        {#each levelRadii as [rx, ry], i}
-          <Ellipse
-            center={[0, 0]}
-            radius={[rx, ry]}
-            color="var(--site-fg-muted)"
-            weight={1.25}
-            opacity={0.38}
-          />
-        {/each}
+<!-- With a pale edge, because orange and teal are hard to see on yellow. -->
+{#snippet arrow(tail: Vec2, tip: Vec2, color: string)}
+  <Line.Segment point1={tail} point2={tip} color="var(--demo-stage)" weight={7} />
+  <Vector {tail} {tip} {color} weight={3.5} />
+{/snippet}
 
-        <!-- Gradient arrow at p (scaled to fit the viewport visibly). -->
-        <Vector
-          tail={[px, py]}
-          tip={[px + grad[0] * 0.35, py + grad[1] * 0.35]}
-          color="var(--ink-red)"
-          weight={2.75}
-        />
+<!-- The line you are standing on is drawn thicker. -->
+{#snippet terrain(at: number)}
+  {#if lifted}
+    {#each lines as { level, d, sun } (level)}<path {d} class="level" style:--sun="{sun}%" />{/each}
+  {/if}
+  <path d={GRID} class="grid" />
+  {#if lifted && show !== 'down' && at < HILL.top}<path d={levelLine(HILL, at)} class="here" />{/if}
+{/snippet}
 
-        <!-- Unit direction arrow u at p. -->
-        <Vector
-          tail={[px, py]}
-          tip={[px + ux, py + uy]}
-          color="var(--ink-coral)"
-          weight={2.5}
-        />
+<!-- On the ring, out past where the handle can cover it. -->
+{#snippet onRing(angle: number, says: string, color: string)}
+  <Text x={out(angle, LABELS)[0]} y={out(angle, LABELS)[1]} latex={`\\text{${says}}`} size={16} {color} />
+{/snippet}
 
-        <MovablePoint bind:x={px} bind:y={py} color="var(--ink-red)" />
+<div class="widget" bind:this={widget}>
+  <p class="try">
+    {#if show === 'fog'}
+      You're on the hill in thick fog. Turn the arrow, stop where it matters, and find all three.
+    {:else if show === 'mix'}
+      Turn the arrow until the two parts cancel. Where does it point?
+    {:else if show === 'field'}
+      Drag the dot around the hill. Where is the arrow longest, and where is there none?
+    {:else}
+      This ground is a loss, so you want to step down. With the arrow, or against it?
+    {/if}
+  </p>
+
+  {#if show === 'fog' || show === 'mix'}
+    <div class={['stage', 'map', { fog: !lifted }]}>
+      <Mafs {...NEARBY} label="A dot, and an arrow that turns around it">
+        {@render terrain(heightAt(HILL, HOME))}
+        <Circle center={HOME} radius={1} color="var(--site-fg-muted)" weight={1.5} />
+        {#each COMPASS as name, k (name)}{@render onRing(k * QUARTER, name, 'var(--site-fg-muted)')}{/each}
+        {#if show === 'fog'}
+          {#each GOALS as goal, i (goal.says)}
+            {#if done[i]}
+              {#each goal.ways as way (way)}
+                <Line.Segment point1={HOME} point2={out(way)} color="var(--ink-teal)" weight={2} svg={goal.ring === 'level' ? { 'stroke-dasharray': '5 5' } : undefined} />
+                {@render onRing(way, goal.ring, 'var(--ink-teal-text)')}
+              {/each}
+            {/if}
+          {/each}
+        {:else}
+          {@render leg(HOME, [tip[0], HOME[1]], 'var(--ink-sea)')}
+          {@render leg([tip[0], HOME[1]], tip, 'var(--ink-red)')}
+        {/if}
+        {@render arrow(HOME, tip, 'var(--ink-orange)')}
+        <Point x={HOME[0]} y={HOME[1]} color="var(--site-fg)" />
+        <MovablePoint x={tip[0]} y={tip[1]} constrain={turn} color="var(--ink-orange)" label="Tip of the arrow" />
       </Mafs>
-      <dl class="sidebar">
-        <div>
-          <dt><span class="dot red"></span>∇<em>f</em>(<em>p</em>)</dt>
-          <dd>({grad[0].toFixed(2)}, {grad[1].toFixed(2)})</dd>
-          <dd class="sub">|∇<em>f</em>| = {gradMag.toFixed(2)}</dd>
-        </div>
-        <div>
-          <dt><span class="dot coral"></span><em>u</em></dt>
-          <dd>{fmtAngle(theta)} · ({ux.toFixed(2)}, {uy.toFixed(2)})</dd>
-        </div>
-        <div class="big">
-          <dt>D<sub><em>u</em></sub><em>f</em></dt>
-          <dd class="big-val">{fmt(duf)}</dd>
-        </div>
-      </dl>
     </div>
+  {:else}
+    <div class="stage map">
+      <Mafs {...MAP} label={show === 'down' ? 'A loss seen from above, lowest in the middle' : 'The hill seen from above'}>
+        {@render terrain(height)}
+        {#each marks as { at, latex } (at)}<Text x={at[0]} y={at[1]} {latex} size={14} />{/each}
+        {#each numbers as { at, latex } (latex)}<Text x={at[0]} y={at[1]} {latex} size={14} color="var(--ink-sun-text)" />{/each}
+        {#if steepness > 0 && show === 'field'}
+          <path d={corner} class="corner" />
+          {@render leg([x, y], [head[0], y], 'var(--ink-sea)')}
+          {@render leg([head[0], y], head, 'var(--ink-red)')}
+        {/if}
+        {#each trail as p, i (i)}
+          <Line.Segment point1={p} point2={trail[i + 1] ?? [x, y]} color="var(--ink-orange)" weight={2} />
+          <Point x={p[0]} y={p[1]} color="var(--ink-orange)" />
+        {/each}
+        {@render arrow([x, y], head, 'var(--ink-teal)')}
+        <MovablePoint bind:x={() => x, (to) => ((trail = []), (x = to))} bind:y constrain={inMap} color="var(--ink-orange)" label={show === 'down' ? 'Where the two weights are' : 'Where you are on the hill'} />
+      </Mafs>
+    </div>
+  {/if}
 
-    <!-- RIGHT: the cosine curve D_u f vs θ. -->
-    <div class="side">
-      <p class="side-label">D<sub><em>u</em></sub><em>f</em> as you rotate <em>u</em>:</p>
-      <div class="cos-stage">
-        <Mafs width={420} height={260} viewBox={{ x: [0, 2 * Math.PI], y: [-gradMag - 0.5, gradMag + 0.5] }}>
-          <Coordinates.Cartesian />
-          <Plot.OfX y={dufAt} color="var(--ink-red)" weight={2.5} />
-          <!-- peak marker (at θ = gradAngle, if in [0, 2π]) -->
-          {@const peakT = gradAngle < 0 ? gradAngle + 2 * Math.PI : gradAngle}
-          <Line.Segment point1={[peakT, -gradMag - 0.5]} point2={[peakT, gradMag + 0.5]} color="var(--ink-sea)" weight={1} opacity={0.35} />
-          <Point x={peakT} y={gradMag} color="var(--ink-sea)" />
-
-          <!-- current θ position on the cosine -->
-          {@const curT = theta < 0 ? theta + 2 * Math.PI : theta}
-          <Line.Segment point1={[curT, 0]} point2={[curT, duf]} color="var(--ink-coral)" weight={1.25} opacity={0.7} />
-          <Point x={curT} y={duf} color="var(--ink-coral)" />
+  {#if show === 'fog'}
+    <div class="row">
+      <p>Slope this way <strong class="orange">{fmt(slope, 2)}</strong></p>
+      <ul class="goals">
+        {#each GOALS as goal, i (goal.says)}
+          <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', found' : ', not yet'}</span></li>
+        {/each}
+      </ul>
+    </div>
+    <div>
+      <div class="stage wave">
+        <Mafs width={740} height={170} viewBox={{ x: [-10, 370], y: [-2.9, 2.9] }} preserveAspectRatio={false} label="The slope in every direction tried so far">
+          <path d={WAVE_GRID} class="grid" />
+          {#if lifted}
+            <Plot.OfX y={(degrees) => slopeToward(degrees / DEGREES)} domain={[0, 360]} color="var(--ink-sea)" weight={2.5} />
+          {:else}
+            <path d={trace} class="trace" />
+          {/if}
+          <Line.Segment point1={[-10, 0]} point2={[370, 0]} color="var(--mafs-fg)" weight={1} />
+          <Coordinates.Cartesian grid={false} xAxis={false} />
+          <Point x={angle * DEGREES} y={slope} color="var(--ink-orange)" />
         </Mafs>
       </div>
-      <p class="side-note">
-        <span class="dot sea"></span>peak at
-        <code>θ = {fmtAngle(gradAngle)}</code>
-        (the angle of ∇<em>f</em>).
-        Max value: <strong>{gradMag.toFixed(2)}</strong> = |∇<em>f</em>|.
-      </p>
+      <p class="ways" aria-hidden="true">{#each ['east', 'north', 'west', 'south', 'east'] as way, k (k)}<span style:left="{((10 + 90 * k) / 380) * 100}%">{way}</span>{/each}</p>
     </div>
-  </div>
-
-  <div class="controls">
-    <label class="slider-row">
-      <span class="slider-label">
-        rotate <em>u</em>:
-        <span class="val">{fmtAngle(theta)}</span>
-      </span>
-      <input
-        type="range"
-        min="0"
-        max={2 * Math.PI}
-        step="0.02"
-        bind:value={theta}
-        aria-label="Rotate the unit vector u"
-      />
-    </label>
-    <div class="buttons">
-      <button type="button" onclick={() => nudge(-Math.PI / 12)} aria-label="Rotate left">←</button>
-      <button type="button" onclick={() => nudge(Math.PI / 12)} aria-label="Rotate right">→</button>
-      <button type="button" class="snap" onclick={snapToGradient}>snap to ∇<em>f</em></button>
+    <div class="row">
+      <p role="status">{lifted ? 'You were on the thick line. Which way runs along it?' : ''}</p>
+      <button type="button" onclick={() => (lifted ? fogBack() : (lifted = true))}>{lifted ? 'Bring the fog back' : 'Lift the fog'}</button>
     </div>
-  </div>
+  {:else if show === 'mix'}
+    <dl class="sum">
+      <div><dt>going east</dt><dd>{fmt(EAST, 0)} × {factor(legs[0], 3)}</dd><dd class="sea">{fmt(parts[0], 2)}</dd></div>
+      <div><dt>going north</dt><dd>{fmt(NORTH, 0)} × {factor(legs[1], 3)}</dd><dd class="red">{fmt(parts[1], 2)}</dd></div>
+      <div class="total" aria-live="polite"><dt>slope this way</dt><dd></dd><dd class="orange">{fmt(parts[2], 2)}</dd></div>
+    </dl>
+  {:else if show === 'field'}
+    <div class="row">
+      <p>Gradient <strong>[<span class="sea">{fmt(gradient[0])}</span>, <span class="red">{fmt(gradient[1])}</span>]</strong></p>
+      <p>Its length <strong class="teal">{fmt(steepness, 2)}</strong></p>
+    </div>
+    <p class="note">The arrow is drawn at a quarter of its length, so that it stays on the map.</p>
+  {:else}
+    <div class="row">
+      <div class="chips">
+        <button type="button" onclick={() => step(1)} disabled={offMap}>With the arrow</button>
+        <button type="button" onclick={() => step(-1)}>Against it</button>
+      </div>
+      <button type="button" onclick={startOver} disabled={trail.length === 0 && x === START[0] && y === START[1]}>Reset</button>
+    </div>
+    <p class="losses" role="status">Loss <strong>{losses.join(' → ')}</strong></p>
+    <p class="note">The arrow is the gradient, drawn at a tenth of its length. A step goes that far.</p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0;
-  }
-  .title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; color: var(--site-fg); }
-  .title em { font-style: italic; }
-  .hint { margin: 0; font-size: 0.82rem; color: var(--site-fg-muted); }
-  .hint em { font-style: italic; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-    align-items: start;
-  }
-  @media (max-width: 760px) {
-    .grid { grid-template-columns: 1fr; }
-  }
-
-  .stage, .cos-stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
+  .stage {
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg), .cos-stage :global(svg) {
-    display: block; width: 100%; height: auto; max-width: 100%;
+  .stage :global(svg) { width: 100%; height: auto; }
+  .fog { background: radial-gradient(closest-side, var(--demo-stage) 40%, color-mix(in srgb, var(--river-foam) 45%, var(--demo-stage))); }
+  .grid, .here, .corner, .trace { fill: none; vector-effect: non-scaling-stroke; }
+  .grid { stroke: var(--mafs-grid-color); stroke-width: 1; }
+  .level {
+    fill: color-mix(in srgb, var(--ink-sun) var(--sun), var(--demo-stage));
+    stroke: color-mix(in srgb, var(--ink-sun-text) 55%, transparent);
+    stroke-width: 1.25;
+    vector-effect: non-scaling-stroke;
   }
+  .here { stroke: var(--ink-sun-text); stroke-width: 3; }
+  .corner { stroke: var(--site-fg); stroke-width: 1.5; }
+  .trace { stroke: var(--ink-sea); stroke-width: 2.5; stroke-linecap: round; }
+  /* Numbers sit on top of the lines, so each one brings its own background. */
+  .map :global(.mafs-label) {
+    padding: 0 0.2em;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--demo-stage) 75%, transparent);
+  }
+  .fog :global(.mafs-label) { background: none; }
 
-  .sidebar {
-    margin: 0.5rem 0 0;
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
+  strong { font-family: var(--font-mono); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  .teal { color: var(--ink-teal-text); }
+  .orange { color: var(--ink-orange-text); }
+  .note { font-size: 0.9rem; color: var(--site-fg-muted); }
+
+  .ways {
+    position: relative;
+    height: 1.4rem;
+    margin-top: 0.2rem;
+    font-size: 0.875rem;
+    color: var(--site-fg-muted);
+  }
+  .ways span { position: absolute; transform: translateX(-50%); }
+
+  .goals { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+  .goals li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .tick {
     display: grid;
-    gap: 0.4rem;
-    padding: 0.55rem 0.75rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-radius: 10px;
-    font-family: var(--font-mono);
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 700;
   }
-  .sidebar > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; }
-  .sidebar dt {
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .sidebar dt em { font-style: italic; font-family: var(--font-display); font-size: 1em; }
-  .sidebar dd { margin: 0; font-size: 0.9rem; color: var(--site-fg); font-variant-numeric: tabular-nums; }
-  .sidebar .sub { color: var(--site-fg-muted); font-size: 0.8rem; }
-  .sidebar .big { padding-top: 0.2rem; border-top: 1px dashed color-mix(in srgb, var(--site-fg) 15%, transparent); }
-  .sidebar .big-val { font-size: 1.3rem; font-weight: 700; color: var(--ink-coral); }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
 
-  .dot {
-    display: inline-block;
-    width: 10px; height: 10px;
-    border-radius: 999px;
-  }
-  .dot.red { background: var(--ink-red); }
-  .dot.coral  { background: var(--ink-coral); }
-  .dot.sea    { background: var(--ink-sea); }
+  .sum { max-width: 26rem; margin: 0; font-variant-numeric: tabular-nums; }
+  .sum > div { display: grid; grid-template-columns: 6.75rem 1fr 4rem; align-items: baseline; padding: 0.2rem 0; white-space: nowrap; }
+  .sum .total { border-top: 1.5px solid var(--input-border); }
+  .sum dt, .sum dd { margin: 0; }
+  .sum dd { font-family: var(--font-mono); }
+  .sum dd:last-child { font-size: 1.2rem; font-weight: 700; text-align: right; }
 
-  .side-label {
-    margin: 0 0 0.4rem;
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-  .side-label em { font-style: italic; font-family: var(--font-display); font-size: 1.1em; }
-  .side-note {
-    margin: 0.45rem 0 0;
-    font-size: 0.8rem;
-    color: var(--site-fg-muted);
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-  .side-note em { font-style: italic; }
-  .side-note code {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 0.1rem 0.4rem;
-    background: color-mix(in srgb, var(--ink-sea) 15%, transparent);
-    color: var(--site-fg);
-    border-radius: 4px;
-  }
-
-  .controls {
-    display: flex;
-    gap: 1rem;
-    align-items: center;
-    flex-wrap: wrap;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 10%, transparent);
-  }
-  .slider-row {
-    flex: 1 1 18rem;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.8rem;
-    align-items: center;
-  }
-  .slider-label {
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-    color: var(--site-fg);
-    min-width: 8rem;
-  }
-  .slider-label em { font-style: italic; font-family: var(--font-display); font-size: 1.1em; }
-  .slider-label .val { color: var(--ink-coral); font-weight: 700; }
-  input[type="range"] {
-    -webkit-appearance: none; appearance: none;
-    width: 100%; height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--site-fg) 18%, transparent);
-    outline: none;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; appearance: none;
-    width: 22px; height: 22px; border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-    cursor: grab;
-  }
-  input[type="range"]::-moz-range-thumb {
-    width: 22px; height: 22px; border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    cursor: grab;
-  }
-  .buttons { display: flex; gap: 0.4rem; }
-  .buttons button {
-    padding: 0.4rem 0.7rem;
-    font: inherit;
-    font-size: 0.82rem;
-    border: 1px solid var(--site-border);
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
     border-radius: var(--radius-pill);
     background: var(--demo-card);
     color: var(--site-fg);
+    font-weight: 600;
     cursor: pointer;
-    font-family: var(--font-mono);
   }
-  .buttons button:hover { border-color: var(--ink-coral); color: var(--ink-coral); }
-  .buttons .snap { font-family: var(--font-body); font-weight: 650; }
-  .buttons .snap em { font-style: italic; font-family: var(--font-display); }
+  button:hover { border-color: var(--river); }
+  button:disabled { border-color: var(--site-border); color: var(--site-fg-muted); cursor: default; }
+
+  @media (max-width: 640px) {
+    .wave :global(svg) { height: 130px; }
+    .losses strong { font-size: 1.05rem; }
+  }
+  @media (max-width: 480px) {
+    .sum { font-size: 0.875rem; }
+    .sum > div { grid-template-columns: 5rem 1fr 3.4rem; }
+    .sum dd:last-child { font-size: 1rem; }
+  }
 </style>

@@ -1,453 +1,220 @@
 <script lang="ts">
   /**
-   * 10-bar softmax classifier. Drag logits up/down. Click 0–9 to set the
-   * one-hot target. Three views update simultaneously:
-   *   • softmax probabilities q = softmax(z)
-   *   • the full cross-entropy sum −Σ pᵢ log qᵢ, with 9 of 10 terms greyed
-   *   • the collapsed −log q_true, shown to equal the full sum
-   *   • the gradient ∂L/∂zᵢ = qᵢ − pᵢ as a per-logit arrow
+   * What a classifier is scored on, in three parts.
+   *   loss     say which letter came next: only its own −ln p survives the sum
+   *   softmax  five scores become five probabilities
+   *   push     p − y says how hard each score gets pushed, and a step moves it by exactly that
    */
+  import { Tex } from 'svelte-mafs';
+  import { clamp, fmt } from './row-vectors';
+  import { softmax } from './surprise';
 
-  interface Props {
-    initialLogits?: number[];
-    initialTarget?: number;
+  type Show = 'loss' | 'softmax' | 'push';
+  const { show = 'loss' }: { show?: Show } = $props();
+  const uid = $props.id();
+
+  const LETTERS = ['e', 'a', 'i', 'o', 'y'];
+  /** How many words in tiny Shakespeare start with "th" and then one of these. It's 97% of the words that start with "th". */
+  const COUNTS = [10155, 3272, 2227, 1974, 1113];
+  const SHARES = COUNTS.map((n) => n / COUNTS.reduce((a, b) => a + b, 0));
+
+  // svelte-ignore state_referenced_locally
+  let right = $state(show === 'push' ? 4 : 0);
+  const y = $derived(LETTERS.map((_, i) => (i === right ? 1 : 0)));
+
+  // --- loss
+  /** Which share each letter has. Shuffling hands the wrong letters each other's. */
+  let order = $state([0, 1, 2, 3, 4]);
+
+  // --- softmax and push
+  const [LOW, HIGH] = [-3, 6];
+  const START = { loss: [], softmax: [2, 1, 0.5, 0, -1], push: [3, 1, 0, 0, -1] };
+  // svelte-ignore state_referenced_locally
+  let scores = $state([...START[show]]);
+  const isMoved = $derived(scores.some((z, i) => z !== START[show][i]));
+
+  const p = $derived(show === 'loss' ? order.map((i) => SHARES[i]) : softmax(scores));
+  const loss = $derived(-Math.log(p[right]));
+  /** The loss before the last step. */
+  let before = $state<number>();
+
+  function shuffleWrong(): void {
+    const wrong = order.filter((_, i) => i !== right);
+    const moved = [...wrong.slice(1), wrong[0]];
+    order = order.map((share, i) => (i === right ? share : moved.shift()!));
   }
 
-  function defaultLogits(): number[] {
-    // Mild peak around index 7 so the picture isn't uniform on load.
-    return [0.2, -0.4, 0.6, -0.1, 0.3, 0.1, -0.5, 1.6, 0.0, -0.3];
+  function step(): void {
+    before = loss;
+    scores = scores.map((z, i) => clamp(z - (p[i] - y[i]), LOW, HIGH));
   }
 
-  let {
-    initialLogits = defaultLogits(),
-    initialTarget = 7,
-  }: Props = $props();
-
-  let logits: number[] = $state([...initialLogits]);
-  let target: number = $state(initialTarget);
-
-  const K = logits.length;
-
-  // ---- Softmax (numerically stable) ----
-  const q: number[] = $derived.by(() => {
-    const m = Math.max(...logits);
-    const exps = logits.map((z) => Math.exp(z - m));
-    const s = exps.reduce((a, b) => a + b, 0);
-    return exps.map((e) => e / s);
-  });
-
-  const safeLog = (x: number) => (x > 1e-12 ? Math.log(x) : -Infinity);
-  // p is one-hot on target.
-  const p: number[] = $derived(Array.from({ length: K }, (_, i) => (i === target ? 1 : 0)));
-
-  // Per-term contribution to the full cross-entropy sum.
-  const termContrib: number[] = $derived.by(() => p.map((pi, i) => (pi > 0 ? -pi * safeLog(q[i]) : 0)));
-  const lossFullSum: number = $derived(termContrib.reduce((a, b) => a + b, 0));
-  const lossCollapsed: number = $derived(-safeLog(q[target]));
-  // Gradient ∂L/∂zᵢ = qᵢ − pᵢ.
-  const grad: number[] = $derived(q.map((qi, i) => qi - p[i]));
-
-  function fmt(n: number, d = 3): string {
-    if (!Number.isFinite(n)) return '∞';
-    return n.toFixed(d);
+  function startOver(): void {
+    scores = [...START[show]];
+    before = undefined;
   }
 
-  function reset() {
-    logits = [...initialLogits];
-    target = initialTarget;
-  }
-  function randomize() {
-    logits = Array.from({ length: K }, () => (Math.random() - 0.5) * 4);
-  }
-
-  // ---- SVG geometry ----
-  const W = 560;
-  const H_PX = 340;
-  const padL = 20;
-  const padR = 20;
-  const padT = 28;
-  const padB = 48;
-  const plotH = H_PX - padT - padB;
-
-  const numBars = K;
-  const barGap = 6;
-  const usableW = W - padL - padR;
-  const barW = (usableW - barGap * (numBars - 1)) / numBars;
-  function barX(i: number): number { return padL + i * (barW + barGap); }
-
-  // Logits panel: top half. Logits range scaled to [-3, +3] for display.
-  const Z_RANGE = 4;
-  function zToYTop(z: number): number {
-    const clipped = Math.max(-Z_RANGE, Math.min(Z_RANGE, z));
-    const half = plotH * 0.42; // top half height
-    const center = padT + half;
-    return center - (clipped / Z_RANGE) * half;
-  }
-  function probToY(prob: number): number {
-    // Bottom half: 0 at baseline, 1 at "halfway between baseline and middle"
-    const baseline = padT + plotH;
-    const half = plotH * 0.46;
-    return baseline - prob * half;
-  }
-  const midLine = padT + plotH * 0.46;
-  const baseline = padT + plotH;
-
-  // ---- Drag logits ----
-  let dragging: number | null = null;
-  function pointerDown(e: PointerEvent, i: number) {
-    dragging = i;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    pointerDrag(e, i);
-  }
-  function pointerMove(e: PointerEvent, i: number) {
-    if (dragging !== i) return;
-    pointerDrag(e, i);
-  }
-  function pointerUp(e: PointerEvent, i: number) {
-    if (dragging === i) {
-      try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    }
-    dragging = null;
-  }
-  function setLogit(i: number, value: number) {
-    const next = [...logits];
-    next[i] = Math.max(-Z_RANGE, Math.min(Z_RANGE, value));
-    logits = next;
-  }
-  function onLogitKeyDown(e: KeyboardEvent, i: number) {
-    const direction = e.key === 'ArrowUp' || e.key === 'ArrowRight'
-      ? 1
-      : e.key === 'ArrowDown' || e.key === 'ArrowLeft'
-        ? -1
-        : 0;
-    if (!direction) return;
-    e.preventDefault();
-    setLogit(i, logits[i] + direction * 0.25);
-  }
-  function selectTargetWithKeyboard(e: KeyboardEvent, i: number) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      target = i;
-    }
-  }
-  function pointerDrag(e: PointerEvent, i: number) {
-    const svg = (e.currentTarget as Element).ownerSVGElement;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const yClient = e.clientY - rect.top;
-    const yLocal = (yClient / rect.height) * H_PX;
-    // Map yLocal to a logit value. y at center → 0, y at top → +Z_RANGE.
-    const half = plotH * 0.42;
-    const center = padT + half;
-    const z = -((yLocal - center) / half) * Z_RANGE;
-    setLogit(i, z);
-  }
+  /** Softmax never says exactly 0 or 1, so neither should the rounding. */
+  const chance = (n: number): string => n.toFixed(n < 0.01 || n > 0.99 ? 4 : 3);
+  const signed = (n: number): string => (n > 0 ? '+' : '') + fmt(n, Math.abs(n) < 0.01 ? 4 : 3);
+  /** How far along its track a slider's thumb is. The thumb is 20px wide. */
+  const thumbAt = (z: number): string => `calc(10px + (100% - 20px) * ${(z - LOW) / (HIGH - LOW)})`;
 </script>
 
+{#snippet letter(i: number)}
+  <span class="word">th<b>{LETTERS[i]}</b></span>
+{/snippet}
+
 <div class="widget">
-  <svg
-    viewBox={`0 0 ${W} ${H_PX}`}
-    role="img"
-    aria-label="Logits, softmax probabilities, and gradient arrows for one-hot cross-entropy"
-    class="stage"
-  >
-    <!-- Section labels: anchor each on the empty band just inside its panel,
-         so neither label collides with bars. The q label was previously at
-         `midLine - 6` (above the dashed line) where negative-logit bars hang
-         down from the zero-ref line and covered the text. Drop it just below
-         the midline, in the strip the prob bars never reach (max bar tops out
-         at baseline - half, leaving ~20px of clear space). -->
-    <text x={padL} y={padT - 10} class="section-label">z (drag up/down)</text>
-    <text x={padL} y={midLine + 14} class="section-label">q = softmax(z)</text>
+  <p class="try">
+    {#if show === 'loss'}
+      The model has read <code>th</code>. Click the letter that comes next. Which numbers end up in the loss?
+    {:else if show === 'softmax'}
+      Drag the scores and make <code>tho</code> the favorite. Then add 1 to every score.
+    {:else}
+      The model bet on <code>the</code>, and <code>thy</code> came. Take a few steps and watch the pushes.
+    {/if}
+  </p>
 
-    <!-- Midline -->
-    <line x1={padL} y1={midLine} x2={padL + usableW} y2={midLine} class="midline" />
-    <!-- Baseline -->
-    <line x1={padL} y1={baseline} x2={padL + usableW} y2={baseline} class="axis" />
-    <!-- Logit zero reference -->
-    <line x1={padL} y1={zToYTop(0)} x2={padL + usableW} y2={zToYTop(0)} class="zero-ref" />
-
-    {#each logits as z, i}
-      {@const x = barX(i)}
-      {@const isTarget = i === target}
-      <!-- Logit bar: from zero-line to z value -->
-      <rect
-        x={x}
-        y={Math.min(zToYTop(z), zToYTop(0))}
-        width={barW}
-        height={Math.abs(zToYTop(z) - zToYTop(0))}
-        rx={3}
-        ry={3}
-        class="logit-bar"
-        class:target={isTarget}
-        class:negative={z < 0}
-      />
-      <!-- Hit target -->
-      <rect
-        x={x}
-        y={padT}
-        width={barW}
-        height={midLine - padT - 8}
-        fill="transparent"
-        style="cursor: ns-resize; touch-action: none"
-        onpointerdown={(e) => pointerDown(e, i)}
-        onpointermove={(e) => pointerMove(e, i)}
-        onpointerup={(e) => pointerUp(e, i)}
-        onpointercancel={(e) => pointerUp(e, i)}
-        onkeydown={(e) => onLogitKeyDown(e, i)}
-        role="slider"
-        tabindex={0}
-        aria-label={`Logit for class ${i}`}
-        aria-valuemin={-Z_RANGE}
-        aria-valuemax={Z_RANGE}
-        aria-valuenow={z}
-      />
-      <!-- Gradient arrow: small arrow at top of logit bar pointing in direction grad pushes -->
-      {#if Math.abs(grad[i]) > 0.005}
-        {@const yBase = zToYTop(z)}
-        {@const arrowH = Math.min(28, Math.abs(grad[i]) * 60)}
-        {@const dir = grad[i] > 0 ? 1 : -1}
-        <line
-          x1={x + barW / 2}
-          x2={x + barW / 2}
-          y1={yBase}
-          y2={yBase + dir * arrowH}
-          class="grad-line"
-          class:up={dir > 0}
-        />
-        <polygon
-          points={`${x + barW / 2 - 4},${yBase + dir * arrowH} ${x + barW / 2 + 4},${yBase + dir * arrowH} ${x + barW / 2},${yBase + dir * (arrowH + 6)}`}
-          class="grad-tip"
-          class:up={dir > 0}
-        />
+  {#if show === 'loss'}
+    <table>
+      <thead>
+        <tr><th scope="col">next</th><th scope="col"><Tex math="p" /></th><th scope="col"><Tex math="-\ln p" /></th><th scope="col"><Tex math="y" /></th><th scope="col"><Tex math="-y \ln p" /></th></tr>
+      </thead>
+      <tbody>
+        {#each LETTERS as name, i (name)}
+          <tr class={{ right: i === right }}>
+            <th scope="row"><label><input type="radio" name="{uid}-next" value={i} bind:group={right} />{@render letter(i)}</label></th>
+            <td class="bar"><i style:width="{100 * p[i]}%"></i><span>{chance(p[i])}</span></td>
+            <td>{(-Math.log(p[i])).toFixed(2)}</td>
+            <td>{y[i]}</td>
+            <td class="kept">{i === right ? loss.toFixed(2) : 0}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {:else}
+    <div class="rows {show}">
+      <div class="row head" aria-hidden="true">
+        <span></span><span class="slot"></span>
+        {#if show === 'softmax'}<Tex math="z" /><Tex math="e^z" /><Tex math="p" />{:else}<Tex math="p" /><Tex math="y" /><Tex math="p - y" />{/if}
+      </div>
+      {#each LETTERS as name, i (name)}
+        <div class="row">
+          {#if show === 'push'}
+            <label><input type="radio" name="{uid}-next" value={i} bind:group={right} onchange={() => (before = undefined)} />{@render letter(i)}</label>
+          {:else}
+            {@render letter(i)}
+          {/if}
+          <span class="slot">
+            {#if show === 'push'}
+              {@const to = clamp(scores[i] - (p[i] - y[i]), LOW, HIGH)}
+              <i class={['push', to < scores[i] ? 'down' : 'up']} style:left={thumbAt(Math.min(scores[i], to))} style:width="calc((100% - 20px) * {Math.abs(to - scores[i]) / (HIGH - LOW)})"></i>
+            {/if}
+            <input type="range" min={LOW} max={HIGH} step="0.01" bind:value={scores[i]} oninput={() => (before = undefined)} aria-label="Score of {name}" aria-valuetext={fmt(scores[i], 1)} />
+          </span>
+          {#if show === 'softmax'}
+            <span>{fmt(scores[i], 1)}</span>
+            <span>{Math.exp(scores[i]).toFixed(2)}</span>
+          {:else}
+            <span>{chance(p[i])}</span>
+            <span>{y[i]}</span>
+          {/if}
+          {#if show === 'softmax'}
+            <span class="bar"><i style:width="{100 * p[i]}%"></i><span>{chance(p[i])}</span></span>
+          {:else}
+            <strong class={p[i] < y[i] ? 'raise' : 'lower'}>{signed(p[i] - y[i])}</strong>
+          {/if}
+        </div>
+      {/each}
+      {#if show === 'softmax'}
+        <div class="row total">
+          <span>total</span><span class="slot"></span><span></span>
+          <span>{scores.reduce((sum, z) => sum + Math.exp(z), 0).toFixed(2)}</span>
+          <span>1</span>
+        </div>
       {/if}
-
-      <!-- Softmax bar: bottom half, 0 → 1 -->
-      <rect
-        x={x}
-        y={probToY(q[i])}
-        width={barW}
-        height={baseline - probToY(q[i])}
-        rx={3}
-        ry={3}
-        class="prob-bar"
-        class:target={isTarget}
-        class:dimmed={!isTarget}
-      />
-
-      <!-- Class index label, clickable to set target -->
-      <text
-        x={x + barW / 2}
-        y={baseline + 16}
-        text-anchor="middle"
-        class="class-num"
-        class:target={isTarget}
-        style="cursor: pointer"
-        onclick={() => (target = i)}
-        onkeydown={(e) => selectTargetWithKeyboard(e, i)}
-        role="button"
-        tabindex={0}
-      >{i}</text>
-      <text x={x + barW / 2} y={baseline + 30} text-anchor="middle" class="prob-num" class:target={isTarget}>{q[i].toFixed(2)}</text>
-    {/each}
-
-    <!-- "click to set target" hint -->
-    <text x={padL + usableW / 2} y={H_PX - 4} text-anchor="middle" class="hint-text">click any class index to make it the target</text>
-  </svg>
-
-  <div class="formula-row">
-    <div class="formula full">
-      <div class="formula-label">Full cross-entropy sum (9 of 10 terms vanish)</div>
-      <div class="formula-body">
-        <span class="sigma">−</span>
-        <span class="term-stack">
-          {#each termContrib as t, i}
-            <span class={`term ${i === target ? 'live' : 'dead'}`}>
-              <span class="term-coef">{p[i]}</span>
-              <span class="term-times">·</span>
-              <span class="term-log">log({q[i].toFixed(3)})</span>
-              {#if i !== K - 1}<span class="term-plus">+</span>{/if}
-            </span>
-          {/each}
-        </span>
-        <span class="equals">=</span>
-        <span class="result">{fmt(lossFullSum)} nats</span>
-      </div>
     </div>
-    <div class="formula collapsed">
-      <div class="formula-label">Collapsed form</div>
-      <div class="formula-body">
-        <span class="sigma">−log q</span>
-        <sub class="target-sub">{target}</sub>
-        <span class="equals">=</span>
-        <span class="result">{fmt(lossCollapsed)} nats</span>
-      </div>
-    </div>
-  </div>
+  {/if}
 
-  <div class="controls">
-    <div class="readouts">
-      <div class="readout-item">
-        <span class="k">target class</span>
-        <span class="v">{target}</span>
-      </div>
-      <div class="readout-item">
-        <span class="k">q_true</span>
-        <span class="v">{fmt(q[target])}</span>
-      </div>
-      <div class="readout-item">
-        <span class="k">loss</span>
-        <span class="v">{fmt(lossCollapsed)} nats</span>
-      </div>
-    </div>
-    <div class="buttons">
-      <button type="button" class="btn" onclick={randomize}>Randomize</button>
-      <button type="button" class="btn ghost" onclick={reset}>Reset</button>
-    </div>
+  <div class="bottom">
+    {#if show === 'loss'}
+      <p class="says" role="status">The loss is <strong>{loss.toFixed(2)} nats</strong>, whatever the other four are.</p>
+      <button type="button" class="button plain" onclick={shuffleWrong}>Shuffle the other four</button>
+    {:else if show === 'softmax'}
+      <button type="button" class="button plain" disabled={Math.max(...scores) > HIGH - 1} onclick={() => (scores = scores.map((z) => z + 1))}>Add 1 to every score</button>
+      <button type="button" class="button quiet" disabled={!isMoved} onclick={startOver}>Start over</button>
+    {:else}
+      <p class="says" role="status">The loss is <strong>{loss.toFixed(2)} nats</strong>.{#if before !== undefined}{' '}Before that step it was {before.toFixed(2)}.{/if}</p>
+      <button type="button" class="button plain" onclick={step}>Take a step</button>
+      <button type="button" class="button quiet" disabled={!isMoved} onclick={startOver}>Start over</button>
+    {/if}
   </div>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
   }
-  .stage {
-    display: block;
-    width: 100%;
-    height: auto;
-    background: var(--demo-stage);
-    border-radius: 12px;
-  }
-  .section-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .midline {
-    stroke: color-mix(in srgb, var(--site-fg) 18%, transparent);
-    stroke-width: 0.75;
-    stroke-dasharray: 3 3;
-  }
-  .axis { stroke: color-mix(in srgb, var(--site-fg) 28%, transparent); stroke-width: 1; }
-  .zero-ref {
-    stroke: color-mix(in srgb, var(--site-fg) 12%, transparent);
-    stroke-width: 1;
-  }
-  .logit-bar {
-    fill: var(--ink-sea);
-    transition: y 80ms linear, height 80ms linear;
-  }
-  .logit-bar.target { fill: var(--ink-red); }
-  .logit-bar.negative { fill: color-mix(in srgb, var(--ink-sea) 50%, transparent); }
-  .logit-bar.negative.target { fill: color-mix(in srgb, var(--ink-red) 50%, transparent); }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .word { font-family: var(--font-mono); white-space: nowrap; }
+  .word b { color: var(--ink-sea-text); }
+  label { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; cursor: pointer; }
+  input[type='radio'] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink-orange); }
 
-  .grad-line { stroke: var(--ink-sun); stroke-width: 2; }
-  .grad-tip { fill: var(--ink-sun); }
+  table, .rows { border-radius: var(--radius-lg); background: var(--demo-stage); font-variant-numeric: tabular-nums; }
+  table { display: table; width: 100%; margin: 0; border-collapse: collapse; }
+  th, td { padding: 0 0.5rem; border: 0; text-align: right; font-weight: 400; }
+  thead th { height: 2.5rem; white-space: nowrap; }
+  th:first-child { padding-left: 0.9rem; text-align: left; }
+  td:last-child, thead th:last-child { padding-right: 0.9rem; }
+  tr:last-child > * { padding-bottom: 0.4rem; }
+  .kept { color: var(--site-fg-muted); }
+  .right .kept { color: var(--ink-red-text); font-weight: 700; }
 
-  .prob-bar {
-    fill: color-mix(in srgb, var(--ink-sea) 70%, transparent);
-    transition: y 120ms ease-out, height 120ms ease-out;
-  }
-  .prob-bar.target { fill: var(--ink-red); }
-  .prob-bar.dimmed { opacity: 0.55; }
+  .bar { white-space: nowrap; }
+  .bar i { display: inline-block; height: 0.7rem; margin-right: 0.5rem; border-radius: 2px; background: var(--ink-sea); }
+  td.bar { width: 42%; }
+  td.bar i { max-width: calc(100% - 3.75rem); }
 
-  .class-num {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    fill: var(--site-fg-muted);
-    font-weight: 600;
-    user-select: none;
-  }
-  .class-num.target { fill: var(--ink-red); font-weight: 800; }
-  .prob-num {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: var(--site-fg-muted);
-  }
-  .prob-num.target { fill: var(--ink-red); font-weight: 700; }
-  .hint-text {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: var(--site-fg-muted);
-  }
+  .rows { padding: 0.5rem 0.9rem; }
+  .row { display: grid; grid-template-columns: 5.25rem minmax(0, 1fr) 4rem 4.25rem 8.5rem; align-items: center; gap: 0 0.75rem; min-height: 44px; text-align: right; }
+  .push .row { grid-template-columns: 5.25rem minmax(0, 1fr) 4rem 1.5rem 4.25rem; }
+  .row > :first-child { text-align: left; }
+  .head { min-height: 2.25rem; }
+  .slot { position: relative; display: block; }
+  .slot input { position: relative; display: block; width: 100%; }
+  .total { border-top: 1px solid var(--demo-card-border); }
+  .row .bar { display: flex; align-items: center; justify-content: flex-end; }
+  .row .bar i { flex: 0 1 auto; }
+  .row .bar span { flex: none; width: 3.25rem; }
+  .raise { color: var(--ink-teal-text); }
+  .lower { color: var(--ink-red-text); }
+  /* From where the score is to where the next step puts it. */
+  .slot .push { position: absolute; top: calc(50% - 4px); height: 8px; }
+  .up { background: var(--ink-teal); }
+  .down { background: var(--ink-red); }
 
-  .formula-row {
-    display: flex;
-    gap: 14px;
-    margin-top: 14px;
-    flex-wrap: wrap;
-  }
-  .formula {
-    flex: 1;
-    min-width: 260px;
-    background: var(--demo-stage);
-    border-radius: 10px;
-    padding: 10px 12px;
-  }
-  .formula-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--site-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    margin-bottom: 6px;
-  }
-  .formula-body {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg);
-  }
-  .sigma { font-weight: 700; }
-  .term-stack { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-  .term { display: inline-flex; gap: 2px; align-items: center; }
-  .term.dead { opacity: 0.18; }
-  .term.live { color: var(--ink-red); font-weight: 700; }
-  .term-coef, .term-times, .term-log, .term-plus { display: inline; }
-  .term-plus { margin-left: 2px; }
-  .equals { font-weight: 700; }
-  .result { color: var(--ink-sun); font-weight: 700; }
-  .target-sub {
-    color: var(--ink-red);
-    font-weight: 700;
-    font-size: 10px;
-  }
+  .bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.25rem; }
+  .says { flex: 1 1 16rem; font-variant-numeric: tabular-nums; }
 
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 12px;
-    flex-wrap: wrap;
+  @media (max-width: 560px) {
+    th, td { padding: 0 0.3rem; }
+    td.bar { width: auto; }
+    td.bar i { display: none; }
+    .row { grid-template-columns: minmax(0, 1fr) 3rem 4rem 3.5rem; padding: 0.25rem 0; }
+    .push .row { grid-template-columns: minmax(0, 1fr) 3.5rem 1.5rem 4rem; }
+    .slot { grid-row: 2; grid-column: 1 / -1; }
+    .head .slot, .total .slot { display: none; }
+    .row .bar i { display: none; }
+    .row .bar span { width: auto; }
   }
-  .readouts {
-    display: flex;
-    gap: 16px;
-    font-family: var(--font-mono);
-    font-size: 13px;
-  }
-  .readout-item .k { color: var(--site-fg-muted); margin-right: 6px; }
-  .readout-item .v { color: var(--site-fg); font-weight: 700; }
-  .buttons { display: flex; gap: 8px; }
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-  }
-  .btn:hover { transform: translateY(-1px); }
-  .btn.ghost { background: transparent; }
 </style>

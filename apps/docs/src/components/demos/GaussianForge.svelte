@@ -1,419 +1,269 @@
 <script lang="ts">
-  import { play } from '../../lib/sound';
+  import { Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { boxMuller, seededRng } from '../../lib/m18/engine/rng';
+  import { areaUnder, bell, diceTotals } from './chance';
+  import { clamp, factor, fmt } from './row-vectors';
 
   interface Props {
-    initialMu?: number;
-    initialSigma?: number;
-    /** Lock μ; used when only σ-driven shape changes are pedagogically interesting. */
-    lockMu?: boolean;
-    /** Hide the "Standardize → N(0,1)" affordance; for lessons before standardization is named. */
-    hideStandardize?: boolean;
+    /**
+     * area     the chance of landing between two edges is the area between them
+     * peak     a narrow bell is a tall one, because the area stays 1
+     * settle   the average of more and more rolls of a die
+     * dice     the average of a few dice: flat, then a triangle, then a bell
+     * stretch  the same 1,000 draws, moved to fit any bell
+     */
+    show?: 'area' | 'peak' | 'settle' | 'dice' | 'stretch';
   }
+  let { show = 'area' }: Props = $props();
 
-  let {
-    initialMu = 0,
-    initialSigma = 1,
-    lockMu = false,
-    hideStandardize = false,
-  }: Props = $props();
+  /** Everything but `settle` is drawn on one of these. */
+  const CHARTS: Record<'area' | 'peak' | 'dice' | 'stretch', { x: Vec2; top: number; heights: number[]; marks: number[]; label: string }> = {
+    area: { x: [-4, 4], top: 0.44, heights: [0.1, 0.2, 0.3, 0.4], marks: [-3, -2, -1, 0, 1, 2, 3], label: 'How likely the bus is to come around each moment' },
+    peak: { x: [-4, 4], top: 2.15, heights: [0.5, 1, 1.5, 2], marks: [-3, -2, -1, 0, 1, 2, 3], label: 'A bell curve and its width' },
+    dice: { x: [0.5, 6.5], top: 1.15, heights: [0.5, 1], marks: [1, 2, 3, 4, 5, 6], label: 'How likely each average is' },
+    stretch: { x: [-6, 6], top: 1.12, heights: [0.5, 1], marks: [-4, -2, 0, 2, 4], label: '1,000 draws and the bell they came from' },
+  };
 
-  let mu = $state(initialMu);
-  let sigma = $state(Math.max(0.2, initialSigma));
+  const chart = $derived(show === 'settle' ? null : CHARTS[show]);
+  const [left, right] = $derived(chart?.x ?? [0, 0]);
 
-  // ---- Math ----
-  const X_MIN = -5;
-  const X_MAX = 5;
-  // We let Y go a bit past 1 so the "is this a probability?" moment lands when
-  // σ shrinks and the peak rears past 1. DESIGN.md surprises live above 1.
-  const Y_MIN = 0;
-  const Y_MAX = 2.2;
+  const inTwentieths = (v: number, low: number, high: number) => clamp(Math.round(v * 20) / 20, low, high);
 
-  const gaussian = (x: number) =>
-    (1 / (sigma * Math.sqrt(2 * Math.PI))) *
-    Math.exp(-((x - mu) ** 2) / (2 * sigma ** 2));
-
-  const peakDensity = $derived(1 / (sigma * Math.sqrt(2 * Math.PI)));
-
-  // ---- Histogram ----
-  const BINS = 36;
-  const binWidth = (X_MAX - X_MIN) / BINS;
-  let counts: number[] = $state(Array(BINS).fill(0));
-  let total = $state(0);
-  let emp_mean = $state(0);
-  let emp_M2 = $state(0);
-
-  function binCenter(i: number): number { return X_MIN + (i + 0.5) * binWidth; }
-  function binDensity(c: number): number {
-    return total > 0 ? c / total / binWidth : 0;
-  }
-
-  function sampleStandardNormal(): number {
-    let u1 = 0;
-    while (u1 === 0) u1 = Math.random();
-    const u2 = Math.random();
-    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-  }
-
-  function sampleN(n: number) {
-    const next = [...counts];
-    let m = emp_mean;
-    let m2 = emp_M2;
-    let t = total;
-    for (let k = 0; k < n; k++) {
-      const x = mu + sigma * sampleStandardNormal();
-      t += 1;
-      const d = x - m;
-      m += d / t;
-      const d2 = x - m;
-      m2 += d * d2;
-      const idx = Math.floor((x - X_MIN) / binWidth);
-      if (idx >= 0 && idx < BINS) next[idx] += 1;
-    }
-    counts = next;
-    total = t;
-    emp_mean = m;
-    emp_M2 = m2;
-    play('tick');
-  }
-
-  const emp_std = $derived(total > 1 ? Math.sqrt(emp_M2 / total) : 0);
-
-  function reset() {
-    counts = Array(BINS).fill(0);
-    total = 0;
-    emp_mean = 0;
-    emp_M2 = 0;
-  }
-  function standardize() {
-    mu = 0;
-    sigma = 1;
-  }
-
-  // ---- SVG geometry ----
-  const W = 560;
-  const H = 320;
-  const padL = 28;
-  const padR = 16;
-  const padT = 18;
-  const padB = 36;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-
-  function xToPx(x: number): number {
-    return padL + ((x - X_MIN) / (X_MAX - X_MIN)) * plotW;
-  }
-  function yToPx(y: number): number {
-    return padT + (1 - (y - Y_MIN) / (Y_MAX - Y_MIN)) * plotH;
-  }
-
-  // Curve path (sampled at high resolution).
-  const curvePath = $derived.by(() => {
-    const steps = 280;
-    const dx = (X_MAX - X_MIN) / steps;
-    let d = '';
-    for (let i = 0; i <= steps; i++) {
-      const x = X_MIN + i * dx;
-      const y = gaussian(x);
-      const px = xToPx(x);
-      const py = yToPx(y);
-      d += (i === 0 ? 'M' : 'L') + px.toFixed(2) + ',' + py.toFixed(2) + ' ';
-    }
-    return d.trim();
+  // area
+  let edgeA = $state(-1);
+  let edgeB = $state(1);
+  const from = $derived(Math.min(edgeA, edgeB));
+  const to = $derived(Math.max(edgeA, edgeB));
+  const chance = $derived(areaUnder(bell, from, to));
+  /** With no width left, the average height is the height of the curve. */
+  const averageHeight = $derived(to > from ? chance / (to - from) : bell(from));
+  const strip = $derived.by((): Vec2[] => {
+    const along = Array.from({ length: 41 }, (_, i) => from + (i / 40) * (to - from));
+    return [[from, 0], ...along.map((x): Vec2 => [x, bell(x)]), [to, 0]];
   });
+  const onAxis = ([x]: Vec2): Vec2 => [inTwentieths(x, -3.5, 3.5), 0];
 
-  // ---- Handles ----
-  // Peak handle: at (mu, peakDensity). Drag along x to change mu.
-  const peakHX = $derived(xToPx(mu));
-  const peakHY = $derived(yToPx(peakDensity));
-  // Inflection handle: at (mu + sigma, peakDensity * exp(-1/2)). Drag along x to change sigma.
-  const inflX = $derived(xToPx(mu + sigma));
-  const inflY = $derived(yToPx(peakDensity * Math.exp(-0.5)));
+  // peak and stretch. The handle for sigma stays at one height, so a finger never slides off it.
+  let mu = $state(0);
+  let sigma = $state(1);
+  const curve = $derived((x: number) => bell(x, mu, sigma));
+  const range = $derived<Vec2>(show === 'peak' ? [0.2, 1.5] : [0.5, 2]);
+  /** As high as the shoulder of the widest bell. */
+  const rail = $derived(bell(range[1], 0, range[1]));
+  const onRail = ([x]: Vec2): Vec2 => [mu + inTwentieths(x - mu, ...range), rail];
+  const onTop = ([x]: Vec2): Vec2 => [inTwentieths(x, -2, 2), curve(mu)];
 
-  type DragMode = null | 'peak' | 'infl';
-  let dragMode: DragMode = $state(null);
+  // The computer's draws and rolls are the same every time the page loads. The last lesson of the module says so.
+  const DRAWS = 1000;
+  const BIN = 0.5;
+  const forDraws = seededRng('tinker');
+  const draws = Array.from({ length: DRAWS / 2 }, () => boxMuller(forDraws)).flat();
+  const bins = Array.from({ length: 16 }, (_, i) => {
+    const low = -4 + i * BIN;
+    return { low, count: draws.filter((z) => z >= low && z < low + BIN).length };
+  });
+  const moved = $derived(sigma * draws[0] + mu);
 
-  function svgFromPointer(e: PointerEvent): [number, number] | null {
-    const svg = (e.currentTarget as Element).ownerSVGElement;
-    if (!svg) return null;
-    const rect = svg.getBoundingClientRect();
-    const xLocal = ((e.clientX - rect.left) / rect.width) * W;
-    const yLocal = ((e.clientY - rect.top) / rect.height) * H;
-    return [xLocal, yLocal];
+  // settle
+  const ROLLS = 10_000;
+  const forRolls = seededRng('tinker');
+  /** The average after 1 roll, after 2, and so on to the last. */
+  function roll(): number[] {
+    let total = 0;
+    return Array.from({ length: ROLLS }, (_, i) => (total += 1 + Math.floor(6 * forRolls())) / (i + 1));
   }
-  function pxToX(px: number): number {
-    return X_MIN + ((px - padL) / plotW) * (X_MAX - X_MIN);
-  }
+  let runs = $state.raw([roll()]);
+  const averages = $derived(runs[runs.length - 1]);
+  /** Along the chart, rolls go up by powers of ten. */
+  let power = $state(1);
+  const rolls = $derived(Math.round(10 ** power));
+  const onWholeRolls = ([x]: Vec2): Vec2 => [Math.log10(clamp(Math.round(10 ** x), 1, ROLLS)), 1];
+  /** Enough stops to draw a line through. */
+  const STOPS = [...new Set(Array.from({ length: 241 }, (_, i) => Math.round(10 ** (i / 60))))];
+  const path = (points: Vec2[]) => `M${points.map((p) => p.join(' ')).join('L')}`;
+  /** No average is below 1 or above 6. */
+  const funnel = path([
+    ...STOPS.map((n): Vec2 => [Math.log10(n), Math.min(6, 3.5 + 2 * typicalMiss(n))]),
+    ...STOPS.map((n): Vec2 => [Math.log10(n), Math.max(1, 3.5 - 2 * typicalMiss(n))]).reverse(),
+  ]);
 
-  function startDrag(e: PointerEvent, mode: 'peak' | 'infl') {
-    if (mode === 'peak' && lockMu) return;
-    dragMode = mode;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    onDrag(e);
-  }
-  function onDrag(e: PointerEvent) {
-    if (!dragMode) return;
-    const p = svgFromPointer(e);
-    if (!p) return;
-    const xMath = Math.max(X_MIN + 0.1, Math.min(X_MAX - 0.1, pxToX(p[0])));
-    if (dragMode === 'peak') {
-      mu = xMath;
-    } else {
-      // Inflection lives at mu + sigma. Clamp sigma to a visible range.
-      const s = Math.max(0.2, Math.min(3.0, xMath - mu));
-      sigma = s;
-    }
-  }
-  function endDrag(e: PointerEvent) {
-    if (!dragMode) return;
-    try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    dragMode = null;
+  // dice
+  let n = $state(1);
+  const totals = $derived(diceTotals(n));
+  /** The standard deviation of the average of n dice. One die has a variance of 35/12. */
+  function typicalMiss(n: number): number {
+    return Math.sqrt(35 / 12 / n);
   }
 </script>
 
+{#snippet sigmaHandle()}
+  <Line.Segment point1={[mu, rail]} point2={[mu + sigma, rail]} color="var(--ink-orange)" weight={3} />
+  <Line.Segment point1={[mu + sigma, 0]} point2={[mu + sigma, curve(mu + sigma)]} color="var(--ink-orange)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+  <MovablePoint
+    bind:x={() => mu + sigma, (x) => (sigma = inTwentieths(x - mu, ...range))}
+    y={rail}
+    constrain={onRail}
+    step={0.05}
+    color="var(--ink-orange)"
+    label="How wide the bell is, sigma"
+  />
+  <Text x={mu + sigma + (show === 'peak' ? 0.8 : 1.2)} y={1.5 * rail} latex="\sigma" color="var(--ink-orange-text)" size={18} />
+{/snippet}
+
+{#snippet readout(name: string, value: string)}
+  <div><span>{name}</span><strong>{value}</strong></div>
+{/snippet}
+
 <div class="widget">
-  <svg
-    viewBox={`0 0 ${W} ${H}`}
-    role="img"
-    aria-label="Gaussian probability density with draggable μ and σ"
-    class="stage"
-  >
-    <!-- y axis -->
-    <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} class="axis" />
-    <!-- y = 1 reference (the threshold density can cross past) -->
-    <line
-      x1={padL}
-      y1={yToPx(1)}
-      x2={padL + plotW}
-      y2={yToPx(1)}
-      class="ref"
-    />
-    <text x={padL - 4} y={yToPx(1) + 4} text-anchor="end" class="ref-label">1.0</text>
+  <p class="try">
+    {#if show === 'area'}
+      Drag the orange edges to find the chance that the bus comes between them. Then squeeze them together.
+    {:else if show === 'peak'}
+      Drag the orange handle to make the bell narrower. Can its top get past 1?
+    {:else if show === 'settle'}
+      Drag the orange line from the first roll to the last. Then roll again. Where do the averages end up?
+    {:else if show === 'dice'}
+      Average more dice. What happens to the shape, and to the width?
+    {:else}
+      Drag the two orange handles. The same 1,000 draws come along.
+    {/if}
+  </p>
 
-    <!-- x axis -->
-    <line
-      x1={padL}
-      y1={padT + plotH}
-      x2={padL + plotW}
-      y2={padT + plotH}
-      class="axis"
-    />
-    {#each [-4, -2, 0, 2, 4] as tick}
-      <line
-        x1={xToPx(tick)}
-        y1={padT + plotH}
-        x2={xToPx(tick)}
-        y2={padT + plotH + 4}
-        class="axis"
-      />
-      <text x={xToPx(tick)} y={padT + plotH + 18} text-anchor="middle" class="tick-num">{tick}</text>
-    {/each}
+  <div class="stage">
+    {#if !chart}
+      <Mafs width={720} height={360} viewBox={{ x: [-0.45, 4.4], y: [0.1, 6.3] }} preserveAspectRatio={false} label="The average of the rolls so far">
+        <path d="{funnel}Z" class="funnel" />
+        {#each [1, 2, 3, 4, 5, 6] as face (face)}
+          <Line.Segment point1={[0, face]} point2={[4, face]} color="var(--mafs-grid-color)" weight={1} />
+          <Text x={-0.22} y={face} latex={String(face)} />
+        {/each}
+        {#each ['1', '10', '100', '1{,}000', '10{,}000'] as mark, i (mark)}<Text x={i} y={0.42} latex={mark} />{/each}
+        <Line.Segment point1={[0, 3.5]} point2={[4, 3.5]} color="var(--ink-teal)" weight={2} svg={{ 'stroke-dasharray': '7 5' }} />
+        {#each runs as run, i (run)}
+          <path d={path(STOPS.map((stop) => [Math.log10(stop), run[stop - 1]]))} class={['run', { old: i < runs.length - 1 }]} />
+        {/each}
+        <Line.Segment point1={[power, 1]} point2={[power, averages[rolls - 1]]} color="var(--ink-orange)" weight={3} />
+        <MovablePoint bind:x={power} y={1} constrain={onWholeRolls} step={0.2} color="var(--ink-orange)" label="Rolls so far" />
+      </Mafs>
+    {:else}
+      <Mafs width={720} height={340} viewBox={{ x: chart.x, y: [-0.17 * chart.top, chart.top] }} preserveAspectRatio={false} label={chart.label}>
+        {#each chart.heights as height (height)}
+          <Line.Segment point1={[left + 0.085 * (right - left), height]} point2={[right, height]} color="var(--mafs-grid-color)" weight={1} />
+          <Text x={left + 0.042 * (right - left)} y={height} latex={String(height)} />
+        {/each}
+        <Line.Segment point1={[left, 0]} point2={[right, 0]} color="var(--mafs-fg)" weight={1} />
+        {#each chart.marks as mark (mark)}<Text x={mark} y={-0.115 * chart.top} latex={String(mark)} />{/each}
 
-    <!-- Histogram bins. -->
-    {#each counts as c, i}
-      {@const dens = binDensity(c)}
-      {#if dens > 0}
-        {@const left = xToPx(binCenter(i) - binWidth / 2)}
-        {@const right = xToPx(binCenter(i) + binWidth / 2)}
-        {@const top = yToPx(dens)}
-        <rect
-          x={left + 0.5}
-          y={top}
-          width={Math.max(0, right - left - 1)}
-          height={Math.max(0, padT + plotH - top)}
-          class="bin"
-        />
-      {/if}
-    {/each}
-
-    <!-- Gaussian curve. -->
-    <path d={curvePath} class="curve" fill="none" />
-
-    <!-- μ vertical guide -->
-    <line
-      x1={xToPx(mu)}
-      x2={xToPx(mu)}
-      y1={peakHY}
-      y2={padT + plotH}
-      class="guide mu"
-    />
-    <!-- σ horizontal guide (from peak x to inflection x) -->
-    <line
-      x1={peakHX}
-      x2={inflX}
-      y1={inflY}
-      y2={inflY}
-      class="guide sigma"
-    />
-
-    <!-- Peak handle (μ) -->
-    <circle
-      cx={peakHX}
-      cy={peakHY}
-      r={9}
-      class="handle peak"
-      class:locked={lockMu}
-      style="touch-action: none; cursor: {lockMu ? 'default' : 'ew-resize'}"
-      onpointerdown={(e) => startDrag(e, 'peak')}
-      onpointermove={onDrag}
-      onpointerup={endDrag}
-      onpointercancel={endDrag}
-      role="slider"
-      tabindex={lockMu ? -1 : 0}
-      aria-label="Peak (drag to change μ)"
-      aria-valuemin={X_MIN}
-      aria-valuemax={X_MAX}
-      aria-valuenow={mu}
-    />
-    <text x={peakHX} y={peakHY - 14} text-anchor="middle" class="handle-label">μ</text>
-
-    <!-- Inflection handle (σ) -->
-    <circle
-      cx={inflX}
-      cy={inflY}
-      r={9}
-      class="handle infl"
-      style="touch-action: none; cursor: ew-resize"
-      onpointerdown={(e) => startDrag(e, 'infl')}
-      onpointermove={onDrag}
-      onpointerup={endDrag}
-      onpointercancel={endDrag}
-      role="slider"
-      aria-label="Inflection point (drag to change σ)"
-      aria-valuemin={0.2}
-      aria-valuemax={3}
-      aria-valuenow={sigma}
-      tabindex={0}
-    />
-    <text x={inflX} y={inflY - 14} text-anchor="middle" class="handle-label sigma">σ</text>
-  </svg>
-
-  <div class="controls">
-    <div class="readouts">
-      <div class="param"><span class="k">μ</span><span class="v mu">{mu.toFixed(2)}</span></div>
-      <div class="param"><span class="k">σ</span><span class="v sigma">{sigma.toFixed(2)}</span></div>
-      <div class="sep" aria-hidden="true">·</div>
-      <div class="param"><span class="k">x̄</span><span class="v">{total > 0 ? emp_mean.toFixed(3) : 'n/a'}</span></div>
-      <div class="param"><span class="k">s</span><span class="v">{total > 1 ? emp_std.toFixed(3) : 'n/a'}</span></div>
-      <div class="sep" aria-hidden="true">·</div>
-      <div class="param peak-readout"><span class="k">peak</span><span class="v">{peakDensity.toFixed(3)}</span></div>
-    </div>
-    <div class="buttons">
-      <button type="button" class="btn" onclick={() => sampleN(1)}>Sample 1</button>
-      <button type="button" class="btn" onclick={() => sampleN(100)}>Sample 100</button>
-      <button type="button" class="btn" onclick={() => sampleN(10000)}>Sample 10k</button>
-      {#if !hideStandardize}
-        <button type="button" class="btn ghost" onclick={standardize}>Standardize → N(0,1)</button>
-      {/if}
-      <button type="button" class="btn ghost" onclick={reset}>Reset samples</button>
-    </div>
+        {#if show === 'area'}
+          <Polygon points={strip} color="none" fillColor="var(--ink-sun)" fillOpacity={0.55} />
+          <Plot.OfX y={bell} color="var(--ink-sea)" weight={3} />
+          {#each [edgeA, edgeB] as edge, i (i)}
+            <Line.Segment point1={[edge, 0]} point2={[edge, bell(edge)]} color="var(--ink-orange)" weight={3} />
+          {/each}
+          <MovablePoint bind:x={edgeA} y={0} constrain={onAxis} step={0.05} color="var(--ink-orange)" label="First edge" />
+          <MovablePoint bind:x={edgeB} y={0} constrain={onAxis} step={0.05} color="var(--ink-orange)" label="Second edge" />
+        {:else if show === 'peak'}
+          <Line.Segment point1={[left + 0.085 * (right - left), 1]} point2={[right, 1]} color="var(--ink-teal)" weight={2} svg={{ 'stroke-dasharray': '7 5' }} />
+          <Plot.OfX y={curve} color="var(--ink-sea)" weight={3} />
+          {@render sigmaHandle()}
+        {:else if show === 'dice'}
+          {#each totals as p, i (i)}
+            <rect x={(n + i - 0.46) / n} y={0} width={0.92 / n} height={p * n} class="bar" />
+          {/each}
+          <Plot.OfX y={(x) => bell(x, 3.5, typicalMiss(n))} color="var(--ink-red)" weight={2.5} />
+        {:else}
+          {#each bins as { low, count } (low)}
+            <rect x={mu + sigma * low} y={0} width={sigma * BIN} height={count / (DRAWS * BIN * sigma)} class="draws" />
+          {/each}
+          <Plot.OfX y={curve} color="var(--ink-sea)" weight={3} />
+          <Line.Segment point1={[mu, 0]} point2={[mu, curve(mu)]} color="var(--ink-orange)" weight={3} />
+          <Point x={moved} y={0} color="var(--ink-red)" />
+          <MovablePoint bind:x={mu} y={curve(mu)} constrain={onTop} step={0.05} color="var(--ink-orange)" label="The middle of the bell, mu" />
+          <Text x={mu} y={curve(mu) + 0.11} latex="\mu" color="var(--ink-orange-text)" size={18} />
+          {@render sigmaHandle()}
+        {/if}
+      </Mafs>
+    {/if}
   </div>
+
+  {#if show === 'area'}
+    <p class="axis">minutes late</p>
+    <div class="readouts" role="status">
+      {@render readout('chance', fmt(chance, 3))}
+      {@render readout('width', fmt(to - from, 2))}
+      {@render readout('average height', fmt(averageHeight, 3))}
+    </div>
+  {:else if show === 'peak'}
+    <div class="readouts" role="status">
+      {@render readout('sigma', fmt(sigma, 2))}
+      {@render readout('height of the top', fmt(curve(0), 2))}
+      {@render readout('area', fmt(areaUnder(curve, -9 * sigma, 9 * sigma), 2))}
+    </div>
+  {:else if show === 'settle'}
+    <p class="axis">number of rolls</p>
+    <div class="readouts" role="status">
+      {@render readout('rolls', rolls.toLocaleString('en-US'))}
+      {@render readout('average so far', fmt(averages[rolls - 1], 2))}
+      {@render readout('typical miss', fmt(typicalMiss(rolls), 2))}
+    </div>
+    <button type="button" class="button plain" onclick={() => (runs = [...runs.slice(-11), roll()])}>Roll again</button>
+  {:else if show === 'dice'}
+    <p class="axis">average of the dice</p>
+    <label class="slider"><span>{n} {n === 1 ? 'die' : 'dice'}</span><input type="range" min="1" max="20" bind:value={n} aria-label="How many dice" /></label>
+    <div class="readouts" role="status">
+      {@render readout('mean', '3.50')}
+      {@render readout('standard deviation', fmt(typicalMiss(n), 2))}
+    </div>
+  {:else}
+    <p>
+      The red dot was drawn at <Tex math="z" /> = {fmt(draws[0], 2)}. Now it's at <Tex math={'\\sigma z+\\mu'} />, which is
+      <span class="working">{fmt(sigma, 2)} × {fmt(draws[0], 2)} + {factor(mu, 2)} = <b>{fmt(moved, 2)}</b></span>.
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    justify-items: start;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
+    font-variant-numeric: tabular-nums;
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
-    display: block;
-    width: 100%;
-    height: auto;
+    justify-self: stretch;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
-    border-radius: 12px;
   }
-  .axis {
-    stroke: color-mix(in srgb, var(--site-fg) 28%, transparent);
-    stroke-width: 1;
+  .stage :global(svg) { width: 100%; height: auto; }
+  @media (max-width: 640px) {
+    .stage :global(svg) { height: 250px; }
   }
-  .ref {
-    stroke: color-mix(in srgb, var(--ink-sun) 60%, transparent);
-    stroke-width: 1;
-    stroke-dasharray: 4 4;
-  }
-  .ref-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg));
-  }
-  .tick-num {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: color-mix(in srgb, var(--site-fg) 70%, transparent);
-  }
-  .curve {
-    stroke: var(--ink-red);
+  .bar { fill: var(--ink-sea); }
+  .draws { fill: var(--ink-red); fill-opacity: 0.35; }
+  .funnel { fill: var(--ink-sun); fill-opacity: 0.3; }
+  .run {
+    fill: none;
+    stroke: var(--ink-sea);
     stroke-width: 2.5;
-    transition: d 80ms linear;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
   }
-  .bin {
-    fill: color-mix(in srgb, var(--ink-teal) 55%, transparent);
-    transition: y 160ms ease-out, height 160ms ease-out;
-  }
-  .guide.mu {
-    stroke: color-mix(in srgb, var(--ink-red) 50%, transparent);
-    stroke-width: 1;
-    stroke-dasharray: 3 4;
-  }
-  .guide.sigma {
-    stroke: color-mix(in srgb, var(--ink-sea) 70%, transparent);
-    stroke-width: 1.5;
-  }
-  .handle {
-    fill: var(--ink-red);
-    stroke: white;
-    stroke-width: 2;
-    transition: r 120ms ease-out;
-  }
-  .handle:hover, .handle:focus { r: 11; outline: none; }
-  .handle.peak.locked { fill: color-mix(in srgb, var(--ink-red) 40%, transparent); }
-  .handle.infl { fill: var(--ink-sea); }
-  .handle-label {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 14px;
-    fill: var(--ink-red);
-    font-weight: 700;
-    pointer-events: none;
-  }
-  .handle-label.sigma { fill: var(--ink-sea); }
+  .run.old { stroke-width: 1.25; stroke-opacity: 0.45; }
 
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-  .readouts {
-    display: flex;
-    gap: 14px;
-    align-items: baseline;
-    font-family: var(--font-mono);
-    font-size: 13px;
-  }
-  .param { display: inline-flex; gap: 4px; align-items: baseline; }
-  .param .k { color: var(--site-fg-muted); }
-  .param .v { color: var(--site-fg); font-weight: 600; }
-  .param .v.mu { color: var(--ink-red); }
-  .param .v.sigma { color: var(--ink-sea); }
-  .param.peak-readout .k { color: color-mix(in srgb, var(--ink-sun) 70%, var(--site-fg-muted)); }
-  .param.peak-readout .v { color: var(--ink-sun); }
-  .sep { color: color-mix(in srgb, var(--site-fg) 30%, transparent); }
-  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 120ms ease-out, background 160ms ease-out;
-  }
-  .btn:hover { transform: translateY(-1px); }
-  .btn.ghost { background: transparent; }
+  .axis { justify-self: center; margin-top: -0.6rem; font-size: 0.875rem; color: var(--site-fg-muted); }
+  .readouts { display: flex; flex-wrap: wrap; gap: 0.5rem clamp(1rem, 5vw, 2.5rem); }
+  .readouts div { display: grid; }
+  .readouts span { font-size: 0.875rem; color: var(--site-fg-muted); }
+  strong { font-family: var(--font-mono); font-size: 1.6rem; line-height: 1.2; }
+  .slider { display: grid; grid-template-columns: 5rem 1fr; align-items: center; justify-self: stretch; font-weight: 600; }
+  .working { white-space: nowrap; }
 </style>

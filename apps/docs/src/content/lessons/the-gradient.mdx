@@ -1,8 +1,8 @@
 ---
-title: "The Gradient: every partial, bundled into one arrow"
+title: The gradient
 module: m6-multivariable
-summary: Pack all your partials into a tuple. That tuple is a direction, specifically the direction things get worse fastest. Or better fastest, depending on the sign.
-estimatedMinutes: 16
+summary: You know the slope going east and the slope going north. Together they give you the slope in every direction, and they point out the steepest one.
+estimatedMinutes: 17
 order: 2
 prereqs:
   - partial-derivatives
@@ -11,123 +11,176 @@ conceptsCovered:
   - directional-derivative
   - steepest-ascent
   - gradient-perp-level
+transformer: "Every step of training has a gradient with 206,016 numbers in it, one for each parameter. Before the numbers get used, the training loop works out how long that arrow is. If it's longer than 1, all of them are scaled down until the length is 1. The arrow gets shorter and keeps pointing the same way."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import GradientCompass from '../../components/demos/GradientCompass.svelte';
 
-<Step title="Find the direction the function climbs fastest.">
-The contour plot below shows $f(x, y) = x^2 + 2 y^2$. Drag $\mathbf{p}$ anywhere. Then rotate the coral arrow $\mathbf{u}$, your "direction of travel."
-
-The right panel plots $D_\mathbf{u} f$ (the *rate of change of $f$ when you walk in direction $\mathbf{u}$*) as a function of $\theta$. As you rotate, that rate traces a curve.
+<Step title="Lost in the fog">
+You're back on the same hill, at $(1, 0)$, and the fog has come in. There's no map. All you can do is point the arrow somewhere and feel how steep the ground is that way.
 
 <GradientCompass client:visible />
 
-Three things to find:
+You already knew two slopes here, $-2$ going east and $1$ going north. The steepest way up beats both. It's 2.24, somewhere between north and west.
 
-1. Rotate $\mathbf{u}$ until the rate is **at its peak**. There's exactly one direction per point that's "steepest uphill."
-2. Rotate $\mathbf{u}$ to the **opposite direction**. The rate is the negative of the peak: that's "steepest downhill."
-3. Rotate to **perpendicular** of either. The rate is zero; you're walking along a contour, the function isn't changing.
+The rest makes a pattern. The steepest way down is directly behind you, and just as steep. The level ways are at right angles to it, and they run along the contour line you're standing on. And all the slopes side by side make a wave you've seen before.
 
-Press **snap to ∇f** on the widget to align $\mathbf{u}$ with the special "peak" direction. Note its name. We're going to call that direction the gradient and spend the rest of the lesson explaining it.
+It comes out like that at any spot on any smooth hill, unless the ground there is level. The rest of this lesson is why.
 </Step>
 
-<Step title="The definition">
-For $f: \mathbb{R}^n \to \mathbb{R}$, the **gradient** is the tuple of all partial derivatives:
+<Step title="Two slopes are enough">
+Here's the same arrow with its legs drawn in. Blue is how far it goes east, and red is how far it goes north. West and south count as minus.
+
+<GradientCompass client:visible show="mix" />
+
+Walk the legs one after the other. Every bit you go east changes your height by $-2$ times as much, and every bit north by $1$ times as much. The change along the arrow is the two put together. Where they cancel, you're walking along the contour line.
+
+Call the legs $u_1$ and $u_2$, and it works anywhere:
 
 $$
-\nabla f(\mathbf{x}) \;=\; \left(\, \frac{\partial f}{\partial x_1},\; \frac{\partial f}{\partial x_2},\; \dots,\; \frac{\partial f}{\partial x_n} \,\right).
+\text{slope along the arrow} = f_x\,u_1 + f_y\,u_2
 $$
 
-The symbol $\nabla$ is called "nabla" or just "del." It means "compute every partial and stack them into a tuple."
+That's called the **directional derivative**. You measured two slopes, and you got all the others for free. (The arrow has to be 1 long, like the one in the widget. With an arrow 2 long you'd get the climb over two units instead of one.)
 
-For $f(x, y) = x^2 + y^2$: $\dfrac{\partial f}{\partial x} = 2x$, $\dfrac{\partial f}{\partial y} = 2y$, so $\nabla f = (2x, 2y)$.
-
-(For our widget's function $f = x^2 + 2y^2$, the gradient is $(2x, 4y)$. That's the violet arrow you saw in the input plane.)
-</Step>
-
-<Step title="The gradient lives where the inputs live">
-This matters and the instinct is usually wrong, so we labour it for one sentence.
-
-$f$ has 2 inputs and 1 output. Its **graph** is a surface in 3D. Its **gradient** is a vector in 2D, with the same number of components as the input. The gradient is NOT an arrow on the tilted surface. It lives *in the input plane*, next to the contour lines.
-
-In higher dimensions this never looks right: a neural-network loss has millions of inputs and one output. The gradient is a vector in millions of dimensions. There's no surface to draw. Contour-space reasoning is the only thing that scales.
-</Step>
-
-<Step title="Directional derivative: what the cosine curve was">
-For a unit vector $\mathbf{u}$ (meaning $|\mathbf{u}| = 1$), the **rate of change of $f$ in the direction $\mathbf{u}$**, starting at point $\mathbf{p}$, is
-
-$$
-D_{\mathbf{u}} f(\mathbf{p}) \;=\; \nabla f(\mathbf{p}) \cdot \mathbf{u}.
-$$
-
-Dot product the gradient with your unit direction. The number you get is the slope of $f$ along that direction at that point.
-
-The cosine you watched on the right side of the widget *is* this dot product, plotted as $\theta$ rotates. From the geometric form $\nabla f \cdot \mathbf{u} = |\nabla f| \cos\theta$:
-
-- **Same direction** as $\nabla f$ ($\theta = 0$): rate is $|\nabla f|$, the maximum.
-- **Perpendicular** to $\nabla f$: rate is $0$, walking along the contour.
-- **Opposite** to $\nabla f$: rate is $-|\nabla f|$, the minimum.
-
-You never have to redo the limit definition. One gradient, evaluated once, answers the rate in *every* direction.
+There's one thing under the rug. After the blue leg you're standing in a new spot, where the slope going north isn't exactly 1 any more. That's $f_{xy}$ at work. But the shorter the walk, the smaller the difference, and a slope is about walks that shrink to nothing.
 </Step>
 
 <StepCheck
   id="the-gradient#directional-derivative-room-temp"
-  title="Direct hit"
-  prompt="D_u T at (3, 2) = "
+  title="Walk across a room"
+  prompt="degrees per unit ="
   answer={-10}
   tolerance={0.05}
-  hint="T(x, y) = 100 − x² − 2y². ∇T = (−2x, −4y). At (3, 2): ∇T = (−6, −8). Dot with (3/5, 4/5): (−6)(3/5) + (−8)(4/5)."
+  hint="Find $T_x$ and $T_y$ at $(3, 2)$ first. Then one part comes from the leg along $x$ and one from the leg along $y$."
+  why="$T_x = -2x = -6$ and $T_y = -4y = -8$. So the slope is $-6 \cdot \frac{3}{5} - 8 \cdot \frac{4}{5} = -3.6 - 6.4 = -10$. You're heading for the cold."
+  mistakes={{
+    "-14": "That's $-6 - 8$, for a whole unit east and a whole unit north. The legs of this arrow are shorter than that.",
+    83: "That's $T(3, 2)$, how warm it is where you stand. The question is how fast that changes.",
+    "-50": "That uses 3 and 4 as the legs. The arrow has to be 1 long, so they're $\\frac{3}{5}$ and $\\frac{4}{5}$.",
+  }}
 >
-Room temperature is $T(x, y) = 100 - x^2 - 2 y^2$. You're at $(3, 2)$ and walk in the direction $\mathbf{u} = (3/5, 4/5)$ (already a unit vector; check: $9/25 + 16/25 = 1$).
+The temperature in a room is $T(x, y) = 100 - x^2 - 2y^2$. You're at $(3, 2)$, and you set off along the arrow $[\frac{3}{5}, \frac{4}{5}]$. It's 1 long, because $\frac{9}{25} + \frac{16}{25} = 1$.
 
-How fast does the temperature change per unit step?
+**How fast does the temperature change as you go?**
 </StepCheck>
 
-<Step title="Steepest ascent: the slogan">
-Two facts, bolted together, form one of the most important statements in calculus:
+<Step title="Keep the two slopes together">
+Those two slopes are all anyone needs, so they get written down as a pair:
 
-> The gradient $\nabla f$ at a point tells you **which direction** increases the function fastest, and **how fast** it increases in that direction.
+$$
+\nabla f = [f_x,\; f_y]
+$$
 
-- Direction: $\nabla f / |\nabla f|$ (normalize to get a unit vector).
-- Rate in that direction: $|\nabla f|$.
-- Direction of steepest *descent*: $-\nabla f / |\nabla f|$.
+That's the **gradient** of $f$. The upside-down triangle is called *nabla*, and it means "every partial derivative, in a row". At $(1, 0)$ the gradient of our hill is $[-2, 1]$.
 
-Machine learning is powered by one sentence: *to reduce a loss, step a small amount in the direction $-\nabla L$.* That's gradient descent. You now know why it works and why it's the right direction.
+You can draw it as an arrow too, 2 to the west and 1 to the north.
+
+<GradientCompass client:visible show="field" />
+
+It's longest out where the lines crowd together. At the very top both slopes are 0 and there's no arrow left. Everywhere in between it goes straight across the contour line and uphill, the way you found in the fog.
+
+Notice where it lives. It lies flat on the map next to you, with one number for each input. It doesn't lean up the hillside. With 206,016 inputs it's a list of 206,016 numbers that nobody can draw, and everything on this page is still true of it.
+</Step>
+
+<Step title="Why it points the steepest way">
+Two arrows start at your feet. Yours is 1 long and you can turn it. The other one is the gradient. In Module 3 you wrote a point as a distance and an angle, so do that to both.
+
+Yours is at some angle $\theta$, so its legs are $\cos\theta$ and $\sin\theta$. The gradient is $g$ long, at an angle $\phi$, so its legs are $g\cos\phi$ and $g\sin\phi$. Put all four into the sum:
+
+$$
+\begin{aligned}
+f_x u_1 &+ f_y u_2 \\
+&= g\cos\phi\cos\theta + g\sin\phi\sin\theta \\
+&= g\cos(\phi - \theta)
+\end{aligned}
+$$
+
+The last line is Module 3's formula for turning back, and $\phi - \theta$ is the angle between the two arrows. So the slope is the length of the gradient times a cosine. There's your wave.
+
+A cosine is never more than 1, and it gets there when the angle is 0. Point your arrow along the gradient and the slope is $g$, as steep as it gets. Point it the opposite way and it's $-g$. At a right angle the cosine is 0, and you're on the level.
+
+**The gradient points the steepest way up, and its length is how steep that is.** At $(1, 0)$ its length is $\sqrt{(-2)^2 + 1^2} = \sqrt{5}$, which is the 2.24 you found by feel.
 </Step>
 
 <StepCheck
   id="the-gradient#max-ascent-rate-at-1-2"
-  title="How fast does it climb?"
-  prompt="max rate at (1, 2) = "
+  title="As steep as it gets"
+  prompt="steepest slope ="
   answer={4.472}
-  tolerance={0.02}
-  hint="∇f = (2x, 2y). At (1, 2): (2, 4). Max rate = |∇f| = √(4 + 16) = √20."
+  tolerance={0.03}
+  hint="Find the gradient at $(1, 2)$. Then ask how long that arrow is."
+  why="The gradient is $[2x, 2y] = [2, 4]$. Its length is $\sqrt{4 + 16} = \sqrt{20}$, about 4.47."
+  mistakes={{
+    6: "That's $2 + 4$, one leg and then the other. The arrow cuts the corner, so use Pythagoras.",
+    20: "That's the length squared. Take the root.",
+    5: "That's $f(1, 2)$, the height. You want the slopes there.",
+    2.236: "That's how far $(1, 2)$ is from the middle. Work out the two slopes first, and use those.",
+  }}
 >
-For $f(x, y) = x^2 + y^2$, what is the maximum rate of increase at $(1, 2)$?
-
-(Decimal to 3 places.)
+For $f(x, y) = x^2 + y^2$, **what is the slope of the steepest way up from $(1, 2)$?** Two decimals will do.
 </StepCheck>
 
-<Step title="Gradient ⊥ level curve">
-One more geometric fact, the one that makes contours useful as a visual. **The gradient at $\mathbf{p}$ is perpendicular to the level curve through $\mathbf{p}$.**
+<Step title="Straight across the lines">
+Along a contour line your height doesn't change, so the slope that way is 0. And slope 0 means a right angle to the gradient. So the gradient crosses every contour line at a right angle and never runs along one.
 
-One-line proof. Let $\mathbf{r}(t)$ trace a curve that stays on a level set, i.e., $f(\mathbf{r}(t)) = c$ for all $t$. Differentiate both sides with respect to $t$. The right side is a constant, so $d/dt = 0$. The left side, by a chain rule we formalize two lessons from now, is $\nabla f(\mathbf{r}(t)) \cdot \mathbf{r}'(t)$. So $\nabla f \cdot \mathbf{r}'(t) = 0$, meaning the gradient is perpendicular to the tangent direction of any curve sitting on a level set.
-
-Visually: in a topographic map, the gradient points straight uphill, crossing contour lines at right angles. You'll never see a gradient arrow go *along* a contour. It always goes *across* one, at 90°.
+That's worth knowing the next time you hold a real map. The steepest way up from where you stand is straight across the lines, toward the higher number. You don't need any formula for it.
 </Step>
 
 <StepCheck
   id="the-gradient#perpendicular-to-level-circle"
-  title="Check the perpendicularity"
-  prompt="∇f · t at (3, 4) = "
+  title="Along the contour line"
+  prompt="change ="
   answer={0}
   tolerance={0.01}
-  hint="f = x² + y², so ∇f = (2x, 2y) = (6, 8) at (3, 4). Dot with t = (−4, 3): (6)(−4) + (8)(3) = −24 + 24 = 0."
+  hint="Find $f_x$ and $f_y$ at $(3, 4)$ and put them in. Watch the minus sign."
+  why="The gradient is $[6, 8]$, and $6 \cdot (-4) + 8 \cdot 3 = -24 + 24$. The arrow $[-4, 3]$ is 5 long, but 5 times a slope of 0 is still 0."
+  mistakes={{
+    48: "That's $24 + 24$. The first leg goes west, so its part is negative.",
+    25: "That's $f(3, 4)$, the height of this contour line. You want the sum with the slopes in it.",
+  }}
 >
-For $f(x, y) = x^2 + y^2$, the level curve through $(3, 4)$ is the circle $x^2 + y^2 = 25$. A tangent direction to that circle at $(3, 4)$ is $\mathbf{t} = (-4, 3)$.
+For $f(x, y) = x^2 + y^2$, the contour line through $(3, 4)$ is a circle around the middle. At $(3, 4)$ the circle runs along the arrow $[-4, 3]$.
 
-Compute $\nabla f(3, 4) \cdot \mathbf{t}$.
+**How much does $f$ change along that arrow? Work out $f_x \cdot (-4) + f_y \cdot 3$.**
 </StepCheck>
+
+<Step title="Going down instead">
+A loss is ground as well, except that you'd like to be at the bottom of it. This one has two weights, $L = w_1^2 + 2w_2^2$, and it's lowest in the middle.
+
+<GradientCompass client:visible show="down" />
+
+The gradient points uphill, toward more loss. So training steps against it. Here every step is a tenth of the gradient long:
+
+$$
+\begin{gathered}
+\text{new weights} = \\
+\text{old weights} - 0.1 \times \text{gradient}
+\end{gathered}
+$$
+
+You start at $w_1 = -1$ and $w_2 = 0.6$, where the gradient $[2w_1, 4w_2]$ is $[-2, 2.4]$. Going against it, the first weight goes up by 0.2 and the second goes down by 0.24. The loss drops from 1.72 to 0.90.
+
+This is **gradient descent**, and that minus sign is the part people get wrong.
+
+Look at the path, too. It bends. The gradient knows which way is steepest from where you're standing, and it has no idea where the bottom is. So you take a short step and ask again.
+</Step>
+
+<StepChoice
+  id="the-gradient#step-against-3-minus-2"
+  title="Which way do the weights go?"
+  single
+  hint="Take the two numbers one at a time. If raising a weight raises the loss, which way should that weight go?"
+  why="Against $[3, -2]$ means along $[-3, 2]$. The first slope is positive, so that weight comes down. The second is negative, so raising that weight is what lowers the loss."
+>
+The gradient of a loss is $[3, -2]$. Training takes one step. **What happens to the two weights?**
+
+<Choice why="The second slope is negative. Lowering that weight would raise the loss.">Both go down.</Choice>
+<Choice why="That's a step along the gradient, and the gradient points uphill.">The first goes up and the second goes down.</Choice>
+<Choice correct>The first goes down and the second goes up.</Choice>
+<Choice why="The size of the step sets how far they go. The sign of each slope has already settled which way.">It depends on how big the step is.</Choice>
+</StepChoice>

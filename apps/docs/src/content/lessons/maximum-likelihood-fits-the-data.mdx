@@ -1,8 +1,9 @@
 ---
-title: 'Maximum likelihood: fit the data, with a formula'
+title: Maximum likelihood
 module: m8-probability
-summary: Every loss function you'll meet for the rest of this course is the same move. Pick parameters that make the data as probable as possible. For Bernoulli, that's count-and-normalize. For Gaussian noise, that's least squares.
-estimatedMinutes: 14
+summary: To fit a model to data, pick the settings that make the data as probable as possible. Written with logs, that turns into the loss you'll watch for the rest of the course.
+transformer: "The training loss is the average of $-\\ln p$ over 2,048 guesses, where $p$ is the chance the model gave to the character that really came next. If all 65 characters get the same chance, that comes to $\\ln 65 = 4.17$ nats, which is about where the run starts."
+estimatedMinutes: 15
 order: 4
 prereqs:
   - summary-in-one-number
@@ -18,118 +19,95 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import MleClimber from '../../components/demos/MleClimber.svelte';
 import BigramHeatmap from '../../components/demos/BigramHeatmap.svelte';
 
-<Step title="One biased coin. Ten flips. What's your best guess?">
-You flip a coin 10 times and get 7 heads, 3 tails. Someone hands you a Bernoulli with parameter $p$ and asks: *what's your best estimate of $p$?*
+<Step title="Ten flips">
+A coin came up heads 7 times out of 10. What would you say its chance of heads is? Call that chance $p$.
 
-You'd say $0.7$ and you'd be right. The formal reason is **maximum likelihood estimation**. The idea has one sentence: *the best estimate of a parameter is the value that makes the data you actually saw most probable.* That sentence is the whole machinery of supervised learning. We're about to make it concrete.
+<MleClimber client:visible show="product" />
+
+Under each coin is the chance that $p$ gave to what happened: $p$ for a head, $1 - p$ for a tail. Multiply all ten and you have the chance of getting exactly these flips, in this order. With $p = 0.5$ that's 0.00098, or 1 in 1,024. With $p = 0.7$ it's 0.00222, more than twice as likely.
+
+The top of the hill is always at the share of heads. Turn a coin over and the top moves by a tenth.
 </Step>
 
-<Step title="Likelihood: data fixed, parameter varying">
-For an i.i.d. dataset $\{x_1, \ldots, x_n\}$ drawn from a distribution with parameter $\theta$, the **likelihood** is
+<Step title="Likelihood">
+The height of the hill is called the **likelihood** of $p$, and going to the top of it is **maximum likelihood** estimation, or MLE. You pick the setting that makes what you saw as probable as it can be.
 
 $$
-L(\theta) \;=\; \prod_{i=1}^{n} P(x_i \mid \theta).
+L(p) = \prod_i P(x_i \mid p) = p^7 (1 - p)^3
 $$
 
-It looks like a probability but it isn't, exactly. The data is *fixed*; the unknown is $\theta$. We're asking, for each candidate $\theta$, "how plausible is the dataset I have under that choice?"
+The $\prod$ means multiply, the way $\sum$ means add. Multiplying is allowed because the flips are independent.
 
-Note the i.i.d. assumption hiding in the product form. It says: the data points are *independent draws from the same distribution*. That's a real assumption. It doesn't hold for tokens in a sentence (that's why language models exist), but it's the right starting point.
-</Step>
-
-<Step title="Why take logs first: every time, without exception">
-The likelihood is a product. Products of small numbers underflow fast: ten flips of $p=0.5$ give a likelihood around $0.001$; a hundred flips give $10^{-30}$. Your floating-point arithmetic dies. Worse, derivatives of products are a chain-rule nightmare.
-
-Logs save us. Define the **log-likelihood**
-
-$$
-\ell(\theta) \;=\; \log L(\theta) \;=\; \sum_{i=1}^{n} \log P(x_i \mid \theta).
-$$
-
-Three things matter here. First, the product became a *sum*: no underflow, easy derivatives. Second, $\log$ is monotonic, so $\arg\max_\theta L(\theta) = \arg\max_\theta \ell(\theta)$: the maximizer is the same. Third, we usually minimize *negative* log-likelihood (NLL) instead, so it looks like a loss function:
-
-$$
-\hat\theta \;=\; \arg\max_\theta \ell(\theta) \;=\; \arg\min_\theta \left( -\sum_i \log P(x_i \mid \theta) \right).
-$$
-
-Memorize that last line. It's the entire shape of supervised learning.
-</Step>
-
-<Step title="MLE for a Bernoulli: derive it once, use it forever">
-For a single Bernoulli with parameter $p$, observe $n_1$ heads and $n_0$ tails in $n = n_0 + n_1$ flips. The log-likelihood is
-
-$$
-\ell(p) \;=\; n_1 \log p + n_0 \log (1 - p).
-$$
-
-Set the derivative to zero:
-
-$$
-\ell'(p) \;=\; \frac{n_1}{p} - \frac{n_0}{1 - p} \;=\; 0 \quad\Longrightarrow\quad \hat p \;=\; \frac{n_1}{n}.
-$$
-
-The MLE is the empirical frequency. Count the heads; divide by the total. That's it.
-
-Below, click any flip to toggle it. The red curve is $L(p)$, visibly *peaked*; the blue curve is $\ell(p)$, same maximum, much friendlier shape. Drag the dashed sun-colored line across either plot; "Snap to MLE" jumps you to the optimum.
-
-<MleClimber client:visible />
+You'd use the same formula to work out the chance of some flips you haven't made yet. What's different here is the thing you move. The flips have happened, so they stay put, and $p$ is what slides. That makes the hill a curve over settings, and it isn't a probability distribution. The area under it is about 0.00076, nowhere near 1.
 </Step>
 
 <StepCheck
-  id="maximum-likelihood-fits-the-data#bernoulli-mle-7-of-10"
-  title="7 heads, 3 tails: find p̂"
-  prompt="p̂ = "
-  answer={0.7}
-  tolerance={0.01}
-  hint="MLE for Bernoulli is just the empirical frequency: n₁/n = 7/10 = 0.7."
+  id="maximum-likelihood-fits-the-data#three-heads-in-a-row"
+  title="Three in a row"
+  prompt="$p$ ="
+  answer={1}
+  tolerance={0}
+  hint="The likelihood of three heads is p × p × p. Where between 0 and 1 is that biggest?"
+  why="p³ keeps climbing until p is 1. Three flips are thin evidence for a coin that never lands on tails, but maximum likelihood goes by the data and nothing else. It has no prior."
+  mistakes={{
+    0.5: "That's what you believe about coins in general. The likelihood only knows about these three flips."
+  }}
 >
-You observe 7 heads in 10 flips. **What is the MLE $\hat p$?**
+Another coin has been flipped three times, and it came up heads every time. Which $p$ has the highest likelihood?
 </StepCheck>
 
-<Step title="Categorical: same move, more options">
-The categorical generalization is immediate. With $K$ classes and observed counts $(n_1, \ldots, n_K)$ summing to $n$, the log-likelihood is
+<Step title="Too small to multiply">
+Ten chances multiplied came to 0.00222. The plays have a million characters. Give each of them a chance of 0.17, which is a decent model, and by the 421st the product is so small that the computer rounds it to 0. After that every model scores 0, good or bad.
+
+Module 2 had the cure. A logarithm turns the product into a sum.
 
 $$
-\ell(\mathbf{p}) \;=\; \sum_{k=1}^{K} n_k \log p_k
-\qquad\text{subject to}\qquad \sum_k p_k = 1.
+\ln L(p) = \sum_i \ln P(x_i \mid p)
 $$
 
-A Lagrange-multiplier minute (we'll skip the algebra) gives
+When $L$ goes up, $\ln L$ goes up too, so the top of the hill stays where it was.
 
-$$
-\hat p_k \;=\; \frac{n_k}{n}.
-$$
-
-Count each class; divide by the total. Same shape as Bernoulli. This is why training a language model on a corpus and "just counting bigrams" produce *exactly the same model* in the limit: that's the bigram MLE result we're about to demonstrate.
+Two more changes, both for comfort. The log of a chance is never above 0, so people flip the sign and look for the lowest point. And they divide by the number of terms, so that a long text doesn't score worse than a short one for being long.
 </Step>
 
-<Step title="Gaussian: MLE picks the sample mean and variance">
-For data drawn from $\mathcal{N}(\mu, \sigma^2)$, the same calculus gives
+<Step title="The same flips, as a loss">
+<MleClimber client:visible show="loss" />
+
+Now every coin shows $-\ln$ of its chance. If you were sure of what happened, it costs you nothing. The less likely you called it, the more you pay. The average is lowest at $p = 0.7$ again, at 0.611. At $p = 0.5$ it's 0.693, which is $\ln 2$.
+
+At $p = 1$ you've said that tails can't happen. Then it did, and the price is infinite. That's harsh, and it's a good habit to pick up. Never call something impossible because you haven't seen it yet.
+
+This average is the **negative log likelihood**, or NLL:
 
 $$
-\hat \mu \;=\; \frac{1}{n} \sum_{i=1}^n x_i = \bar x, \qquad \hat \sigma^2 \;=\; \frac{1}{n} \sum_{i=1}^n (x_i - \bar x)^2.
+\text{loss} = -\frac{1}{n} \sum_i \ln P(x_i)
 $$
 
-The MLE of the mean is the sample mean. The MLE of the variance divides by $n$, not $n - 1$: it is *biased* (it slightly underestimates $\sigma^2$ in small samples). The unbiased estimator $s^2$ from the last lesson divides by $n - 1$. Both estimators exist for good reasons; MLE just gives the biased one.
+These are natural logs, so the unit is the **nat**. Every loss in Tinker is in nats.
 </Step>
 
-<Step title="MLE under Gaussian noise IS least squares">
-This is the punchline that connects MLE to half of classical ML.
-
-Suppose your model says $y_i = f_\theta(x_i) + \varepsilon_i$ with $\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$ i.i.d. The log-likelihood, dropping constants in $\theta$, becomes
+<Step title="Finding the bottom without sliding">
+Say there were $h$ heads and $t$ tails. Then the loss is
 
 $$
-\ell(\theta) \;=\; -\frac{1}{2\sigma^2} \sum_{i=1}^n (y_i - f_\theta(x_i))^2 \;+\; \text{const}.
+-\frac{h \ln p + t \ln(1 - p)}{h + t}
 $$
 
-Maximizing $\ell$ is the same as **minimizing the sum of squared errors**. The two phrases, "fit by maximum likelihood under Gaussian noise" and "fit by least squares," are exactly the same procedure. Linear regression, your first ML algorithm, was MLE all along.
+At the bottom the slope is 0. The derivative of $\ln p$ is $1/p$, and the derivative of $\ln(1 - p)$ is $-1/(1 - p)$. So at the bottom the two pulls are equal:
+
+$$
+\frac{h}{p} = \frac{t}{1 - p} \quad\Longrightarrow\quad p = \frac{h}{h + t}
+$$
+
+The best $p$ is the share of heads. You'd have said so before we started, but now you know in what sense it's the best.
+
+The same thing happens with more than two options. For a categorical, the chances with the highest likelihood are the counts divided by their total. When all you do is count things, maximum likelihood **is** counting.
 </Step>
 
-<Step title="A language model is a categorical MLE, literally">
-Here's the move that earns this lesson its place in the course. A bigram language model says: *given the previous character $c_{i-1}$, the next character $c_i$ is categorical with some probability vector $\mathbf{p}^{(c_{i-1})}$.* That's $V$ separate categoricals (one per row), each with its own probability vector to estimate.
+<Step title="Counting is training">
+Now fit a language model that way. A bigram model has one categorical for each character that could have come before, 27 of them here, for 26 letters and the dot that marks the edge of a name. To train it, count what comes after what.
 
-By the result two steps up, the MLE for each row is just *count-and-normalize*: count how many times each character followed $c_{i-1}$ in the corpus, divide by the total. No gradient descent. No neural network. Just MLE.
-
-Type a few names below. Each name updates the bigram count matrix. Click a row label on the left (e.g. `a`) to see the conditional distribution $P(\text{next} \mid c_{i-1} = a)$: that's exactly $\hat p_k = n_k / n$ for the row "characters that follow `a`."
+In this table the letter you're on is down the side, and the one that comes next is along the top. Press a letter on the left to turn its counts into chances.
 
 <BigramHeatmap
   client:visible
@@ -137,35 +115,72 @@ Type a few names below. Each name updates the bigram count matrix. Click a row l
   editable={true}
   showDistribution={true}
   focusOnLoad={'a'}
-  hint="Click any row label on the left (·, a, b, …). The right panel shows the MLE distribution for that row."
 />
 
-What you're looking at (the row of bars on the right) *is* the language model. A 27-row table of categorical MLEs. Module 14 will replace this table with a neural network, and the punchline of that lesson is that the network, trained by gradient descent on the right loss, converges to *exactly this table* in the limit. The neural-network approach is just a fancier way of doing the same MLE.
+The letter `a` comes up 10 times, and 5 of those times the name ends right after it, so $P(\cdot \mid a) = 0.5$. Add a few names of your own and watch the rows fill in.
+
+There's no gradient descent in this, and no network. In module 14 you'll train a small network to do the same job, and it ends up with the same table.
 </Step>
 
 <StepCheck
   id="maximum-likelihood-fits-the-data#bigram-mle-b-given-a"
-  title="Bigram MLE on a tiny corpus"
-  prompt="P̂(b | a) = "
+  title="Train one by hand"
+  prompt="$P(b \mid a)$ ="
   answer={0.5}
   tolerance={0.01}
-  hint="Corpus has 'ab' and 'ac'. From 'a' we see 'b' once and 'c' once. So P̂(b|a) = 1/2 = 0.5."
+  hint="Find every a in the two words. What comes right after each of them?"
+  why="There are two a's. One is followed by a b and the other by a c."
+  mistakes={{
+    0.167: "That's 1 out of all six pairs, which is the joint. You've been told there's an a, so only pairs that start with a count.",
+    1: "A b did follow an a, but not every time. How many a's are there?"
+  }}
 >
-Train a bigram model on the two-word corpus `ab`, `ac` (each implicitly bracketed by start/end markers `·`).
-
-**What is the MLE $\hat P(b \mid a)$?**
+Train a bigram model on two words, `ab` and `ac`. What chance does it give to a `b` after an `a`?
 </StepCheck>
 
-<Step title="NLL is the form you'll actually minimize">
-We never talk about "maximizing the likelihood" in code. We minimize the **negative log-likelihood**
+<Step title="Pairs you never saw">
+Eight names fill 39 of the 729 squares in that table. The other 690 hold a zero, and a zero says never.
+
+Then somebody is called Noel. No `o` in the eight names has an `e` after it, so the table gives Noel a chance of 0, and the loss on that name is infinite. You've met this problem. It's the coin with $p = 1$.
+
+The usual patch is to pretend you saw every pair one extra time, so that no square is ever quite 0. A network doesn't need the patch. It never says exactly 0 about anything.
+</Step>
+
+<Step title="Where least squares comes from">
+The same idea works for numbers. Say you're fitting a line, and you believe that each point is what the line predicts, plus some Gaussian noise. Then the density of a miss is a bell, and the part that matters in it is $e^{-\text{miss}^2 / 2\sigma^2}$. Take $-\ln$ and the exponential is gone:
 
 $$
-\mathrm{NLL}(\theta) \;=\; -\sum_{i=1}^n \log P(x_i \mid \theta).
+-\ln f = \frac{\text{miss}^2}{2\sigma^2} + \text{a constant}
 $$
 
-This is the loss every classifier in this course will minimize. Cross-entropy loss in PyTorch is *literally* this expression for a categorical distribution with one-hot targets. The "loss" the training loop spits out at iter 200 of the capstone is the average NLL of the model's predictions on a batch of tokens.
+So the line with the highest likelihood is the one whose squared misses add up to the least. If you've ever fitted a line by least squares and wondered who decided on squares, it was the bell.
 
-Next lesson is module 9. It will rename NLL as **cross-entropy** and explain why $\mathrm{NLL} / \log(\text{vocab size})$ has a beautiful interpretation as "the model's uncertainty in bits." For now, the name to remember is NLL, and the takeaway is: *every loss curve you'll watch for the rest of this course is a NLL going down*.
+Fit the bell itself this way and the best $\mu$ is the average of the data. The best $\sigma^2$ is the average squared distance from it, with $n$ underneath and not $n - 1$.
+</Step>
 
-After that, one more module 8 lesson on the inverse problem: given a trained categorical, how do you actually *generate* samples from it? We've been counting to learn the distribution; next we'll roll dice to draw from it.
+<StepCheck
+  id="maximum-likelihood-fits-the-data#average-nll-of-four"
+  title="Score a model"
+  prompt="loss ="
+  answer={0.693}
+  tolerance={0.002}
+  hint="Take minus ln of each chance first, then average the four. One of them costs nothing."
+  why="The four costs are 0.693, 1.386, 0.693 and 0, and they average to 0.693, which is ln 2. This model does as well as one that gives the right character a chance of one half every time."
+  mistakes={{
+    2.773: "That's the sum of the four. Divide by how many there are.",
+    0.575: "You averaged the chances and then took the log. Take the logs first, and average those.",
+    1: "That's the answer in bits, with log base 2. Tinker uses natural logs."
+  }}
+>
+A model reads four characters. To the ones that really came next it had given chances of 0.5, 0.25, 0.5 and 1. What is its loss?
+</StepCheck>
+
+<Step title="In the transformer">
+Now you can read a training chart. For each character, the model had given some chance to the one that really came next. The loss is the average of $-\ln$ of those chances.
+
+A model that knows nothing gives all 65 characters the same chance and pays $\ln 65 = 4.17$ nats a character. The capstone starts about there. Two thousand steps later it's near 1.8, and $e^{-1.8}$ is 0.17. So that's its typical chance for the right character, about 1 in 6, up from 1 in 65.
+
+From the first step to the last, that's maximum likelihood. It can't be done by counting, because nearly every stretch of 64 characters is one nobody has seen before. Gradient descent looks for the bottom, one step at a time.
+
+Module 9 gives this loss its other name, cross-entropy. First, though, you should be able to go the other way. You have the chances, and you want some letters.
 </Step>

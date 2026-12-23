@@ -1,8 +1,9 @@
 ---
 title: How surprised should you be?
 module: m9-information-theory
-summary: Rare events carry more information than common ones. Turn that intuition into a single number, and then average that number over a distribution to get entropy, the loss every language model in this course minimizes.
-estimatedMinutes: 12
+summary: Every chance comes with an amount of surprise, and you can count it in coin flips. Average that over everything that could happen and you have entropy.
+transformer: "When our model is about to start a new word, its guess has an entropy of about 4.2 bits. By the time it has read `somethi` that's down to 0.67, because hardly anything can follow. If it gave all 65 characters the same chance, it would be 6.02."
+estimatedMinutes: 17
 order: 1
 prereqs:
   - drawing-samples
@@ -19,125 +20,181 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import PmfSurpriseLab from '../../components/demos/PmfSurpriseLab.svelte';
 import UnitConvertor from '../../components/demos/UnitConvertor.svelte';
 
-<Step title="Which coin flip tells you more?">
-Two coins are flipped. The first is fair ($P(H) = 0.5$). The second is a trick coin that always lands heads ($P(H) = 1.0$).
+<Step title="Heads, heads, heads">
+I flip a coin and it comes up heads. You shrug. It comes up heads again, and then again. Somewhere around the sixth one you ask to see the coin.
 
-The fair coin lands heads. Mildly interesting; you expected this half the time. The trick coin lands heads. Completely unsurprising; you knew this with certainty before it happened.
+Every chance has a place on that scale.
 
-Information content is the name for *how much news* an outcome carries. The trick coin coming up heads has zero news in it. The fair coin coming up heads has one bit of news. Module 9 is about putting numbers on that intuition, and then averaging them into the single number every loss curve in this course will be measuring.
+<PmfSurpriseLab client:visible show="one" />
+
+Something with a chance of 0.5 is as surprising as one head. A chance of 0.25 is as surprising as two heads in a row, because two in a row have that same chance, half of a half. Each time you halve the chance, you add a head.
+
+At the right end there's no surprise left. You knew it was coming. Toward the left the curve climbs and never stops, so whatever has surprised you most so far, something could still beat it.
 </Step>
 
-<Step title="Information content: I(x) = −log P(x)">
-The formal definition has exactly the properties you want:
+<Step title="Counting the halvings">
+How many times do you have to cut 1 in half to get down to $p$? You know how to ask that. It's a power of 2, so it's a log:
 
 $$
-I(x) \;=\; -\log P(x).
+\text{surprise} = -\log_2 p
 $$
 
-Common outcomes (large $P$) carry little information ($-\log$ of something near 1 is near 0). Rare outcomes carry a lot ($-\log$ of something tiny is huge). And for independent events $A$ and $B$, information *adds*: $I(A \cap B) = -\log\bigl(P(A) P(B)\bigr) = I(A) + I(B)$. Two independent surprises are twice as surprising as one. The formula respects every intuition you had in the last step.
+You've paid this price before. In module 8 it was the loss, with a different base. The unit here is the **bit**, and one bit is the surprise in one flip of a fair coin, whichever way it lands.
 
-(Convention: $-0 \log 0 \,{:}{=}\, 0$, because $\lim_{p \to 0^+} p \log p = 0$. We need this so impossible events don't blow up the average. It's a limit, not a definition added for convenience.)
+Textbooks call it the **information** you get from an outcome. If you were already sure of it, hearing it told you nothing.
 </Step>
 
 <StepCheck
   id="how-surprised-should-you-be#info-content-1-in-8"
-  title="A 1-in-8 outcome"
-  prompt="I(x) = "
+  title="One in eight"
+  prompt="bits ="
   answer={3}
-  tolerance={0.01}
-  hint="I(x) = −log₂(1/8) = log₂(8) = 3 bits."
+  hint="How many heads in a row are exactly that unlikely?"
+  why="$\frac{1}{2} \times \frac{1}{2} \times \frac{1}{2}$ is $\frac{1}{8}$, so it's as surprising as three heads in a row. In symbols, $-\log_2 \frac{1}{8} = 3$."
+  mistakes={{
+    8: "It's one outcome in 8, but surprise counts halvings. How many times do you cut 1 in half to get to $\\frac{1}{8}$?",
+    0.903: "That's $-\\log \\frac{1}{8}$ in base 10. Bits count halvings, so the base is 2.",
+    2.079: "That's $-\\ln \\frac{1}{8}$, which is in nats. Bits count halvings, so the base is 2.",
+  }}
 >
-An outcome has probability $P(x) = 1/8$.
-
-**What is $I(x)$ in bits?**
+Something happens that had a chance of $\frac{1}{8}$. How many bits of surprise is that?
 </StepCheck>
 
-<Step title="Bits, nats, bans: same number, three units">
-You may have noticed I didn't say what base the logarithm uses. That's because *the answer changes with the base, but it's the same quantity*. Three conventions:
+<Step title="Why it has to be a log">
+Why not use $\frac{1}{p}$? It also gets big when $p$ gets small, and it's easier to work out.
 
-- $\log_2 \to$ **bits**. Most natural for communication and storage.
-- $\ln \to$ **nats**. Most natural for calculus, because $d(\ln x)/dx = 1/x$.
-- $\log_{10} \to$ **bans** (or "hartleys"). Used by Turing's group at Bletchley Park; almost extinct otherwise.
+The trouble is that surprises come one after the other, and you'd like to add them up. Say a model reads two letters. It gave the first one a chance of $\frac{1}{2}$ and the second one $\frac{1}{8}$, so it gave the pair $\frac{1}{16}$. The chances multiplied. The surprises are 1 bit, 3 bits and 4 bits for the pair, and those add.
 
-Modern ML defaults to nats, because `torch.log` and `numpy.log` are natural logs and the gradients of common losses are cleaner. The choice of base is a unit choice, like Celsius vs Fahrenheit. The widget below converts among them; play with it for a moment.
-
-<UnitConvertor client:visible initialValue={3} initialUnit="bits" />
+You've known since module 2 that a log turns multiplying into adding. What's new is that nothing else will do it. If you want a score that adds up when chances multiply, and that never makes a sudden jump, it has to be a log. All you get to choose is the base.
 </Step>
 
 <StepCheck
-  id="how-surprised-should-you-be#three-bits-to-nats"
-  title="3 bits in nats"
-  prompt="≈ "
-  answer={2.079}
-  tolerance={0.05}
-  hint="1 bit = ln 2 ≈ 0.693 nats. So 3 bits = 3 ln 2 ≈ 2.079 nats."
+  id="how-surprised-should-you-be#two-letters-in-a-row"
+  title="Two letters"
+  prompt="bits ="
+  answer={6}
+  hint="Take them one at a time. How many halvings is each chance?"
+  why="The first is worth 2 bits and the second 4. The chance of the pair is $\frac{1}{64}$, and that's six halvings too."
+  mistakes={{
+    8: "Your 2 and your 4 are right, but you multiplied them. The chances multiply, and the surprises add.",
+    64: "The pair had a chance of 1 in 64. How many halvings does it take to get there?",
+  }}
 >
-**Convert 3 bits to nats.** (Two decimals is fine.)
+A model gave the next letter a chance of $\frac{1}{4}$, and the one after it $\frac{1}{16}$. How many bits of surprise are the two of them together?
 </StepCheck>
 
-<Step title="Entropy is expected surprise">
-Information content is a property of a single *outcome*. **Entropy** is a property of a whole *distribution*. The move is exactly the one from module 8: take an expectation.
+<Step title="A forecast">
+Surprise belongs to one thing that happened. A forecast covers all the things that could.
 
-$$
-H(P) \;=\; \mathbb{E}_{x \sim P}\!\bigl[I(x)\bigr] \;=\; -\sum_{x} P(x) \log P(x).
-$$
+<PmfSurpriseLab client:visible show="average" />
 
-In words: the average information content of a draw from $P$. The widget below shows three panels for the same pmf. The left panel is $P(x_i)$. The middle panel is the per-outcome surprise $-\log_2 P(x_i)$. The right panel is the *product* $P(x_i) \cdot (-\log_2 P(x_i))$, stacked into a single bar whose total height is exactly $H(P)$ in bits.
+Each block is as wide as its chance and as tall as its surprise. The green line is your average surprise. It's where you'd end up if you melted the four blocks down to one level.
 
-<PmfSurpriseLab client:visible />
-
-Drag any bar on the left; everything else updates in the same frame. The middle bars get *taller* as you shrink an outcome (rare means more surprising). But the right-panel stack (the entropy) depends on the *product*, so rarer-but-more-surprising contributions don't simply increase $H$. The two factors fight each other.
+The highest it goes is 2 bits, with all four equally likely. It's 0 when one of them is certain, and then infinity signs show up over the other three. Snow would be infinitely surprising now, if it came. But it has no width left, so it adds nothing to the average. That's why people say that $0 \log 0$ counts as 0. NumPy hasn't heard about it and gives you `nan`.
 </Step>
+
+<Step title="Entropy">
+When you started, the four blocks had these areas:
+
+$$
+\begin{gathered}
+\tfrac{1}{2} \cdot 1 + \tfrac{1}{4} \cdot 2 + \tfrac{1}{8} \cdot 3 + \tfrac{1}{8} \cdot 3 \\
+= 1.75 \text{ bits}
+\end{gathered}
+$$
+
+That's each surprise times its chance, all added up. In module 8 you'd have called it a mean, the mean of the surprise. It has its own name, the **entropy** of $P$:
+
+$$
+H(P) = -\sum_x P(x) \log_2 P(x)
+$$
+
+The story goes that John von Neumann suggested the name to Claude Shannon, on the grounds that nobody knows what entropy really is, so you'd win every argument.
+
+You do know what it is. It's how surprised you'll be on average, if your forecast is right.
+</Step>
+
+<StepCheck
+  id="how-surprised-should-you-be#entropy-half-quarter-quarter"
+  title="Three letters"
+  prompt="bits ="
+  answer={1.5}
+  hint="Work out the three surprises first. Then think about how often you'll feel each of them."
+  why="The surprises are 1, 2 and 2 bits. You feel the first one half the time, so it's $\frac{1}{2} \cdot 1 + \frac{1}{4} \cdot 2 + \frac{1}{4} \cdot 2$."
+  mistakes={{
+    1.667: "That's the plain average of 1, 2 and 2. The first letter comes twice as often as either of the others, so it counts for more.",
+    5: "Those are the right three surprises, but you only ever get one of them at a time. Weigh each by its chance.",
+    1.04: "That's in nats. For bits, the log needs base 2.",
+  }}
+>
+Three letters could come next. Their chances are $\frac{1}{2}$, $\frac{1}{4}$ and $\frac{1}{4}$. What's the entropy, in bits?
+</StepCheck>
 
 <StepCheck
   id="how-surprised-should-you-be#entropy-one-hot-zero"
-  title="Maximum certainty"
-  prompt="H(one-hot) = "
+  title="After a q"
+  prompt="bits ="
   answer={0}
-  tolerance={0.01}
-  hint="Click 'One-hot (H = 0)' on the widget. All probability mass on one outcome means zero surprise on every draw."
+  hint="How surprised will it be when `u` comes? And how often will anything else come?"
+  why="It's sure of `u`, and $-\log_2 1$ is 0. If the forecast is right, nothing else ever happens. A list with a single 1 and zeros everywhere else is called **one-hot**, and you'll see a lot of them two lessons from now."
+  mistakes={{
+    1: "That's the chance it gave to `u`. How surprised are you by something you were sure of?",
+  }}
 >
-Click the **One-hot (H = 0)** preset. The pmf is now concentrated entirely on one outcome.
-
-**What is $H(P)$ in bits?**
+A model has read a `q`. It gives `u` a chance of 1 and every other letter a chance of 0. What's the entropy of that guess?
 </StepCheck>
 
-<Step title="A slightly biased coin is still nearly maximum-entropy">
-Now switch the widget to two outcomes (you'll need to imagine collapsing the panels in your head, or just note the binary entropy curve in the formula). The fair coin $P = (0.5, 0.5)$ has $H = 1$ bit. A coin with $P = (0.6, 0.4)$ has
+<Step title="As unsure as it gets">
+Say there are $K$ options and you have no idea. Then each of them gets a chance of $\frac{1}{K}$, all the blocks are equally tall, and the average is that same height:
 
 $$
-H_2(0.6) \;=\; -0.6 \log_2 0.6 - 0.4 \log_2 0.4 \;\approx\; 0.971 \text{ bits.}
+H = \log_2 K
 $$
 
-Tilt the coin a full 60/40 and you barely move the entropy. Entropy is a *concave* function of the pmf; small perturbations from uniformity have second-order effect on $H$. This is why models can have qualitatively wrong predictions and still post a respectable cross-entropy.
-</Step>
+For four kinds of weather that's 2 bits, and you couldn't get past it. No other list of $K$ chances has more.
 
-<Step title="Why ML defaults to nats (and why it doesn't matter)">
-You will see the same loss reported in three units by three different papers. PyTorch reports loss in nats by default (because `log` is natural). The compression community reports in bits per byte or bits per character. Information-theoretic textbooks switch freely. Two facts hold:
-
-1. The numerical *value* of the loss differs by a constant factor between units: $1 \text{ bit} = \ln 2 \approx 0.693 \text{ nats}$.
-2. The *perplexity* (which we'll meet in lesson 9.4) is *base-invariant*. $2^{\text{bits}} = e^{\text{nats}}$. So when you compare models by perplexity, you don't have to care.
-
-In practice for the rest of this course: nats is the default; bits/character is reported for language-modeling benchmarks; the widget above will let you flip between them anytime.
+Near the top it's very forgiving. A coin that comes up heads 60% of the time would make you money all day long, and its entropy is still 0.971 bits. A fair coin has 1.
 </Step>
 
 <StepCheck
   id="how-surprised-should-you-be#entropy-uniform-on-32"
-  title="Uniform on 32"
-  prompt="H = "
+  title="Thirty-two options"
+  prompt="bits ="
   answer={5}
-  tolerance={0.01}
-  hint="For a uniform distribution on K outcomes, H = log₂ K. log₂(32) = 5 bits."
+  hint="All 32 blocks are equally tall. How tall is one of them?"
+  why="A chance of $\frac{1}{32}$ is five halvings, so every block is 5 bits tall, and so is the average."
+  mistakes={{
+    32: "That's how many there are. How many heads in a row are as unlikely as one of them?",
+    0.156: "That's how much one option adds to the average, $\\frac{1}{32} \\cdot 5$. There are 32 of them.",
+    3.466: "That's $\\ln 32$. For bits you count halvings, so the base is 2.",
+  }}
 >
-A uniform distribution assigns probability $1/32$ to each of $32$ outcomes.
-
-**What is its entropy in bits?**
+There are 32 options, all equally likely. What's the entropy, in bits?
 </StepCheck>
 
-<Step title="Where this lands: entropy is the floor of the loss curve">
-The training loss your transformer minimizes is *literally* $\mathbb{E}[-\log Q(x)]$, the average surprise per token under your model $Q$. That's the next lesson's punchline: when the true distribution is $P$ and your model is $Q$, the average surprise you suffer is *cross-entropy* $H(P, Q)$, which is bounded below by $H(P)$, the entropy of the data itself.
+<Step title="Bits and nats">
+We've been using base 2 because coins do. Your loss doesn't. It's made with $\ln$, so it's in nats, the unit you met in module 8. That's the same surprise on a different ruler.
 
-So entropy isn't an abstraction. It's the asymptote of every loss curve in this course. The Shannon estimate of English entropy (≈ 1.0–1.3 bits per character) is the floor a language model can never break. The m18 capstone's training run is a race toward that floor.
+<UnitConvertor client:visible show="units" />
 
-Next lesson: when two distributions meet (the truth $P$ and the model $Q$), what numbers describe their disagreement?
+One nat is 1.44 bits. The other way around, one bit is $\ln 2$ nats, or about 0.693. So you multiply by 0.693 to turn bits into nats, and you divide by it to come back.
+
+People choose nats for the slopes. The slope of $\ln p$ is $\frac{1}{p}$, with nothing in front. In base 2, every slope in the network would drag a 1.44 along.
+
+Use whichever you like, as long as you say which. Papers sometimes forget, and then a loss of 1.3 could be a very good score or a so-so one.
 </Step>
+
+<StepCheck
+  id="how-surprised-should-you-be#three-bits-to-nats"
+  title="Change the ruler"
+  prompt="nats ="
+  answer={2.079}
+  tolerance={0.01}
+  hint="A nat is the longer of the two. So will you need more of them than 3, or fewer?"
+  why="One bit is 0.693 nats, and $3 \times 0.693$ is 2.079. It's also $\ln 8$, because 3 bits is a chance of 1 in 8."
+  mistakes={{
+    4.328: "That divides by 0.693. A nat is longer than a bit, so you need fewer of them. Multiply.",
+  }}
+>
+Something was worth 3 bits of surprise. How many nats is that, to two decimals?
+</StepCheck>

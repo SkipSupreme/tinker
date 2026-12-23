@@ -13,5 +13,5 @@ conceptsCovered:
   - directional-derivative
   - jacobian
   - multi-chain-rule
-endgameConnection: "loss.backward() computes the gradient of loss with respect to every parameter. That's the Jacobian-vector product you're about to implement."
+endgameConnection: "loss.backward() finds the slope of the loss for every parameter in one trip back. You make that trip by hand here."
 ---

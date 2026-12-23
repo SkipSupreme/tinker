@@ -1,400 +1,221 @@
 <script lang="ts">
   /**
-   * Two pmfs side by side: P (truth) and Q (model). Drag bar tops to set each.
-   * Right-hand readout panel: H(P), H(P,Q), D_KL(P‖Q), rendered as nested bars
-   * so the KL gap is visibly the height *between* H(P) and H(P,Q).
-   * "Swap P ↔ Q" button makes asymmetry of KL visible.
-   * "Lock P" toggle freezes the truth so the learner can hunt Q.
+   * P is what happens and Q is what you expected. Each block is as wide as P says and as tall as Q makes it surprising.
+   *   duel  P stays put, and you drag Q until the extra surprise is gone
+   *   swap  Q rules out something that happens, and a button trades the two places
    */
+  import { Line, Mafs, MovablePoint, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { tidy } from './algebra';
+  import { roundSum } from './angles';
+  import { clamp } from './row-vectors';
+  import { crossEntropy, cutsFor, entropy, FINEST, moveCut, pieces, spread, surprise } from './surprise';
 
-  interface Props {
-    initialP?: number[];
-    initialQ?: number[];
-    labels?: string[];
+  type Show = 'duel' | 'swap';
+  const { show = 'duel' }: { show?: Show } = $props();
+
+  const WEATHER = ['sun', 'cloud', 'rain', 'snow'];
+  const HERE = cutsFor([1 / 2, 1 / 4, 1 / 8, 1 / 8]);
+  const START = { duel: cutsFor([0.1, 0.15, 0.25, 0.5]), swap: cutsFor([0.5, 0.3, 0.2, 0]) };
+
+  let truth = $state.raw(HERE);
+  // svelte-ignore state_referenced_locally
+  let model = $state.raw(START[show]);
+  const P = $derived(pieces(truth));
+  const Q = $derived(pieces(model));
+  const total = $derived(crossEntropy(P, Q));
+  const least = $derived(entropy(P));
+  const isPerfect = $derived(model.every((cut, i) => cut === truth[i]));
+  const isMoved = $derived(truth !== HERE || model !== START[show]);
+  /** Something happens that Q gave no chance at all. */
+  const ruledOut = $derived(total === Infinity);
+  /** Rounded so that the sum on screen adds up. */
+  const said = $derived(ruledOut ? [least.toFixed(2), '∞', '∞'] : roundSum(least, total - least).map((n) => n.toFixed(2)));
+  const blame = $derived(isPerfect ? 'because Q is perfect' : ruledOut ? 'for saying never' : 'for getting Q wrong');
+
+  // Across, the chart runs from 0 to 1. Up, it measures pixels.
+  const LEFT = 32;
+  const RIGHT = 54;
+  const BIT = 36;
+  /** Where the middle of each strip is, and what the blocks stand on. */
+  const [ROW_Q, ROW_P, FLOOR] = [50, 120, 130];
+  const TALL = FLOOR + 6.4 * BIT;
+  let stageWidth = $state(640);
+  const width = $derived(stageWidth || 640);
+  const across = $derived(width - LEFT - RIGHT);
+  const up = (bits: number): number => Math.min(TALL + 2, FLOOR + bits * BIT);
+  /** Where to write a block's height: on top of it, or higher if one of the two lines would run through. */
+  function above(bits: number): number {
+    let y = up(bits) + 12;
+    for (const line of [up(least), up(total)]) if (Math.abs(line - y) < 11) y = line + 12;
+    return y;
   }
 
-  let {
-    initialP = [0.5, 0.5],
-    initialQ = [0.9, 0.1],
-    labels = ['heads', 'tails'],
-  }: Props = $props();
+  /** How many pixels a number takes. A block thinner than its number goes without. */
+  const wide = (text: string, size: number): number => 0.54 * size * text.length;
+  const box = (from: number, to: number, low: number, high: number): Vec2[] => [[from, low], [to, low], [to, high], [from, high]];
+  const startOf = (cuts: readonly number[], i: number): number => (cuts[i - 1] ?? 0) / FINEST;
+  /** Where the names go: under the middle of each piece, unless that's too close to the next one. */
+  const names = (chances: number[], cuts: readonly number[]): number[] =>
+    spread(chances.map((p, i) => startOf(cuts, i) + p / 2), 44 / across, 8 / across, 1 - 8 / across);
+  const bar = $derived([1 + 18 / across, 1 + 46 / across]);
 
-  const V = initialP.length;
-
-  function normalize(arr: number[]): number[] {
-    const s = arr.reduce((a, b) => a + b, 0);
-    if (s <= 0) return arr.map(() => 1 / arr.length);
-    return arr.map((x) => x / s);
-  }
-
-  let P: number[] = $state(normalize([...initialP]));
-  let Q: number[] = $state(normalize([...initialQ]));
-  let lockP = $state(false);
-
-  function safeLog2(x: number): number { return x > 0 ? Math.log2(x) : 0; }
-
-  const Hp = $derived(-P.reduce((s, p) => s + (p > 0 ? p * Math.log2(p) : 0), 0));
-  const Hpq = $derived(-P.reduce((s, p, i) => s + (p > 0 && Q[i] > 0 ? p * Math.log2(Q[i]) : (p > 0 && Q[i] === 0 ? Infinity : 0)), 0));
-  const KL = $derived(Number.isFinite(Hpq) ? Hpq - Hp : Infinity);
-
-  function fmt(n: number, d = 3): string {
-    if (!Number.isFinite(n)) return '∞';
-    return n.toFixed(d);
-  }
-
-  function swap() {
-    const tmp = P;
-    P = Q;
-    Q = tmp;
-  }
-  function matchQtoP() {
-    Q = [...P];
-  }
-  function reset() {
-    P = normalize([...initialP]);
-    Q = normalize([...initialQ]);
-  }
-
-  // ---- Geometry ----
-  const W = 560;
-  const H_PX = 320;
-  const padT = 24;
-  const padB = 36;
-  const padL = 24;
-  const padR = 16;
-  const innerH = H_PX - padT - padB;
-
-  // Three columns: P panel, Q panel, readout panel.
-  const colGap = 16;
-  const readW = 140;
-  const pmfColW = (W - padL - padR - readW - colGap * 2) / 2;
-  const pColX = padL;
-  const qColX = padL + pmfColW + colGap;
-  const rColX = padL + 2 * pmfColW + 2 * colGap;
-
-  const barGap = 6;
-  const barW = (pmfColW - barGap * (V - 1)) / V;
-
-  function barX(col: number, i: number): number { return col + i * (barW + barGap); }
-  function barY(prob: number): number { return padT + innerH - prob * innerH; }
-  function barH(prob: number): number { return prob * innerH; }
-
-  // Readout bars (right column): nested rectangles for H(P), H(P,Q), KL.
-  // Scale to a sane ceiling: max of H(P,Q) over current draggers; capped at log2(V) + 2 so
-  // we never zoom too far.
-  const CEIL = $derived.by(() => {
-    const finiteHpq = Number.isFinite(Hpq) ? Hpq : Math.log2(V) + 3;
-    return Math.max(finiteHpq * 1.1, Math.log2(V) + 0.3);
+  let stage: HTMLDivElement;
+  const GOALS = [
+    { says: 'no red', met: () => isPerfect },
+    { says: 'endless red', met: () => ruledOut },
+  ];
+  let done = $state([false, false]);
+  $effect(() => {
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    if (show !== 'duel' || at === -1) return;
+    done[at] = true;
+    celebrateCorrect(stage);
   });
-  function readY(val: number): number {
-    return padT + innerH - (Math.min(val, CEIL) / CEIL) * innerH;
-  }
-  function readH(val: number): number {
-    return (Math.min(val, CEIL) / CEIL) * innerH;
-  }
 
-  // ---- Drag bars ----
-  type DragMode = null | { panel: 'P' | 'Q'; idx: number };
-  let dragging: DragMode = $state(null);
-
-  function pointerDown(e: PointerEvent, panel: 'P' | 'Q', i: number) {
-    if (panel === 'P' && lockP) return;
-    dragging = { panel, idx: i };
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    pointerDrag(e);
-  }
-  function pointerMove(e: PointerEvent) {
-    if (!dragging) return;
-    pointerDrag(e);
-  }
-  function pointerUp(e: PointerEvent) {
-    if (!dragging) return;
-    try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    dragging = null;
-  }
-  function pointerDrag(e: PointerEvent) {
-    if (!dragging) return;
-    const svg = (e.currentTarget as Element).ownerSVGElement;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const yClient = e.clientY - rect.top;
-    const yLocal = (yClient / rect.height) * H_PX;
-    const yInPlot = Math.max(0, Math.min(innerH, yLocal - padT));
-    const target = Math.max(0.001, Math.min(0.998, 1 - yInPlot / innerH));
-
-    const isP = dragging.panel === 'P';
-    const cur = isP ? P : Q;
-    const idx = dragging.idx;
-    const others = cur.reduce((acc, v, k) => acc + (k === idx ? 0 : v), 0);
-    const remaining = 1 - target;
-    const next = cur.map((v, k) => {
-      if (k === idx) return target;
-      return others > 0 ? (v / others) * remaining : remaining / (V - 1);
-    });
-    const fresh = normalize(next);
-    if (isP) P = fresh; else Q = fresh;
+  function swap(): void {
+    [truth, model] = [model, truth];
   }
 </script>
 
+{#snippet amount(ink: string, bits: string, name: string)}
+  <span class="amount"><strong style:color="var(--{ink})">{bits} bits</strong><small>{name}</small></span>
+{/snippet}
+
 <div class="widget">
-  <svg
-    viewBox={`0 0 ${W} ${H_PX}`}
-    role="img"
-    aria-label="Cross-entropy and KL divergence between two distributions"
-    class="stage"
-  >
-    <!-- Panel labels -->
-    <text x={pColX + pmfColW / 2} y={padT - 8} text-anchor="middle" class="panel-label p-color">P (truth)</text>
-    <text x={qColX + pmfColW / 2} y={padT - 8} text-anchor="middle" class="panel-label q-color">Q (model)</text>
-    <text x={rColX + readW / 2} y={padT - 8} text-anchor="middle" class="panel-label">readout</text>
-
-    <!-- ====== P panel ====== -->
-    {#each P as prob, i}
-      {@const x = barX(pColX, i)}
-      <rect
-        x={x}
-        y={barY(prob)}
-        width={barW}
-        height={barH(prob)}
-        rx={3}
-        ry={3}
-        class="bar p"
-        class:locked={lockP}
-      />
-      <rect
-        x={x}
-        y={padT}
-        width={barW}
-        height={innerH}
-        fill="transparent"
-        style={`cursor: ${lockP ? 'not-allowed' : 'ns-resize'}; touch-action: none`}
-        onpointerdown={(e) => pointerDown(e, 'P', i)}
-        onpointermove={pointerMove}
-        onpointerup={pointerUp}
-        onpointercancel={pointerUp}
-        role="slider"
-        tabindex={lockP ? -1 : 0}
-        aria-label={`P probability of ${labels[i] ?? `x${i}`}`}
-        aria-valuemin={0}
-        aria-valuemax={1}
-        aria-valuenow={prob}
-      />
-      <text x={x + barW / 2} y={padT + innerH + 14} text-anchor="middle" class="tick-label">{labels[i] ?? `x${i}`}</text>
-      <text x={x + barW / 2} y={padT + innerH + 28} text-anchor="middle" class="tick-num">{fmt(prob, 2)}</text>
-    {/each}
-    <line x1={pColX} y1={padT + innerH} x2={pColX + pmfColW} y2={padT + innerH} class="axis" />
-
-    <!-- ====== Q panel ====== -->
-    {#each Q as prob, i}
-      {@const x = barX(qColX, i)}
-      <rect
-        x={x}
-        y={barY(prob)}
-        width={barW}
-        height={barH(prob)}
-        rx={3}
-        ry={3}
-        class="bar q"
-      />
-      <rect
-        x={x}
-        y={padT}
-        width={barW}
-        height={innerH}
-        fill="transparent"
-        style="cursor: ns-resize; touch-action: none"
-        onpointerdown={(e) => pointerDown(e, 'Q', i)}
-        onpointermove={pointerMove}
-        onpointerup={pointerUp}
-        onpointercancel={pointerUp}
-        role="slider"
-        tabindex={0}
-        aria-label={`Q probability of ${labels[i] ?? `x${i}`}`}
-        aria-valuemin={0}
-        aria-valuemax={1}
-        aria-valuenow={prob}
-      />
-      <text x={x + barW / 2} y={padT + innerH + 14} text-anchor="middle" class="tick-label">{labels[i] ?? `x${i}`}</text>
-      <text x={x + barW / 2} y={padT + innerH + 28} text-anchor="middle" class="tick-num">{fmt(prob, 2)}</text>
-    {/each}
-    <line x1={qColX} y1={padT + innerH} x2={qColX + pmfColW} y2={padT + innerH} class="axis" />
-
-    <!-- ====== Readout panel: nested bars ====== -->
-    {#if Number.isFinite(Hpq)}
-      <!-- H(P,Q): outer bar -->
-      <rect
-        x={rColX + 20}
-        y={readY(Hpq)}
-        width={readW - 40}
-        height={readH(Hpq)}
-        class="read hpq"
-      />
-      <!-- H(P): inner shorter bar on top of H(P,Q) -->
-      <rect
-        x={rColX + 30}
-        y={readY(Hp)}
-        width={readW - 60}
-        height={readH(Hp)}
-        class="read hp"
-      />
-      <!-- KL gap callout: the band between H(P) top and H(P,Q) top -->
-      <rect
-        x={rColX + readW - 20}
-        y={readY(Hpq)}
-        width={6}
-        height={readH(Hpq) - readH(Hp)}
-        class="read kl-band"
-      />
-
-      <!-- Top labels -->
-      <text x={rColX + 20} y={readY(Hpq) - 4} class="read-num small">H(P,Q) = {fmt(Hpq, 3)}</text>
-      <text x={rColX + 30} y={readY(Hp) - 4} class="read-num small">H(P) = {fmt(Hp, 3)}</text>
-      <text x={rColX + readW - 4} y={readY(Hpq) + (readH(Hpq) - readH(Hp)) / 2 + 4} text-anchor="end" class="kl-label">KL = {fmt(KL, 3)}</text>
+  <p class="try">
+    {#if show === 'duel'}
+      <Tex math="P" /> is the weather you get. <Tex math="Q" /> is your forecast, and you can drag it. Get rid of the red.
     {:else}
-      <!-- KL is infinite (Q has a zero where P doesn't). -->
-      <rect
-        x={rColX + 20}
-        y={padT}
-        width={readW - 40}
-        height={innerH}
-        class="read overflow"
-      />
-      <text x={rColX + readW / 2} y={padT + innerH / 2} text-anchor="middle" class="overflow-label">
-        D_KL = ∞
-      </text>
-      <text x={rColX + readW / 2} y={padT + innerH / 2 + 18} text-anchor="middle" class="overflow-sub">
-        (Q assigns 0 where P doesn't)
-      </text>
+      Swap which one is right. Does the same mismatch cost the same?
     {/if}
-    <line x1={rColX} y1={padT + innerH} x2={rColX + readW} y2={padT + innerH} class="axis" />
-    <text x={rColX} y={padT + innerH + 14} class="tick-num">0</text>
-    <text x={rColX} y={padT + 4} class="tick-num">{fmt(CEIL, 2)}</text>
-  </svg>
+  </p>
 
-  <div class="controls">
-    <div class="readouts">
-      <div class="readout-item p"><span class="k">H(P)</span><span class="v">{fmt(Hp)} bits</span></div>
-      <div class="readout-item q"><span class="k">H(P, Q)</span><span class="v">{fmt(Hpq)} bits</span></div>
-      <div class="readout-item kl"><span class="k">D_KL(P‖Q)</span><span class="v">{fmt(KL)} bits</span></div>
+  <div class="stage" bind:this={stage} bind:clientWidth={stageWidth} style:--tall="{TALL}px">
+    <Mafs
+      {width}
+      height={TALL}
+      viewBox={{ x: [-LEFT / across, 1 + RIGHT / across] as Vec2, y: [0, TALL] }}
+      preserveAspectRatio={false}
+      label="Four blocks, as wide as the weather is common and as tall as the forecast makes it surprising. Next to them, their average height."
+    >
+      {#each [1, 2, 3, 4, 5] as n (n)}
+        <Text x={-16 / across} y={up(n)} latex={String(n)} color="var(--site-fg-muted)" />
+      {/each}
+
+      {#each P as p, i (WEATHER[i])}
+        {@const from = startOf(truth, i)}
+        {@const never = Q[i] === 0}
+        {@const height = tidy(surprise(Q[i]))}
+        {@const room = p * across - 2}
+        {#if p > 0}
+          <Polygon points={box(from, from + p, FLOOR, up(surprise(Q[i])))} color="var(--demo-stage)" weight={1.5} fillColor={never ? 'var(--ink-red-text)' : 'var(--ink-sea)'} fillOpacity={never ? 1 : 0.85} />
+          {#if never && room > 18}
+            <Text x={from + p / 2} y={TALL - 16} latex={'\\infty'} size={16} color="var(--on-ink)" />
+          {:else if !never && room > wide(height, 11.5)}
+            <Text x={from + p / 2} y={above(surprise(Q[i]))} latex={height} size={room > wide(height, 14) ? 14 : 11.5} color="var(--ink-sea-text)" />
+          {/if}
+        {/if}
+        <Polygon points={box(from, from + p, ROW_P - 7, ROW_P + 7)} color="var(--demo-stage)" weight={1.5} fillColor="var(--ink-teal)" fillOpacity={1} />
+        <Polygon points={box(startOf(model, i), startOf(model, i) + Q[i], ROW_Q - 7, ROW_Q + 7)} color="var(--demo-stage)" weight={1.5} fillColor="var(--ink-sea)" fillOpacity={1} />
+      {/each}
+
+      <!-- All four melted down to one height. -->
+      <Polygon points={box(bar[0], bar[1], FLOOR, up(least))} weight={0} fillColor="var(--ink-teal)" fillOpacity={1} />
+      <Polygon points={box(bar[0], bar[1], up(least), up(total))} weight={0} fillColor={ruledOut ? 'var(--ink-red-text)' : 'var(--ink-red)'} fillOpacity={1} />
+      {#if ruledOut}<Text x={(bar[0] + bar[1]) / 2} y={TALL - 16} latex={'\\infty'} size={16} color="var(--on-ink)" />{/if}
+      <Line.Segment point1={[0, up(least)]} point2={[bar[1], up(least)]} color="var(--ink-teal)" weight={2} />
+      {#if !ruledOut}<Line.Segment point1={[0, up(total)]} point2={[bar[1], up(total)]} color="var(--mafs-fg)" weight={1.5} svg={{ 'stroke-dasharray': '5 4' }} />{/if}
+
+      <Text x={-16 / across} y={ROW_P} latex="P" size={16} color="var(--ink-teal-text)" />
+      <Text x={-16 / across} y={ROW_Q} latex="Q" size={16} color="var(--ink-sea-text)" />
+      {#each model as cut, i (i)}
+        <MovablePoint
+          bind:x={() => cut / FINEST, (to) => (model = moveCut(model, i, to))}
+          y={ROW_Q}
+          color="var(--ink-sea)"
+          step={1 / FINEST}
+          constrain={([to]) => [clamp(Math.round(to * FINEST) / FINEST, 0, 1), ROW_Q]}
+          label="In Q, where {WEATHER[i]} ends and {WEATHER[i + 1]} begins"
+        />
+      {/each}
+    </Mafs>
+    <div aria-hidden="true">
+      <span class="axis">bits</span>
+      {#each [{ chances: P, cuts: truth, y: ROW_P }, { chances: Q, cuts: model, y: ROW_Q }] as row (row.y)}
+        {@const at = names(row.chances, row.cuts)}
+        {#each WEATHER as name, i (name)}
+          <span class="name" style:left="{LEFT + at[i] * across}px" style:top="{TALL - row.y + 11}px">{name}<small>{tidy(row.chances[i], 3)}</small></span>
+        {/each}
+      {/each}
     </div>
-    <div class="buttons">
-      <label class="checkbox">
-        <input type="checkbox" bind:checked={lockP} />
-        Lock P
-      </label>
-      <button type="button" class="btn" onclick={swap}>Swap P ↔ Q</button>
-      <button type="button" class="btn" onclick={matchQtoP}>Match Q = P</button>
-      <button type="button" class="btn ghost" onclick={reset}>Reset</button>
-    </div>
+  </div>
+
+  <div class="sum" role="status">
+    {@render amount('site-fg', said[2], 'your average surprise')}
+    <span>=</span>
+    {@render amount('ink-teal-text', said[0], 'the least possible')}
+    <span>+</span>
+    {@render amount('ink-red-text', said[1], blame)}
+  </div>
+
+  <div class="bottom">
+    {#if show === 'duel'}
+      <ul class="goals">
+        {#each GOALS as goal, i (goal.says)}
+          <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
+        {/each}
+      </ul>
+    {:else}
+      <button type="button" class="button plain" onclick={swap}>Swap P and Q</button>
+    {/if}
+    <button type="button" class="button quiet" disabled={!isMoved} onclick={() => ([truth, model] = [HERE, START[show]])}>Start over</button>
   </div>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
   }
-  .stage {
-    display: block;
-    width: 100%;
-    height: auto;
-    background: var(--demo-stage);
-    border-radius: 12px;
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage { position: relative; overflow: hidden; border-radius: var(--radius-lg); background: var(--demo-stage); }
+  .stage :global(svg) { width: 100%; height: var(--tall); }
+  .axis { position: absolute; top: 0; left: 0.35rem; font-size: 0.8125rem; color: var(--site-fg-muted); }
+  .name {
+    position: absolute;
+    display: grid;
+    justify-items: center;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    transform: translateX(-50%);
   }
-  .panel-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .panel-label.p-color { fill: var(--ink-red); }
-  .panel-label.q-color { fill: var(--ink-sea); }
-  .axis { stroke: color-mix(in srgb, var(--site-fg) 28%, transparent); stroke-width: 1; }
-  .tick-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg);
-  }
-  .tick-num {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: var(--site-fg-muted);
-  }
-  .bar.p { fill: var(--ink-red); }
-  .bar.p.locked { fill: color-mix(in srgb, var(--ink-red) 50%, transparent); }
-  .bar.q { fill: var(--ink-sea); }
+  .name small { font-size: 0.75rem; color: var(--site-fg-muted); font-variant-numeric: tabular-nums; }
 
-  .read.hpq { fill: color-mix(in srgb, var(--ink-sea) 80%, transparent); }
-  .read.hp  { fill: color-mix(in srgb, var(--ink-red) 80%, transparent); }
-  .read.kl-band { fill: var(--ink-sun); }
-  .read.overflow {
-    fill: color-mix(in srgb, var(--ink-coral) 30%, transparent);
-    stroke: var(--ink-coral);
-    stroke-width: 2;
-    stroke-dasharray: 6 4;
-  }
-  .read-num {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg);
-  }
-  .read-num.small { font-size: 10px; }
-  .kl-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--ink-sun);
+  .sum { display: flex; justify-content: center; gap: 0.5rem clamp(0.4rem, 2.5vw, 1.5rem); }
+  .amount { display: grid; flex: 0 1 9.5rem; align-content: start; justify-items: center; text-align: center; font-variant-numeric: tabular-nums; }
+  .amount small { font-size: 0.8125rem; line-height: 1.3; }
+
+  .bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
+  .goals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+  .goals li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
     font-weight: 700;
   }
-  .overflow-label {
-    font-family: var(--font-display);
-    font-size: 28px;
-    font-weight: 800;
-    fill: var(--ink-coral);
-  }
-  .overflow-sub {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-  }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-  .readouts { display: flex; gap: 16px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 13px; }
-  .readout-item { display: inline-flex; gap: 6px; align-items: baseline; }
-  .readout-item .k { color: var(--site-fg-muted); }
-  .readout-item .v { color: var(--site-fg); font-weight: 700; }
-  .readout-item.p .v { color: var(--ink-red); }
-  .readout-item.q .v { color: var(--ink-sea); }
-  .readout-item.kl .v { color: var(--ink-sun); }
-  .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .checkbox {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg-muted);
-  }
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 120ms ease-out;
-  }
-  .btn:hover { transform: translateY(-1px); }
-  .btn.ghost { background: transparent; }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
 </style>

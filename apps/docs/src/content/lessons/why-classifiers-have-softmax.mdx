@@ -1,8 +1,9 @@
 ---
 title: Why classifiers have a softmax head
 module: m9-information-theory
-summary: For one-hot targets, cross-entropy collapses to negative log-likelihood of the true class. Softmax exists because that loss needs a valid Q, and softmax-plus-NLL produces the cleanest gradient in all of supervised learning.
-estimatedMinutes: 12
+summary: When only one answer is right, the loss is −ln of the chance you gave it. Softmax turns raw scores into chances, and with the two together every score gets a push you can work out in your head.
+transformer: "The last thing the model does is turn 65 scores into 65 chances, with softmax. The first thing it does on the way back is subtract what really happened, $p - y$, for each of the 2,048 guesses in a step. All 206,016 slopes are worked out from there."
+estimatedMinutes: 18
 order: 3
 prereqs:
   - two-distributions-same-room
@@ -14,119 +15,211 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import OneHotCollapse from '../../components/demos/OneHotCollapse.svelte';
 
-<Step title="Labels are not distributions">
-In every supervised classification problem, the target is a *single* class, not a probability distribution over classes. For an MNIST digit, the label is `3`. For an email, it's `spam` or `not-spam`. For a token prediction, it's "the literal next token in the corpus." One outcome, full mass.
+<Step title="Only one letter comes next">
+A model that has read `th` can spread its chances over every letter there is. Then one of them turns up, and the others don't.
 
-So when we plug that into the cross-entropy formula $H(P, Q) = -\sum_x P(x) \log Q(x)$, what happens? Let's see, and then watch the structural simplification that follows.
+<OneHotCollapse client:visible show="loss" />
+
+The chances are real. Of the words in tiny Shakespeare that start with `th`, 97 in 100 go on with one of these five letters, and these are the shares they get.
+
+Whichever letter you click, a single number makes it into the loss. Shuffle the other four, and their chances trade places while the loss stays where it is.
 </Step>
 
-<Step title="The one-hot collapse">
-Let $P$ be one-hot on class $y$: $P(y) = 1$, $P(x) = 0$ for all $x \ne y$. Substitute:
+<Step title="One term survives">
+Here's why, with the formula from last lesson. The truth is now a list with a single 1 in it, at the letter that came, and zeros for all the rest. It's one-hot, like the guess after a `q`.
+
+From here on the truth is called $y$, and what the model thinks is called $p$. Most code uses those letters, and so does the rest of this course. The logs are natural ones, so we're in nats.
 
 $$
-H(P, Q) \;=\; -\sum_{x} P(x) \log Q(x) \;=\; -\log Q(y).
+\text{loss} = -\sum_i y_i \ln p_i = -\ln p_{\text{right}}
 $$
 
-Every term in the sum *except one* vanishes, because $P(x) = 0$ for every $x \ne y$. The single surviving term is the negative log probability your model gave to the right answer.
-
-That's **negative log-likelihood** under another name. We saw this in module 8 as the form of MLE for a categorical distribution. Here it shows up because the data distribution is degenerate (one-hot), and cross-entropy against a degenerate $P$ collapses to NLL of the true class. Three names (cross-entropy, NLL, log-loss) and one piece of math.
-</Step>
-
-<Step title="Watch 9 of 10 terms vanish, live">
-The widget below shows a 10-way classifier. The top half is the logit vector $z$ (drag any bar up or down). The middle is the softmax probability vector $q = \mathrm{softmax}(z)$. The bottom row is the class index; click any of them to set the one-hot target.
-
-<OneHotCollapse client:visible />
-
-Look at the lower-left readout: the *full* cross-entropy sum has 10 terms, but 9 of them are greyed out; their $P(x_i)$ coefficient is zero. Only the red term (the target class) contributes. The collapsed form on the lower-right shows the *same number*, computed as a single $-\log q_{\text{target}}$. Two formulas, one value.
-
-Click any other class index to change the target. Watch which term survives. This is the entire structural argument: cross-entropy for a classifier is the negative log probability of the right answer, period.
-</Step>
-
-<Step title="Cross-entropy = NLL = maximum likelihood">
-Pulling the threads from m8 and the previous lesson together. For a classifier with parameters $\theta$:
-
-$$
-\mathcal{L}(\theta) \;=\; H(\hat P_{\text{data}}, Q_\theta) \;=\; \frac{1}{N}\sum_{i=1}^{N} -\log Q_\theta(y_i)
-$$
-
-Three sentences from three different traditions:
-- Information theory: "average cross-entropy of the model on the data."
-- Statistics: "negative log-likelihood, divided by $N$."
-- ML: "the cross-entropy loss."
-
-All the same expression. Minimizing it is *exactly* maximum likelihood estimation, which is *exactly* minimizing forward KL up to an additive constant. Three vocabularies, one objective. Stop arguing about which name to use.
+Every term with a 0 in front of it is gone. What's left is the price you know from module 8, the negative log-likelihood. So people who say cross-entropy loss and people who say NLL mean the same number here, and whoever makes it small is doing maximum likelihood. They got there from different books.
 </Step>
 
 <StepCheck
-  id="why-classifiers-have-softmax#nll-on-logits-2-0-1-target-0"
-  title="Compute loss for z = (2, 0, 1), target 0"
-  prompt="loss ≈ "
-  answer={0.408}
-  tolerance={0.02}
-  hint="Stable softmax: subtract max (= 2), get exps (1, 0.135, 0.368), sum 1.503, softmax ≈ (0.665, 0.090, 0.245). Target is class 0, so loss = −log(0.665) ≈ 0.408 nats."
+  id="why-classifiers-have-softmax#which-chance-counts"
+  title="Which one counts?"
+  prompt="loss ="
+  answer={2.303}
+  tolerance={0.005}
+  hint="How many of the five chances does the loss look at?"
+  why="The third letter had a chance of 0.1, and $-\ln 0.1$ is 2.303. The other 0.9 went to letters that didn't come, and it doesn't matter which."
+  mistakes={{
+    1.333: "That's the entropy of the model's own list. The weights should come from what happened, and that's a single 1.",
+    0.693: "That's the loss if the second letter had come, the model's favorite. The third one did.",
+    3.322: "That's in bits. With $\\ln$ it comes out in nats.",
+  }}
 >
-Logits $z = (2, 0, 1)$ over three classes. True class is $0$.
-
-**Compute the loss in nats** (use the natural log; answer to three decimals).
+A model gives five letters the chances 0.2, 0.5, 0.1, 0.15 and 0.05. The third letter is the one that comes. What's the loss, in nats?
 </StepCheck>
 
-<Step title="The softmax + NLL gradient is q − p">
-Here's the result that justifies why softmax-plus-NLL is the canonical pairing. Take the derivative of $\mathcal{L} = -\log q_{\text{target}}$ with respect to the logits $z$:
+<Step title="Where the chances come from">
+A network doesn't produce chances. Its last layer gives every letter a **score**, also called a **logit**, and a score can be any number at all. Chances have to be above 0 and add up to 1, so something has to turn one into the other.
+
+<OneHotCollapse client:visible show="softmax" />
+
+It takes two moves. First raise $e$ to the power of each score. That's always above 0, and a higher score still gets you a bigger number. Then divide by the total, so that everything adds up to 1.
 
 $$
-\frac{\partial \mathcal{L}}{\partial z_i} \;=\; q_i - p_i.
+p_i = \frac{e^{z_i}}{\sum_j e^{z_j}}
 $$
 
-Where $p$ is the one-hot target vector. The gradient of the cross-entropy loss with respect to the *logits* is the predicted distribution minus the target distribution. Element-wise. Done.
+That's **softmax**, and $z$ is the usual letter for the scores. Any model that has to pick one answer from a list is called a **classifier**, whether it sorts mail or guesses the next letter. Nearly all of them end with these two moves, and that ending is called a softmax head.
 
-Watch the orange arrows on each logit bar in the widget. Their length and direction *is* this gradient. The arrow on the target class points down (the loss wants the target logit higher); arrows on non-target classes point up (the loss wants those logits lower). When you drag the target logit up enough that $q$ matches the one-hot label, the arrows shrink to zero; gradient descent has nothing left to do.
+It has no idea how high your scores are. Add 1 to all of them and each $e^z$ gets multiplied by $e$. So does the total, and it cancels. Only the gaps count. A letter that scores 1 more than another is $e$ times as likely, about 2.7 times, wherever the two of them are.
 
-The "$q - p$" form is the cleanest gradient in supervised learning. It scales linearly in confidence-of-error, vanishes at convergence, and never has the saturation problems that other loss-activation pairs suffer.
+It can't say never, either. $e^z$ is above 0 for every score there is, so every letter keeps some chance, and the loss is never infinite.
+</Step>
+
+<StepChoice
+  id="why-classifiers-have-softmax#double-the-scores"
+  title="Double them"
+  single
+  hint="Only the gaps between the scores count. What does doubling do to a gap?"
+  why="The gaps get twice as wide, so the first letter goes from 0.665 to 0.867. In module 17 you'll do this on purpose, with a knob called temperature."
+>
+Three letters score 2, 0 and 1. What happens to their chances when you double all three scores?
+
+<Choice why="That's what happens when you *add* the same number to every score. The gaps stay as they were, and only the gaps count.">Nothing, because the 2 cancels</Choice>
+<Choice correct>The favorite gets a bigger share, and the others get less</Choice>
+<Choice why="Chances add up to 1. If they all doubled, these would add up to 2.">All three double</Choice>
+</StepChoice>
+
+<StepCheck
+  id="why-classifiers-have-softmax#nll-on-logits-2-0-1-target-0"
+  title="From scores to loss"
+  prompt="loss ="
+  answer={0.408}
+  tolerance={0.002}
+  hint="Turn the first score into a chance. For the total, you need $e^z$ for all three."
+  why="The total is $7.389 + 1 + 2.718 = 11.107$. The first letter gets $7.389 \div 11.107 = 0.665$ of it, and $-\ln 0.665$ is 0.408."
+  mistakes={{
+    0.665: "That's the chance the right letter got. The loss is $-\\ln$ of it.",
+    0.405: "That divides the scores themselves by their total. Take $e$ to the power of each one first.",
+    0.588: "That's in bits. With $\\ln$ it comes out in nats.",
+  }}
+>
+Three letters score $z = (2, 0, 1)$, and the first one is right. What's the loss, in nats? ($e^2$ is about 7.389, $e^0$ is 1 and $e^1$ is about 2.718.)
+</StepCheck>
+
+<Step title="Which way to push">
+To learn anything, the model has to know the slope of the loss for each score. If this score goes up a little, does the loss go up or down, and how fast?
+
+Put softmax inside the loss. The log of a fraction is a difference, and $\ln$ undoes $e$:
+
+$$
+\begin{aligned}
+\text{loss} &= -\ln \frac{e^{z_{\text{right}}}}{\sum_j e^{z_j}} \\
+&= -z_{\text{right}} + \ln \sum_j e^{z_j}
+\end{aligned}
+$$
+
+The first piece is easy. Its slope is $-1$ for the score of the right letter and 0 for the others, so it's $-y_i$.
+
+The second piece needs the chain rule. The slope of $\ln$ is one over whatever is inside. Inside, only $e^{z_i}$ changes when $z_i$ does, and its slope is itself:
+
+$$
+\frac{\partial}{\partial z_i} \ln \sum_j e^{z_j} = \frac{e^{z_i}}{\sum_j e^{z_j}} = p_i
+$$
+
+And that's softmax again. Add the two pieces:
+
+$$
+\frac{\partial\,\text{loss}}{\partial z_i} = p_i - y_i
+$$
+
+What you said, minus what happened. All the exponentials and logs are gone.
+</Step>
+
+<Step title="Push it yourself">
+The colored bars show where the next step takes each score. A step goes against the slope, so it moves a score by $p - y$ the other way.
+
+<OneHotCollapse client:visible show="push" />
+
+The right letter always goes up, and the others all go down, each by the chance it had wrongly been given. Add up the five slopes and you get 0, because the $p$'s and the $y$'s both add up to 1.
+
+The pushes shrink as the model gets it right. When it's sure and right, $p - y$ is close to 0 and it's left alone. When it's sure and wrong, it gets the hardest push there is.
+
+(A real network can't move its scores directly. It has to change the weights that made them, and module 12 is about how.)
 </Step>
 
 <StepCheck
   id="why-classifiers-have-softmax#grad-on-z-0-q-minus-p"
-  title="Gradient on the target logit"
-  prompt="∂L/∂z₀ ≈ "
+  title="The slope for the right letter"
+  prompt="slope ="
   answer={-0.335}
-  tolerance={0.02}
-  hint="Gradient is qᵢ − pᵢ. For class 0: q₀ ≈ 0.665, p₀ = 1, so q₀ − p₀ ≈ −0.335. (Negative, meaning the loss wants z₀ to go up.)"
+  tolerance={0.003}
+  hint="You need the chance this letter got, and what $y$ is for the letter that came."
+  why="$0.665 - 1 = -0.335$. A slope below 0 means the loss falls when this score goes up."
+  mistakes={{
+    0.665: "That's $p$. The letter did come, so what's its $y$?",
+  }}
 >
-Using the same softmax from before ($z = (2, 0, 1)$, target class 0, $q \approx (0.665, 0.090, 0.245)$), **what is $\partial \mathcal{L} / \partial z_0$?** (Three decimals; sign matters.)
+Back to $z = (2, 0, 1)$, where softmax gives 0.665, 0.090 and 0.245, and the first letter is right. What's the slope of the loss for the first score?
 </StepCheck>
 
-<Step title="Why not softmax + MSE?">
-A reasonable question: why pair softmax with NLL specifically? Why not softmax outputs with mean-squared error against the one-hot label?
+<StepCheck
+  id="why-classifiers-have-softmax#sure-and-wrong"
+  title="Sure and wrong"
+  prompt="slope ="
+  answer={-0.99}
+  tolerance={0.002}
+  hint="It's the same rule. What did the model say about the right letter, and what happened?"
+  why="$0.01 - 1 = -0.99$. No slope for a score gets past $-1$, so this is close to the hardest push there is."
+  mistakes={{
+    '-100': "That's the slope of $-\\ln p$ for $p$ itself, $-\\frac{1}{p}$. The question is about the score, on the other side of softmax.",
+    0.01: "That's $p$. The letter did come, so what's its $y$?",
+  }}
+>
+Another model gave the right letter a chance of 0.01. What's the slope of the loss for that letter's score?
+</StepCheck>
 
-The answer is gradient behavior. With softmax + MSE, the gradient through softmax-then-squared-error involves a *product* of softmax derivatives, and when the model is *confidently wrong* (e.g., $q_{\text{target}} \approx 0$), that gradient is *small*. The model fails to learn from its worst mistakes.
+<Step title="Why not squares?">
+Module 8 got least squares out of a bell curve. You could score chances that way too, by adding up $(p_i - y_i)^2$, and plenty of early networks did.
 
-Softmax + NLL doesn't have this pathology. The gradient $q - p$ is large precisely when the model is confidently wrong (because $q_{\text{target}}$ is far from 1). The worse the mistake, the bigger the correction signal. This is why every classification model on earth, from logistic regression to GPT-4's final layer, ends in softmax + cross-entropy.
+Take two letters, with $p$ for the right one and $1 - p$ for the other. The squared error is $2(1 - p)^2$, and its slope for $p$ is $-4(1 - p)$. But a step moves the score, and through softmax the slope of $p$ for its own score is $p(1 - p)$. Multiply the two:
+
+$$
+-4\,p\,(1 - p)^2
+$$
+
+For that last model, with $p = 0.01$, this comes to $-0.04$. Cross-entropy gave $-0.99$.
+
+So here's a model that's sure of itself and completely wrong, and squared error barely says a word about it. The $p$ that softmax put in front is to blame. It's close to 0 just when you need a big push. In cross-entropy, the slope of $-\ln p$ is $-\frac{1}{p}$, and that cancels it.
 </Step>
 
-<Step title="PyTorch's nn.CrossEntropyLoss vs nn.NLLLoss: same loss, different APIs">
-Working ML engineers see two names in PyTorch and assume they're different objects:
+<Step title="In code">
+```python
+z = torch.tensor([[2.0, 0.0, 1.0]])
+right = torch.tensor([0])
+F.cross_entropy(z, right)  # 0.4076
+```
 
-- `nn.CrossEntropyLoss(logits, target_idx)`: applies log-softmax internally, then NLL.
-- `nn.NLLLoss(log_probs, target_idx)`: assumes you've already computed log-softmax.
+That's the 0.408 from before. PyTorch takes the *number* of the right letter, not a one-hot list, since only one term of the sum survives anyway.
 
-The math is identical. The two-name split is a *numerical stability* choice: computing log-softmax in one fused pass (the "log-sum-exp trick") is more stable than computing softmax, then taking the log of small probabilities. In practice, pass raw logits to `CrossEntropyLoss` and let it handle the fused computation. That's the right default in 99% of cases.
-
-(There is one final source of confusion: `CrossEntropyLoss` in PyTorch takes a *class index*, not a one-hot vector. That's not a different formula; it's just an API exploiting the one-hot collapse to skip allocating a length-$K$ one-hot tensor. Pass an integer, get the loss.)
+It also takes the raw scores. The softmax and the log happen inside, in one go, so that a huge score can't overflow on the way.
 </Step>
 
-<Step title="Where this lands: the entire final layer of GPT">
-A GPT-style transformer ends in two operations: a linear layer producing $V$-dimensional logits over the vocabulary, and a softmax-plus-cross-entropy loss against the next-token index. Forward, backward, repeat for every position.
+<StepChoice
+  id="why-classifiers-have-softmax#softmax-twice"
+  title="A bug that doesn't crash"
+  single
+  hint="`F.cross_entropy` will take whatever you hand it for scores. How far apart can two chances be?"
+  why="It takes your chances for scores and puts them through softmax again. Two chances are never more than 1 apart, so the model can't sound sure however hard it tries. With 65 letters the loss can't get below 3.2 nats."
+>
+Somebody does the softmax first, to be safe. What happens?
 
-Every claim in this lesson maps directly:
-- The *softmax* is there to produce a valid $Q$ over the vocab.
-- The *target* is the integer index of the next token in the corpus (one-hot in disguise).
-- The *loss* is the negative log probability the model gave to the actual next token.
-- The *gradient* with respect to the logits is $q - p$, where $p$ is one-hot.
-- Average that gradient over the batch, backprop, take an Adam step.
+```python
+p = z.softmax(-1)
+F.cross_entropy(p, right)
+```
 
-That's the whole loss function. The next module (m10 onwards) handles how to *minimize* it efficiently, but you now know exactly what it is.
-
-Lesson 9.4 closes the module by giving you a unit-free way to read training losses: perplexity. And it introduces the floor every language model can never break: the entropy of the language itself.
-</Step>
+<Choice why="The shapes fit and the numbers are fine, so nothing complains. That's what makes it a nasty one.">It crashes</Choice>
+<Choice why="Softmax only looks at gaps, and chances have different gaps from scores. Put 0.665, 0.090 and 0.245 through it and you get 0.451, 0.253 and 0.296.">Nothing changes, because the chances already add up to 1</Choice>
+<Choice correct>It trains, and the loss gets stuck far above 0</Choice>
+</StepChoice>

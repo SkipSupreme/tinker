@@ -1,206 +1,176 @@
 <script lang="ts">
-  import { Mafs, Coordinates, MovablePoint, Vector, Point, Line } from 'svelte-mafs';
+  import { Coordinates, Line, Mafs, MovablePoint, Polygon, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { covariance, mean, spread } from './chance';
+  import { CHART, fmt, inChart } from './row-vectors';
 
-  interface Props {
-    /** Initial point cloud. */
-    initialPoints?: [number, number][];
+  const CLOUDS = {
+    'loose cloud': [[-2.4, -0.6], [-1.7, 0.9], [-0.9, -1.5], [-0.1, 0.4], [1, -0.8], [1.6, 1.3], [2.5, -0.1], [3.2, 1.6]],
+    arch: [[-3, -1.7], [-2.1, 0.1], [-1.2, 1.3], [-0.4, 1.8], [0.4, 1.8], [1.2, 1.3], [2.1, 0.1], [3, -1.7]],
+    'one far away': [[-2.4, -0.9], [-1.6, -0.9], [-2, -0.5], [-2, -1.3], [-2, -0.9], [-2.3, -0.6], [-1.7, -0.6], [3.3, 2]],
+  } satisfies Record<string, Vec2[]>;
+  type Name = keyof typeof CLOUDS;
+  const NAMES = Object.keys(CLOUDS) as Name[];
+
+  /** The button that was pressed last, until a point moves. */
+  let cloud = $state<Name | null>('loose cloud');
+  let points = $state(CLOUDS['loose cloud'].map(([x, y]) => ({ x, y })));
+  function show(name: Name) {
+    cloud = name;
+    points = CLOUDS[name].map(([x, y]) => ({ x, y }));
+  }
+  function move(i: number, to: Partial<{ x: number; y: number }>) {
+    cloud = null;
+    Object.assign(points[i], to);
   }
 
-  function defaultPoints(): [number, number][] {
-    // Loosely linear by default; gives r ≈ 0.85, Cov > 0.
-    return [
-      [-2.5, -1.8],
-      [-1.4, -1.1],
-      [-0.6, -0.4],
-      [0.2, 0.4],
-      [1.1, 0.6],
-      [2.2, 1.5],
-    ];
-  }
+  const xs = $derived(points.map((p) => p.x));
+  const ys = $derived(points.map((p) => p.y));
+  const middle = $derived<Vec2>([mean(xs), mean(ys)]);
+  const cov = $derived(covariance(xs, ys));
+  /** When every x or every y is the same, there is no spread to divide by. */
+  const flat = $derived([xs, ys].some((values) => values.every((v) => v === values[0])));
+  const r = $derived(flat ? 0 : cov / (spread(xs) * spread(ys)));
 
-  let { initialPoints = defaultPoints() }: Props = $props();
+  const boxes = $derived(
+    points.map(({ x, y }) => ({
+      corners: [middle, [x, middle[1]], [x, y], [middle[0], y]] as Vec2[],
+      ink: (x - middle[0]) * (y - middle[1]) >= 0 ? 'var(--ink-teal)' : 'var(--ink-red)',
+    })),
+  );
 
-  // Make each point a tuple of $state cells so MovablePoint's bind:x/bind:y can write back.
-  // We use a single $state object with x/y so bind: works on properties.
-  type Pt = { x: number; y: number };
-  let points: Pt[] = $state(initialPoints.map(([x, y]) => ({ x, y })));
-
-  function addPoint() {
-    points = [...points, { x: 0, y: 0 }];
-  }
-  function removePoint() {
-    if (points.length > 2) points = points.slice(0, -1);
-  }
-  function reset() {
-    points = initialPoints.map(([x, y]) => ({ x, y }));
-  }
-
-  // ---- Stats ----
-  const xbar = $derived(points.reduce((s, p) => s + p.x, 0) / points.length);
-  const ybar = $derived(points.reduce((s, p) => s + p.y, 0) / points.length);
-
-  // Sample covariance (with n-1 in the denominator, the unbiased estimator).
-  const cov = $derived.by(() => {
-    if (points.length < 2) return 0;
-    let s = 0;
-    for (const p of points) s += (p.x - xbar) * (p.y - ybar);
-    return s / (points.length - 1);
+  const GOALS = [
+    { says: 'r of 0.9 or more', met: () => r >= 0.9 },
+    { says: 'r of −0.9 or less', met: () => r <= -0.9 },
+  ];
+  let done = $state([false, false]);
+  let stage: HTMLDivElement;
+  $effect(() => {
+    // A button's cloud doesn't count. The learner has to get there by hand.
+    if (cloud) return;
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    if (at === -1) return;
+    done[at] = true;
+    celebrateCorrect(stage);
   });
-
-  // Sample standard deviations.
-  const sx = $derived.by(() => {
-    if (points.length < 2) return 0;
-    let s = 0;
-    for (const p of points) s += (p.x - xbar) ** 2;
-    return Math.sqrt(s / (points.length - 1));
-  });
-  const sy = $derived.by(() => {
-    if (points.length < 2) return 0;
-    let s = 0;
-    for (const p of points) s += (p.y - ybar) ** 2;
-    return Math.sqrt(s / (points.length - 1));
-  });
-
-  // Pearson correlation = cosine similarity of centered data.
-  const r = $derived(sx > 0 && sy > 0 ? cov / (sx * sy) : 0);
-
-  // For an angular display: the angle whose cosine is r.
-  const angleDeg = $derived((Math.acos(Math.max(-1, Math.min(1, r))) * 180) / Math.PI);
-
-  function fmt(x: number, d = 2): string { return x.toFixed(d); }
 </script>
 
 <div class="widget">
-  <div class="stage">
-    <Mafs width={520} height={360} viewBox={{ x: [-4, 4], y: [-3, 3] }}>
+  <p class="try">Drag the points. Can you reach both goals?</p>
+
+  <div class="chips">
+    {#each NAMES as name (name)}
+      <button type="button" aria-pressed={cloud === name} onclick={() => show(name)}>{name}</button>
+    {/each}
+  </div>
+
+  <div class="stage" bind:this={stage}>
+    <Mafs {...CHART} label="Eight points, each with a box that reaches to the average point">
       <Coordinates.Cartesian />
-
-      <!-- Centered-vector arrows from centroid to each point -->
-      {#each points as p, _i}
-        <Vector
-          tail={[xbar, ybar]}
-          tip={[p.x, p.y]}
-          color="var(--ink-coral)"
-          opacity={0.35}
-        />
+      {#each boxes as { corners, ink }, i (i)}
+        <Polygon points={corners} color={ink} weight={1} fillColor={ink} fillOpacity={0.16} />
       {/each}
-
-      <!-- The centroid as a crosshair. -->
-      <Line.Segment point1={[xbar, -3]} point2={[xbar, 3]} color="var(--ink-sea)" weight={0.75} opacity={0.4} />
-      <Line.Segment point1={[-4, ybar]} point2={[4, ybar]} color="var(--ink-sea)" weight={0.75} opacity={0.4} />
-      <Point x={xbar} y={ybar} color="var(--ink-sea)" />
-
-      <!-- Movable data points -->
-      {#each points as p, i (i)}
+      <Line.Segment point1={[middle[0], -3]} point2={[middle[0], 3]} color="var(--site-fg)" weight={1.5} svg={{ 'stroke-dasharray': '5 4' }} />
+      <Line.Segment point1={[-4, middle[1]]} point2={[4, middle[1]]} color="var(--site-fg)" weight={1.5} svg={{ 'stroke-dasharray': '5 4' }} />
+      {#each points as { x, y }, i (i)}
         <MovablePoint
-          bind:x={points[i].x}
-          bind:y={points[i].y}
-          color="var(--ink-red)"
-          label={`Data point ${i + 1}`}
+          bind:x={() => x, (to) => move(i, { x: to })}
+          bind:y={() => y, (to) => move(i, { y: to })}
+          constrain={inChart}
+          color="var(--ink-sea)"
+          label="Point {i + 1}"
         />
       {/each}
     </Mafs>
   </div>
 
-  <div class="readout">
-    <div class="stats">
-      <div class="stat">
-        <span class="k">x̄</span>
-        <span class="v">{fmt(xbar)}</span>
-      </div>
-      <div class="stat">
-        <span class="k">ȳ</span>
-        <span class="v">{fmt(ybar)}</span>
-      </div>
-      <div class="sep" aria-hidden="true">·</div>
-      <div class="stat">
-        <span class="k">s<sub>x</sub></span>
-        <span class="v">{fmt(sx)}</span>
-      </div>
-      <div class="stat">
-        <span class="k">s<sub>y</sub></span>
-        <span class="v">{fmt(sy)}</span>
-      </div>
-      <div class="sep" aria-hidden="true">·</div>
-      <div class="stat highlight">
-        <span class="k">Cov(X,Y)</span>
-        <span class="v">{fmt(cov)}</span>
-      </div>
-      <div class="stat highlight">
-        <span class="k">r</span>
-        <span class="v">{fmt(r, 3)}</span>
-      </div>
-      <div class="stat">
-        <span class="k">∠ = arccos r</span>
-        <span class="v">{fmt(angleDeg, 1)}°</span>
-      </div>
-    </div>
-    <div class="buttons">
-      <button type="button" class="btn" onclick={addPoint}>Add point</button>
-      <button type="button" class="btn" onclick={removePoint} disabled={points.length <= 2}>Remove point</button>
-      <button type="button" class="btn ghost" onclick={reset}>Reset</button>
-    </div>
+  <p>The dashed lines cross at the average point. <b class="teal">Teal</b> boxes count as positive, <b class="red">red</b> ones as negative.</p>
+
+  <div class="readouts" role="status">
+    <span>average box<br />(covariance)</span>
+    <strong>{fmt(cov, 2)}</strong>
+    <span>correlation, r</span>
+    <strong>{flat ? 'none' : fmt(r, 2)}</strong>
   </div>
-  <p class="hint">
-    Drag points. The teal crosshair is the centroid <em>(x̄, ȳ)</em>. Coral arrows are the centered vectors <em>(x<sub>i</sub> − x̄, y<sub>i</sub> − ȳ)</em>. <strong>Cov(X, Y)</strong> is the average of the products of those arrow components; <strong>r</strong> is their cosine similarity. Try pulling points into a tight diagonal and watch r approach ±1.
-  </p>
+  <div class="meter" aria-hidden="true">
+    <i style:left="{50 + 50 * Math.min(0, r)}%" style:width="{50 * Math.abs(r)}%"></i>
+  </div>
+  <div class="ends" aria-hidden="true"><span>−1</span><span>0</span><span>1</span></div>
+
+  <ul class="goals">
+    {#each GOALS as goal, i (goal.says)}
+      <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
+    {/each}
+  </ul>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
+    font-variant-numeric: tabular-nums;
   }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-  }
-  .readout {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-  .stats {
-    display: flex;
-    gap: 14px;
-    align-items: baseline;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    flex-wrap: wrap;
-  }
-  .stat { display: inline-flex; gap: 4px; align-items: baseline; }
-  .stat .k { color: var(--site-fg-muted); }
-  .stat .v { color: var(--site-fg); font-weight: 600; }
-  .stat.highlight .k { color: color-mix(in srgb, var(--ink-red) 60%, var(--site-fg-muted)); }
-  .stat.highlight .v { color: var(--ink-red); }
-  .sep { color: color-mix(in srgb, var(--site-fg) 30%, transparent); }
-  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
     color: var(--site-fg);
+    font-weight: 600;
     cursor: pointer;
-    transition: transform 120ms ease-out;
   }
-  .btn:hover:not(:disabled) { transform: translateY(-1px); }
-  .btn:disabled { opacity: 0.4; cursor: default; }
-  .btn.ghost { background: transparent; }
-  .hint {
-    margin: 10px 0 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg-muted);
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+
+  .teal { color: var(--ink-teal-text); }
+  .red { color: var(--ink-red-text); }
+  .readouts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; line-height: 1.3; }
+  strong { min-width: 5ch; font-family: var(--font-mono); font-size: 1.6rem; }
+  .meter {
+    position: relative;
+    height: 12px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
   }
-  .hint em { font-style: normal; color: var(--site-fg); }
-  .hint strong { color: var(--ink-red); font-weight: 600; }
+  .meter::after {
+    content: '';
+    position: absolute;
+    inset: -4px auto -4px calc(50% - 1px);
+    width: 2px;
+    background: var(--site-fg-muted);
+  }
+  .meter i { position: absolute; inset-block: 0; background: var(--ink-sea); }
+  .ends { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: -0.6rem; font-size: 0.875rem; color: var(--site-fg-muted); }
+  .ends :last-child { text-align: right; }
+
+  .goals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+  .goals li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
 </style>

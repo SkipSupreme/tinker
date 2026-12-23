@@ -1,8 +1,9 @@
 ---
 title: What does probability measure?
 module: m8-probability
-summary: Probability is a rule that hands numbers in [0, 1] to sets of outcomes. Random variables, pmfs, and densities are how we drag that rule onto the real line so we can do math.
-estimatedMinutes: 12
+summary: A probability is a share of the total. For things you can count it's the height of a bar, and for everything else it's the area under a curve.
+transformer: "After every character the model gives 65 probabilities, one for each character that could come next, and they add up to 1. Before training, 204,864 of its 206,016 numbers are drawn from a bell curve with $\\sigma = 0.02$. The density at the top of that curve is about 20."
+estimatedMinutes: 16
 order: 1
 conceptsCovered:
   - sample-space-event
@@ -17,121 +18,176 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import CdfSampler from '../../components/demos/CdfSampler.svelte';
 import GaussianForge from '../../components/demos/GaussianForge.svelte';
 
-<Step title="Roll two dice. How many ways to get a 7?">
-You probably know the answer: six. $(1,6), (2,5), (3,4), (4,3), (5,2), (6,1)$. There are $36$ possible rolls total. So the probability of summing to seven is $6/36 = 1/6$.
+<Step title="Five letters">
+Each of these letters has a chance of being drawn.
 
-You just used the only definition of probability we need to start: *count the ways the thing could happen, divide by the total number of ways anything could happen.* Everything in this module is a polished version of that move.
+<CdfSampler client:visible show="shares" />
 
-Two ingredients are hiding in that sentence. First, the set of *all* outcomes (every pair $(d_1, d_2)$), which we'll call $\Omega$ (capital omega). Second, the *event* we cared about: the subset where $d_1 + d_2 = 7$. Call that $A$. Then $P(A) = |A| / |\Omega|$ when every outcome is equally likely.
+Pull one bar up and the others shrink to make room, because the five of them share a total of 1.
+
+One draw tells you next to nothing. After 200, each red bar is close to the blue one beside it. A red bar is the share of the draws that a letter got. A **probability** tells you ahead of time what that share will be, if you keep drawing.
 </Step>
 
-<Step title="Sample space, events">
-$\Omega$ ("omega") is the **sample space**: the set of every possible outcome of whatever random thing we're doing. For two dice, $\Omega$ has 36 elements. For a coin flip, $\Omega = \{H, T\}$. For "pick a real number between 0 and 1," $\Omega$ is uncountable, but we'll deal with that later.
+<Step title="Outcomes and events">
+Roll two dice. They can land in 36 ways, from $(1, 1)$ to $(6, 6)$, and with fair dice no way is likelier than another. Six of them add up to 7: $(1, 6)$, $(2, 5)$, $(3, 4)$, $(4, 3)$, $(5, 2)$ and $(6, 1)$. So the chance of a 7 is $6/36$, which is $1/6$.
 
-An **event** is any subset $A \subseteq \Omega$. "Sum is 7" is one event. "First die is even" is another. "Both dice are 1" is an event with one element. "The dice land" is the event $A = \Omega$, which obviously happens with probability 1.
+Each of the 36 ways is an **outcome**. All of them together are the **sample space**, written $\Omega$, a capital omega. "They add up to 7" is an **event**, and an event is any set of outcomes you feel like asking about. When the outcomes are equally likely, its probability is one count divided by another:
 
-The whole game is: pick a sample space, pick events you care about, assign each event a number in $[0, 1]$ that says how likely it is. Probability is just *that*: a rule for handing out numbers to sets.
+$$
+P(A) = \frac{\text{outcomes in } A}{\text{outcomes in } \Omega}
+$$
+
+Your five letters weren't equally likely, so counting won't do there. You add up the chances instead. Before you touched the bars, the chance of drawing a vowel was $P(a) + P(e) = 0.10 + 0.10 = 0.20$.
 </Step>
 
-<Step title="The three axioms (don't be scared)">
-The rule isn't allowed to do whatever it wants. It has to satisfy three constraints:
+<Step title="Three rules">
+You can hand out probabilities any way you like, as long as you keep three rules.
 
-1. **Non-negative.** $P(A) \ge 0$ for every event. No negative probabilities.
-2. **Normalized.** $P(\Omega) = 1$. Something definitely happens.
-3. **Additive on disjoint events.** If $A$ and $B$ can't both happen at once ($A \cap B = \emptyset$), then $P(A \cup B) = P(A) + P(B)$.
+1. No event has a probability below 0.
+2. Something has to happen, so $P(\Omega) = 1$.
+3. If two events can't both happen, the chance that one of them does is the sum of their chances.
 
-That's it. Those three sentences are the entire foundation of probability. Everything else (Bayes' theorem, expectations, the Gaussian, perplexity, the loss curve your language model will climb in module 14) is a consequence of three lines.
+The first two kept your bars above the floor and made them add up to 1. The third is why you could add $P(a)$ and $P(e)$, since one draw is never both. Everything else in this module follows from these, once you let the third one cover endless lists of events too.
 
-(There's a fourth, deeper foundation called *measure theory* that gives this its full mathematical home. For everything you'll ever do with a transformer, those three lines are enough. We mention measure theory so you know the rabbit hole exists. We are not going in.)
+The third rule comes with an "if", and that's the part people forget.
 </Step>
 
 <StepCheck
   id="what-does-probability-measure#inclusion-exclusion-union"
-  title="Add two events that overlap"
-  prompt="P(A ∪ B) = "
+  title="Two events that overlap"
+  prompt="$P(A \cup B)$ ="
   answer={0.8}
   tolerance={0.001}
-  hint="Inclusion-exclusion: $P(A \cup B) = P(A) + P(B) - P(A \cap B)$. The overlap got counted twice when you added the two pieces, so subtract it once."
+  hint="Some outcomes belong to both events. How many times does 0.6 + 0.5 count those?"
+  why="0.6 + 0.5 counts the overlap twice, so you take it away once: 0.6 + 0.5 − 0.3 = 0.8."
+  mistakes={{
+    1.1: "That's 0.6 + 0.5, and no probability is above 1. Part of it was counted twice.",
+    0.5: "You took the overlap away twice. It was counted twice and should count once, so take it away once.",
+    0.3: "That's the chance that both happen. This asks for at least one of them."
+  }}
 >
-The third axiom only handles *disjoint* events. When the two events overlap, you have to subtract the double-count.
+$P(A) = 0.6$ and $P(B) = 0.5$. The chance that both happen is $0.3$.
 
-Given $P(A) = 0.6$, $P(B) = 0.5$, $P(A \cap B) = 0.3$, **what is $P(A \cup B)$?**
+$A \cup B$ is the event that $A$ happens, or $B$ does, or both. What is its probability?
 </StepCheck>
 
-<Step title="A random variable is just a function">
-So far events are subsets of $\Omega$. That makes sense for "is the sum seven?" But to do *math* we want to talk about *the sum* as a number we can add, average, square.
+<Step title="Numbers that depend on luck">
+The dice land as a pair, $(3, 4)$, and you turn the pair into a number, 7. A rule that turns every outcome into a number is called a **random variable**. It's a bad name. The rule is a function, and there's nothing random about it, because $(3, 4)$ gives 7 every time. The luck is in which outcome you hand it.
 
-A **random variable** is a function $X: \Omega \to \mathbb{R}$ that turns each outcome into a number. For the two-dice example, $X = D_1 + D_2$ maps the outcome $(3, 4)$ to the number $7$. $X$ isn't random; it's a deterministic function, but the input is random, so the output ends up random too.
+Random variables get capital letters. If $X$ is the total of the two dice, then $P(X = 7)$ is short for "the probability of all the outcomes where $X$ comes out as 7", and you know that one already. It's $1/6$.
 
-This is the most common notational sleight-of-hand in probability. When we write $P(X = 7)$, we mean $P(\{\omega \in \Omega : X(\omega) = 7\})$, the probability of the *event* "those outcomes for which $X$ spits out 7." The function makes the event invisible. Now you know it's there.
+List every value of $X$ with its probability and you have the **distribution** of $X$. When the values are separate, like 2, 3, 4 and so on up to 12, that list is called a **probability mass function**, or pmf. The five blue bars were one.
 </Step>
 
-<Step title="Pmf and pdf: two shapes, one job">
-Almost every random variable you'll meet in this course is one of two shapes.
+<Step title="When anything in between can happen">
+The bus is due at 8:00. It could come 1 minute late, or 1.5, or 1.4142. This curve says which moments are likely.
 
-**Discrete** $X$ takes values in a countable set, like the integers $\{0, 1, \ldots, 50256\}$ which is *literally* the vocabulary of a GPT-style tokenizer. Its distribution is a **probability mass function** $p_X(x) = P(X = x)$. Non-negative. Sums to 1.
+<GaussianForge client:visible show="area" />
 
-**Continuous** $X$ takes values in $\mathbb{R}$, like the weight of a single parameter in your model. Its distribution is a **probability density function** $f_X(x)$. Non-negative. *Integrates* to 1: $\int_{-\infty}^{\infty} f_X(x)\,dx = 1$. The probability of any single value is exactly zero; you have to ask about an *interval*: $P(a \le X \le b) = \int_a^b f_X(x)\,dx$.
+The yellow area is the chance that the bus comes between the two edges. From 1 minute early to 1 minute late, that's 0.683.
 
-Here is the trap that gets everyone. **$f_X(x)$ is not a probability.** It is a *density*, probability per unit $x$. Densities are allowed to exceed 1. Watch this:
+Squeeze the edges together and the chance goes to 0. The bus will come at some exact moment, but if you name that moment beforehand, to every last decimal, your chance of being right is 0.
+
+The height of the curve didn't go to 0. So what is it? Look at the three numbers under the chart. The area of a strip is its width times its average height, which makes the height a chance divided by a width. Here that's chance per minute.
 </Step>
 
-<Step title="Densities can be huge, they're not probabilities">
-Drag the inflection point of this Gaussian inward to shrink $\sigma$. The peak of the curve climbs straight past $1.0$ (the dashed line). If density *were* probability, that'd be a violation. But it's fine: the curve gets narrower as it gets taller, and the *area* stays at 1.
+<Step title="Density">
+Chance per minute is a **density**, and the curve is a **probability density function**, or pdf. It works like speed. Kilometers per hour isn't a distance until you say for how many hours, and chance per minute isn't a chance until you say for how many minutes.
 
-<GaussianForge client:visible initialMu={0} initialSigma={1} hideStandardize />
+The area under a curve $f$ from $a$ to $b$ has its own notation:
 
-Stop confusing density with probability; that's the entire move. For a pmf, the height of a bar *is* the probability of that value. For a pdf, the height is just a density; only the *area under the curve* is a probability. Two different shapes, two different jobs.
+$$
+P(a \le X \le b) = \int_a^b f(x)\,dx
+$$
+
+The $\int$ is a long S, for sum. It cuts the area into strips, each $f(x)$ high and a tiny $dx$ wide, and adds them all up. You won't have to work one out by hand in this module. Read it as "the area under $f$ from $a$ to $b$" and move on.
+
+The three rules look the same as before. No strip can have a negative area, so $f$ never goes below 0. Something has to happen, so the area under the whole curve is 1.
+
+Nothing in there says how high the curve may go.
 </Step>
+
+<Step title="Higher than 1">
+<GaussianForge client:visible show="peak" />
+
+It gets past 1 easily. At $\sigma = 0.3$ the top is at 1.33, and at $\sigma = 0.2$ it's at 1.99. The area stays at 1 the whole way, so a narrow bell has to be a tall one.
+
+If a probability of 1.99 turned up in your code, you'd have a bug. A density of 1.99 is an ordinary Tuesday. In a pmf the height of a bar is a probability. In a pdf only an area is.
+</Step>
+
+<StepChoice
+  id="what-does-probability-measure#density-of-three"
+  title="A density of 3"
+  single
+  hint="A density is a chance per unit of width. What do you have to know before you can turn it into a chance?"
+  why="Take a strip 0.01 wide around that point. Its area is about 3 × 0.01 = 0.03, and that is a probability."
+>
+At some point $x$, a density has the value 3. What does that tell you?
+
+<Choice why="There is no limit on a density. The area is what has to stay at 1, and a narrow curve needs the height.">Somebody made a mistake, because nothing goes above 1.</Choice>
+<Choice correct>A narrow strip around $x$ has a chance of about 3 times its width.</Choice>
+<Choice why="That reads the height as a chance. The chance of hitting one exact point is 0, however high the curve is there.">The value $x$ comes up 3 times as often as you'd expect.</Choice>
+</StepChoice>
 
 <StepCheck
   id="what-does-probability-measure#normalize-cx-on-0-2"
-  title="Make a pdf valid"
-  prompt="c = "
+  title="A ramp"
+  prompt="$c$ ="
   answer={0.5}
   tolerance={0.001}
-  hint="A valid pdf integrates to 1. So $\int_0^2 c x \,dx = 1$. The integral of $cx$ from 0 to 2 is $c \cdot 2^2 / 2 = 2c$. Set $2c = 1$."
+  hint="Sketch it. It's a triangle that starts at 0 and climbs. How wide is it, how high does it get, and what does the area have to be?"
+  why="The triangle is 2 wide and 2c high, so its area is half of 2 × 2c, which is 2c. That has to be 1."
+  mistakes={{
+    0.25: "2 × 2c is the area of the whole rectangle. The ramp only fills half of it.",
+    1: "Then the ramp climbs to 2, and a triangle 2 wide and 2 high has an area of 2."
+  }}
 >
-Consider $f(x) = c x$ on the interval $[0, 2]$, and $f(x) = 0$ elsewhere. For this to be a valid pdf, the area under the curve has to equal $1$.
-
-**What is $c$?**
+A density is $f(x) = cx$ between 0 and 2, and 0 everywhere else. What does $c$ have to be?
 </StepCheck>
 
-<Step title="The three discrete distributions you'll see forever">
-Three pmfs underlie almost everything that follows in this course. Memorize their *shapes*; you'll meet their names from now until the capstone.
+<StepCheck
+  id="what-does-probability-measure#flat-density-height"
+  title="A flat one"
+  prompt="height ="
+  answer={5}
+  tolerance={0.001}
+  hint="It's a rectangle. You know how wide it is, and you know its area."
+  why="5 × 0.2 = 1. The height is far above 1 and all is well. The chance of landing in the left half is 5 × 0.1 = 0.5."
+  mistakes={{
+    1: "Then the area would be 1 × 0.2 = 0.2, and the other 0.8 of the probability would be missing.",
+    0.2: "That's the width. Height times width has to come to 1."
+  }}
+>
+Another density is flat between 0 and 0.2, and 0 everywhere else. How high is it?
+</StepCheck>
 
-**Bernoulli** $\mathrm{Bern}(p)$ is a single biased coin. $P(X=1) = p$, $P(X=0) = 1-p$. One parameter. The entire universe of binary classification (is this email spam?) is a Bernoulli with $p$ learned by a neural net.
+<Step title="Four you'll keep meeting">
+**Bernoulli.** One yes or no. It's 1 with probability $p$ and 0 with probability $1 - p$. A coin is one, and so is "is this email spam?"
 
-**Categorical** $\mathrm{Cat}(\mathbf{p})$ generalizes Bernoulli to $K$ options. A probability vector $\mathbf{p} = (p_1, \ldots, p_K)$, each $p_k \ge 0$, summing to 1. *The output of a language model at every position is a categorical over the vocabulary.* This is the most important distribution in this course. Drag the bars to set $\mathbf{p}$, then click Drop one; a uniform random number falls onto the cumulative-sum staircase and lands in one of the bins. That is *exactly* how we'll sample tokens from a trained transformer in module 18.
+**Categorical.** One pick from $K$ options, with $K$ chances that add up to 1. The five letters were a categorical with $K = 5$. A language model gives you one of these for every character it is about to write.
 
-<CdfSampler client:visible />
+**Uniform.** No option is likelier than another. With $K$ options each gets $1/K$. On a stretch of the number line it's the flat block you worked out a moment ago.
 
-**Uniform** over $\{1, \ldots, K\}$ is the special case $p_k = 1/K$: perfect ignorance. Every token equally likely. We'll meet it in module 9 as the *maximum-entropy* distribution: the categorical that knows literally nothing.
-</Step>
-
-<Step title="The Gaussian, in three minutes">
-The continuous distribution that shows up everywhere in ML is the **Gaussian** (also called **normal**), parameterized by a mean $\mu$ and a standard deviation $\sigma$:
+**Gaussian**, also called normal. This is the bell. It takes two numbers, $\mu$ (mu) for where the middle is and $\sigma$ (sigma) for how wide it is.
 
 $$
-f(x) \;=\; \frac{1}{\sigma\sqrt{2\pi}} \,\exp\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right).
+f(x) = \frac{1}{\sigma\sqrt{2\pi}}\; e^{-(x - \mu)^2 / 2\sigma^2}
 $$
 
-Two parameters, one shape, *enormous* downstream consequences. Weight initialization draws from a Gaussian. BatchNorm and LayerNorm assume Gaussian-ish activations. The "noise" in stochastic gradient descent is approximately Gaussian by the Central Limit Theorem, which we'll meet two lessons from now.
+Read it from the right. In the middle, where $x = \mu$, the exponent is 0 and $e^0$ is 1. Step away in either direction and the exponent goes negative, so the curve drops. How fast it drops depends on how many $\sigma$ you went. The fraction in front has one job, which is to set the height so that the area is 1.
 
-Drag the red dot horizontally to move $\mu$. Drag the blue dot to widen or narrow $\sigma$. Sample 10k draws and watch the histogram (teal bars) settle onto the curve. The empirical mean $\bar x$ and empirical standard deviation $s$ are how you *estimate* $\mu$ and $\sigma$ from data; they're chasing the true values as the sample grows.
-
-<GaussianForge client:visible initialMu={0.5} initialSigma={1.2} />
-
-We'll come back to this widget in lessons 8.3 and 8.5 to extract more out of it. For now, just notice: changing $\mu$ slides the bell. Changing $\sigma$ squishes or spreads it. The empirical histogram converges on the curve. Three different sentences, one picture.
+About 68% of the area lies within one $\sigma$ of the middle, and about 95% within two. That's where the bus got its 0.683.
 </Step>
 
-<Step title="Where this lands: the transformer view">
-Every line we'll write about probability, expectations, sampling, and likelihood lives inside one of these shapes. The final layer of a GPT-style transformer takes a context and produces a *probability vector* over the vocabulary: a $\mathrm{Cat}(\mathbf{p})$ with $K \approx 50{,}000$. "Sampling a token" is dropping a uniform on the staircase you just played with. "Cross-entropy loss" (module 9) is built on the *log* of that vector. "Temperature" (module 17) is a one-line transform on the same vector before sampling.
+<Step title="In the transformer">
+Give the model some text and it answers with 65 numbers, one for each character that could come next. They're a categorical, so no number is below 0 and together they make 1. They're bars, and you can read a probability straight off the height.
 
-The transformer is huge. The math underneath it is not. The Gaussian shows up when we initialize weights. The categorical shows up at every position of every forward pass. Bernoulli underlies any binary decision. These three distributions, plus the rules from the three axioms, get you to module 18.
+Its weights begin on the other side of this lesson. Before training starts they're drawn from a Gaussian with $\mu = 0$ and $\sigma = 0.02$. Put $\sigma = 0.02$ in the formula and the top of that bell comes out at a density of about 20. Now you know not to report it as a bug.
 
-Next lesson: when two random variables share a world (which is what a *context* is for a language model), how do joint, marginal, and conditional probabilities connect them? Bayes' theorem is the punchline.
+Next come two random things at once. That's where "the next character, given the ones before it" comes from.
 </Step>

@@ -121,7 +121,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
       {
         job: 'Back through the normalizing',
         shaders: ['lnBwd', 'lnBwdParams'],
-        lesson: { slug: 'jacobians-and-chaining', title: 'Jacobians and the Multivariable Chain Rule' },
+        lesson: { slug: 'jacobians-and-chaining', title: 'Jacobians and the chain rule' },
       },
       {
         job: 'Adds up blame that arrives from two sides',
@@ -131,7 +131,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
       {
         job: 'Hands the last of it to the characters and the places',
         shaders: ['embeddingBwdWte', 'embeddingBwdWpe'],
-        lesson: { slug: 'backward-pass-jvp', title: 'loss.backward() is a Vector–Jacobian Product' },
+        lesson: { slug: 'backward-pass-jvp', title: 'Why training runs backward' },
       },
     ],
   },

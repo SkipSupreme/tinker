@@ -1,8 +1,9 @@
 ---
-title: What you can say about a random variable in one number
+title: Mean, variance, covariance
 module: m8-probability
-summary: "Mean, variance, covariance: three summary statistics that capture almost everything we need from a distribution. Weight initialization, BatchNorm, and the noise in stochastic gradient descent all live inside these three numbers."
-estimatedMinutes: 18
+summary: The mean says where a distribution balances, and the variance says how far it spreads. Average enough draws and both of them behave in ways you can predict.
+transformer: "LayerNorm is this lesson done on 64 numbers. It subtracts their mean and divides by their standard deviation, nine times on the way through the model. And the training loss you watch is an average over 2,048 guesses, which is why the line shakes and is still worth reading."
+estimatedMinutes: 21
 order: 3
 prereqs:
   - joint-marginal-conditional
@@ -17,184 +18,203 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
+import CdfSampler from '../../components/demos/CdfSampler.svelte';
 import CovarianceScatter from '../../components/demos/CovarianceScatter.svelte';
 import GaussianForge from '../../components/demos/GaussianForge.svelte';
 
-<Step title="Buy a lottery ticket. What is it worth?">
-A lottery ticket costs \$1. With probability $10^{-7}$ (one in ten million) you win \$1,000,000. Otherwise you win nothing.
+<Step title="Where it balances">
+This time the outcomes are numbers, and their bars stand on a beam.
 
-Almost every individual ticket loses you a dollar. But what's the *average* outcome, weighted by how often each outcome happens? Let $X$ be the net winnings:
+<CdfSampler client:visible show="balance" />
 
-$$
-\mathbb{E}[X] \;=\; \underbrace{10^{-7} \cdot 999{,}999}_{\text{win case}} \;+\; \underbrace{(1 - 10^{-7}) \cdot (-1)}_{\text{lose case}} \;\approx\; -0.9.
-$$
+There's one spot where the beam balances, and the red triangle always finds it. You can find it too. Multiply each value by its chance and add up the results. A tall bar pulls hard, and so does a short one if it's far out.
 
-That number (about minus 90 cents per ticket) is the **expectation** of $X$. Even though you'll almost never see the $-0.9$ outcome on a *single* ticket, it's the right summary of "what happens on average over many tickets."
-
-Expectations are how distributions become single numbers. We're about to see why three of them (mean, variance, covariance) are the *only* statistics the math underneath weight initialization, BatchNorm, and the noise in SGD actually care about.
-</Step>
-
-<Step title="Expectation is a probability-weighted sum">
-For a discrete random variable with pmf $p$, the expectation is just
+That number is the **mean** of $X$. It's also called the expected value, or the **expectation**, and it's written $\mathbb{E}[X]$ or $\mu$.
 
 $$
-\mathbb{E}[X] \;=\; \sum_x x \cdot p(x).
+\mathbb{E}[X] = \sum_x x\,P(X = x)
 $$
 
-Multiply each possible value by its probability; add them up. For a continuous random variable with density $f$, replace the sum with an integral:
-
-$$
-\mathbb{E}[X] \;=\; \int x \, f(x) \, dx.
-$$
-
-Same idea, two notations. The expectation has a name because it shows up everywhere, but at heart it is the same probability-weighted sum every time.
-</Step>
-
-<Step title="Expectation is linear (this saves you constantly)">
-The single most-used fact about expectations:
-
-$$
-\mathbb{E}[a X + b Y] \;=\; a\, \mathbb{E}[X] + b\, \mathbb{E}[Y].
-$$
-
-It does *not* require independence. It does not require anything. Linearity of expectation holds for *every* pair of random variables, including ones that are correlated, including ones where $Y$ is just a copy of $X$. Whenever a calculation has a sum inside an expectation, you can split it.
-
-(A common trap, for later: $\mathbb{E}[XY] = \mathbb{E}[X]\mathbb{E}[Y]$ is the *product* rule, and it only holds under independence. Linearity holds always; multiplicativity does not. Don't confuse the two.)
+"Expected" is a poor word for it. The mean of a fair die is 3.5, and nobody has ever rolled one. It's the average you'd get if you kept rolling.
 </Step>
 
 <StepCheck
   id="summary-in-one-number#expectation-categorical"
-  title="Expectation of a categorical"
-  prompt="E[X] = "
+  title="Find the balance point"
+  prompt="$\mathbb{E}[X]$ ="
   answer={1.3}
   tolerance={0.001}
-  hint="E[X] = 0·0.1 + 1·0.5 + 2·0.4 = 0 + 0.5 + 0.8 = 1.3. Probability-weighted sum."
+  hint="Multiply each value by its own chance. The value 0 adds nothing, however likely it is."
+  why="0 × 0.1 + 1 × 0.5 + 2 × 0.4 = 1.3. X can never be 1.3, and that's fine. It's where the beam balances."
+  mistakes={{
+    1: "That's the plain average of 0, 1 and 2, as if all three were equally likely.",
+    0.433: "You divided by 3 as well. The chances add up to 1, so the averaging is already done."
+  }}
 >
-$X$ is categorical over the values $\{0, 1, 2\}$ with probability vector $(0.1, 0.5, 0.4)$.
-
-**What is $\mathbb{E}[X]$?**
+$X$ is 0, 1 or 2, with chances 0.1, 0.5 and 0.4. What is its mean?
 </StepCheck>
 
-<Step title="Variance: spread, in squared units">
-Two distributions can have the same mean and look completely different. The mean of a coin flip is $0.5$. The mean of "always return $0.5$" is also $0.5$. They are not the same distribution.
+<Step title="What a ticket is worth">
+A lottery ticket costs a dollar. One time in ten million it pays a million dollars, and the rest of the time it pays nothing.
 
-**Variance** measures how much a distribution spreads out around its mean:
+The mean prize is a million divided by ten million, which is 10 cents. Take off the dollar you paid and a ticket is worth minus 90 cents. You will never lose 90 cents on a ticket. The people who sell them by the million make 90 cents on each one, near enough, and they do expect it.
+
+We took the mean of the prize and then subtracted the price. You can always do that with means. They go through sums one piece at a time, even when the pieces depend on each other:
 
 $$
-\mathrm{Var}(X) \;=\; \mathbb{E}\!\left[(X - \mu)^2\right]
-\;=\; \mathbb{E}[X^2] - \mathbb{E}[X]^2.
+\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y]
 $$
 
-The right-hand identity is worth knowing: sometimes the squared form is easier to compute than the centered form. The **standard deviation** $\sigma = \sqrt{\mathrm{Var}(X)}$ has the same units as $X$ itself, which is why we usually report standard deviations to humans and variances to formulas.
+Products aren't as friendly. $\mathbb{E}[XY] = \mathbb{E}[X]\,\mathbb{E}[Y]$ holds when $X$ and $Y$ are independent, and you can't count on it otherwise.
 </Step>
 
-<Step title="Variances add (under independence). Standard deviations don't.">
-Take $X_1, X_2, \ldots, X_n$ independent, each with variance $\sigma^2$. Let $S_n = X_1 + \cdots + X_n$ and $\bar X_n = S_n / n$. Then
+<Step title="How far it spreads">
+<CdfSampler client:visible show="spread" />
+
+The widest you can make it is half the chance on 0 and half on 4. The narrowest is everything on 2. The beam balances at 2 both times, so the mean can't tell them apart.
+
+To measure the spread, start with how far each value is from the mean. If you average those distances you get 0 every time, because the ones on the left cancel the ones on the right. That's what balancing is. So square them first, and then average. That gives you the **variance**, and its square root is the **standard deviation**, $\sigma$.
 
 $$
-\mathrm{Var}(S_n) = n \sigma^2, \qquad \mathrm{Var}(\bar X_n) = \frac{\sigma^2}{n}.
+\begin{aligned}
+\mathrm{Var}(X) &= \mathbb{E}\big[(X - \mu)^2\big] \\[2pt]
+\sigma &= \sqrt{\mathrm{Var}(X)}
+\end{aligned}
 $$
 
-The first formula is *why* neural-network weight initialization scales by $1 / \sqrt{\text{fan-in}}$: when $n$ inputs each contribute a Gaussian unit of noise, the *variance* of the sum scales with $n$, so its standard deviation scales with $\sqrt{n}$. Dividing by $\sqrt{n}$ keeps the *signal's variance* roughly constant from layer to layer. That single fact (variances add under independence) is the entire derivation of He/Xavier initialization, which we'll re-derive carefully in module 13.
+The square root is there for the units. If $X$ is in minutes, its variance is in square minutes, and nobody knows what those are. Its standard deviation is in minutes again. For a Gaussian it's the same $\sigma$ that sets the width of the bell.
 
-The second formula is the reason averages over more samples are *tighter* estimates. Quadruple your sample size, you halve your error bar.
+Multiply out the square, take the mean one piece at a time, and you get a shortcut: $\mathrm{Var}(X) = \mathbb{E}[X^2] - \mu^2$.
 </Step>
 
 <StepCheck
   id="summary-in-one-number#variance-bernoulli-p-0-3"
-  title="Variance of a Bernoulli"
-  prompt="Var(X) = "
+  title="The spread of a coin"
+  prompt="$\mathrm{Var}(X)$ ="
   answer={0.21}
   tolerance={0.001}
-  hint="For Bern(p): E[X] = p, E[X²] = p (since X² = X when X ∈ {0,1}). So Var(X) = p - p² = p(1-p) = 0.3·0.7 = 0.21."
+  hint="Its mean is 0.3. How far from that is 1, and how far is 0? Square both distances, then weigh each one by its chance."
+  why="0.3 × 0.7² + 0.7 × 0.3² = 0.147 + 0.063 = 0.21. For any Bernoulli it comes to p(1 − p)."
+  mistakes={{
+    0.3: "That's the mean. The variance is the average squared distance from it.",
+    0.458: "That's the standard deviation. The variance is what you had before the square root."
+  }}
 >
-Let $X \sim \mathrm{Bern}(0.3)$.
-
-**What is $\mathrm{Var}(X)$?**
+$X$ is a Bernoulli with $p = 0.3$, so it's 1 with chance 0.3 and 0 with chance 0.7. What is its variance?
 </StepCheck>
 
-<Step title="Covariance: how two variables co-vary">
-Variance is one variable's spread. **Covariance** generalizes to two:
+<Step title="Keep rolling">
+Roll one die ten thousand times and write down the average after every roll.
 
-$$
-\mathrm{Cov}(X, Y) \;=\; \mathbb{E}\!\left[(X - \mu_X)(Y - \mu_Y)\right].
-$$
+<GaussianForge client:visible show="settle" />
 
-Positive covariance means "when $X$ is above its mean, $Y$ tends to be too." Negative covariance means "when $X$ is high, $Y$ tends to be low." Zero covariance means *no linear association*, though it does *not* mean independence; nonlinear relationships can have zero covariance.
+At the left end anything goes. At the right end the average is within a few hundredths of 3.5, and it gets there every time you start again. This is the **law of large numbers**. The average of many independent draws closes in on the mean.
 
-Notice the symmetric structure with variance: $\mathrm{Var}(X) = \mathrm{Cov}(X, X)$. They are the same operation; variance is just covariance with itself.
+It closes in at a steady rate. The typical miss is 1.71 after one roll, 0.54 after ten and 0.17 after a hundred. A hundred times as many rolls make the miss ten times smaller. The yellow funnel reaches two typical misses to each side. Pick any point along the way, and there's about a 95% chance that the average is inside.
 </Step>
 
-<Step title="Covariance is a dot product of centered data (pay attention here)">
-Here's the surprise. Given $n$ paired observations $\{(x_i, y_i)\}_{i=1}^n$, define the centered vectors $\tilde x = (x_1 - \bar x, \ldots, x_n - \bar x)$ and $\tilde y$ likewise. Then the sample covariance is
+<Step title="Why it's a square root">
+When you add independent things, their variances add:
 
 $$
-\widehat{\mathrm{Cov}}(X, Y) \;=\; \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar x)(y_i - \bar y) \;=\; \frac{1}{n-1} \langle \tilde x, \tilde y \rangle.
+\mathrm{Var}(X + Y) = \mathrm{Var}(X) + \mathrm{Var}(Y)
 $$
 
-Covariance is *literally* a dot product. The same operation you spent a whole module on in module 7. The "similarity" interpretation of the dot product, "do these two vectors point the same way?", is exactly the covariance question, "do these two variables tend to move together?"
+Standard deviations don't. Add an error of about 3 to an independent error of about 4 and the total is off by about 5, because $9 + 16 = 25$. That's Pythagoras, and it isn't an accident. In module 7 you'd have said that the two errors are at right angles.
 
-The sister identity is just as good. **Correlation** $r$ (the Pearson coefficient) is the cosine of the angle between $\tilde x$ and $\tilde y$:
+So the sum of $n$ rolls has $n$ times the variance of one, and its standard deviation is $\sqrt{n}$ times as big. The average is that sum divided by $n$, which leaves
 
 $$
-r \;=\; \frac{\mathrm{Cov}(X, Y)}{\sigma_X \, \sigma_Y} \;=\; \cos \theta(\tilde x, \tilde y).
+\text{typical miss} = \frac{\sqrt{n}\,\sigma}{n} = \frac{\sigma}{\sqrt{n}}
 $$
 
-So $r$ lives in $[-1, +1]$, by the Cauchy–Schwarz inequality you already know.
+This is good news and bad news. More data always helps, and it helps less and less.
 </Step>
 
-<Step title="Drag points; watch r move">
-Drag the red points into a straight diagonal. Watch $r$ approach $+1$. Drag them into a perpendicular line. Watch $r$ approach $0$. Drag them into the opposite diagonal. Watch $r$ approach $-1$.
+<StepCheck
+  id="summary-in-one-number#rolls-to-halve-the-miss"
+  title="Half the miss"
+  prompt="rolls ="
+  answer={400}
+  tolerance={0}
+  hint="The number of rolls is under a square root. What do you have to do to n so that its square root doubles?"
+  why="The square root of 400 is 20, twice the square root of 100. Half the miss costs four times the rolls."
+  mistakes={{
+    200: "Twice the rolls only divides the miss by 1.41, which is the square root of 2. That gets you to 0.12.",
+    10000: "That's a hundred times the rolls, and it makes the miss ten times smaller. You only need two."
+  }}
+>
+After 100 rolls of a die, the average is typically off by 0.17. How many rolls does it take to cut that in half?
+</StepCheck>
+
+<Step title="Averages make bells">
+<GaussianForge client:visible show="dice" />
+
+One die is flat. Two make a triangle. By five or so the bars and the red curve are hard to tell apart, and the red curve is a Gaussian with the same mean and the same standard deviation.
+
+There's nothing special about dice. Average enough independent draws of almost anything and you get a bell. This is the **central limit theorem**, and it's the reason the Gaussian is everywhere. Whenever something is the sum of a lot of small independent pushes, it comes out looking like one.
+
+Two warnings. It's the averages that turn into a bell. The die itself is as flat as it ever was. And "almost anything" leaves out things like fortunes, where one draw can outweigh all the others put together.
+</Step>
+
+<Step title="Two at a time">
+Now every draw is a pair of numbers, so it's a point.
 
 <CovarianceScatter client:visible />
 
-The coral arrows from the teal centroid *are* the centered vectors $\tilde x_i, \tilde y_i$ as 2D displacements. The number $\mathrm{Cov}(X, Y)$ is the running average of the products of their $x$-component and $y$-component. The number $r$ is the cosine of the angle between $\tilde x$ and $\tilde y$ viewed as vectors in $\mathbb{R}^n$. Two ways of looking at the same arithmetic.
+Each box reaches from the average point to one of yours. If the point is above average both ways, or below average both ways, its box counts as positive. Above in one and below in the other makes it negative. The average box is the **covariance**:
+
+$$
+\mathrm{Cov}(X, Y) = \frac{1}{n}\sum_i (x_i - \bar x)(y_i - \bar y)
+$$
+
+A bar on top means the average of the data, so $\bar x$ is the average of the $x$'s.
+
+Covariance has awkward units. Switch $x$ from meters to centimeters and it gets a hundred times bigger, though nothing happened to the points. Divide it by both standard deviations and the units are gone. What's left is the **correlation**, $r$, and it's always between $-1$ and $1$.
 </Step>
 
-<Step title="Sample versus population: what changes when you only have data">
-So far the formulas have been about the *population*, the underlying distribution, with $\mu$ and $\sigma$ and a known pmf. In practice you have a sample: $n$ data points, period.
-
-The natural estimators are
+<Step title="An old friend">
+Why can't $r$ get past 1? Write the $x$ distances from the average as one list and the $y$ distances as another. The covariance is the dot product of the two lists, divided by $n$. And $r$ is the dot product divided by both lengths, which in module 7 was the cosine of the angle between them.
 
 $$
-\bar x \;=\; \frac{1}{n}\sum_{i=1}^n x_i, \qquad s^2 \;=\; \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar x)^2.
+r = \frac{\mathrm{Cov}(X, Y)}{\sigma_X\,\sigma_Y} = \cos\theta
 $$
 
-The sample mean estimates $\mu$. The sample variance estimates $\sigma^2$. The reason the variance denominator is $n - 1$ rather than $n$ is "Bessel's correction": by using $\bar x$ instead of the (unknown) true $\mu$, we've eaten one degree of freedom, and dividing by $n - 1$ makes the estimator unbiased. We'll come back to this when we derive MLE for a Gaussian in the next lesson; the *maximum-likelihood* estimator of variance divides by $n$ and is biased.
+When the lists point the same way, $r$ is 1. At right angles it's 0.
+
+Go back and press "arch". There $r$ is exactly 0, and nobody would call those points unrelated. Then press "one far away". Seven points huddle together with no direction at all, the eighth sits far off, and $r$ is 0.96. Drag that one point back to the others and see what's left of it.
+
+So look at the points before you believe the number.
 </Step>
 
-<Step title="The law of large numbers, in one line">
-Sample averages converge to the true mean as the sample grows:
+<StepChoice
+  id="summary-in-one-number#r-of-zero"
+  title="When r is 0"
+  single
+  hint="Think of the arch. What did r miss?"
+  why="The arch has a perfect pattern and an r of 0. One half of it goes up, the other half comes down, and the boxes cancel."
+>
+Somebody measures two things, works out the correlation and gets $r = 0$. What do you know?
 
-$$
-\bar X_n \;\xrightarrow{n \to \infty}\; \mathbb{E}[X].
-$$
+<Choice why="Independent things do have a correlation of 0, but it doesn't work backward. In the arch, x told you exactly where y was.">The two things have nothing to do with each other.</Choice>
+<Choice correct>There's no straight-line trend. There could be some other pattern.</Choice>
+<Choice why="r doesn't know about that. The arch has an r of 0 and it's anything but even.">The points are scattered evenly in every direction.</Choice>
+</StepChoice>
 
-Roll the same die 10 times; $\bar x$ might be 2.7. Roll it 10,000 times; $\bar x$ will be very close to 3.5. The LLN is what makes empirical estimation work at all.
+<Step title="n or n − 1?">
+With dice you know the chances. With real data you don't, so you work out the mean and the variance from the data you've got.
 
-Use the Gaussian widget below to see it. Pick a $\mu$ and $\sigma$. Click "Sample 10k." Watch the empirical mean $\bar x$ and empirical standard deviation $s$ in the readout converge on the true values you set.
+There's a catch. You measure the spread around the average of those same points, and points are always a little closer to their own average than to the true mean. So the variance comes out slightly too small. Dividing by $n - 1$ in place of $n$ makes up for it.
 
-<GaussianForge client:visible initialMu={-1} initialSigma={1.5} hideStandardize />
+You'll run into both, because the libraries don't agree. `np.var` divides by $n$. `torch.var` and `np.cov` divide by $n - 1$. With 8 points that's a difference of 14%, and with a few thousand you'd never notice. Tinker divides by $n$ everywhere, and so does LayerNorm. For $r$ it makes no difference, since it cancels.
 </Step>
 
-<Step title="The central limit theorem, in one line">
-Take any distribution with a finite variance (*any* distribution). Average $n$ i.i.d. draws from it. As $n$ grows, the distribution of the (properly scaled) sample mean approaches a Gaussian:
+<Step title="In the transformer">
+Each of the model's four blocks has two halves, and there's a LayerNorm in front of every half and one more at the end. That's nine. Each time, it takes the 64 numbers that belong to one character, subtracts their mean and divides by their standard deviation. Whatever came before, the next part gets numbers of a sensible size.
 
-$$
-\frac{\bar X_n - \mu}{\sigma / \sqrt{n}} \;\xrightarrow{d}\; \mathcal{N}(0, 1).
-$$
+The rule that variances add is what decides how big the first weights should be. Module 13 is about that.
 
-This is the **central limit theorem** (CLT). It is the reason error bars in physics, the noise in stochastic gradient descent, and the histogram of "average of a hundred rolls" all look Gaussian, regardless of what they started as. Sums and averages of many independent things forget their individual shape.
-
-(Big caveat: the CLT is about *averages*, not individual data points. Token frequencies, file sizes, incomes: those are not Gaussian. Tradeoff intuition built on the CLT often does not transfer; we'll see this trip up loss-curve interpretations in module 13.)
-
-We are not going to use the CLT to do confidence intervals; those are out of scope. We mention it because every "noise is Gaussian" sentence in the rest of this course derives from this one line.
-</Step>
-
-<Step title="Where this lands: three numbers, used everywhere">
-$\mathbb{E}[X]$ is in every loss function: the loss we minimize is the *expectation* of the per-example NLL.
-$\mathrm{Var}(X)$ is in every weight initializer: the unit-variance rule keeps signal-flow predictable.
-$\mathrm{Cov}(X, Y)$ is in every BatchNorm / LayerNorm: both compute a mean and subtract; both compute a variance and divide.
-
-The transformer is doing one of these three things on almost every line. Next lesson: how *all of statistical learning* (every loss, every "train this thing to fit data" command) is one principle, applied over and over. Maximum likelihood. That's the next stop.
+And the loss is an average. Every training step makes 2,048 guesses, from 32 pieces of text with 64 characters each, and reports the mean. It's a sample, so the line on the chart shakes. By how much? $\sigma/\sqrt{2048}$ is a rough guide and no more than that, because neighbors in a text aren't independent of each other. You know that from the pairs.
 </Step>

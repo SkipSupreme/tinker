@@ -1,8 +1,9 @@
 ---
 title: Perplexity and the floor of English
 module: m9-information-theory
-summary: Perplexity is cross-entropy on a branching-factor scale. Shannon (1951) bounded English at about 1.0 to 1.3 bits per character, a hard floor the m18 capstone's training curve approaches but cannot break.
-estimatedMinutes: 14
+summary: Claude Shannon measured English by having people guess it one letter at a time. Perplexity puts your model on the same scale, as a number of equally likely choices.
+transformer: "Before training, the model is as unsure as a 65-sided die. After 2,000 steps its perplexity on text it has never seen is about 6, so it's down to an ordinary one. That's 1.79 nats or 2.58 bits a character. For a person guessing English it's 1.3 bits a letter or less."
+estimatedMinutes: 18
 order: 4
 prereqs:
   - why-classifiers-have-softmax
@@ -11,166 +12,154 @@ conceptsCovered:
   - perplexity-vs-loss-table
   - bpc-vs-nats
   - entropy-of-english
-  - mutual-information-preview
-  - scope-of-shannon-in-ml
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import PerplexityDial from '../../components/demos/PerplexityDial.svelte';
 import EntropyOfEnglishGame from '../../components/demos/EntropyOfEnglishGame.svelte';
 import UnitConvertor from '../../components/demos/UnitConvertor.svelte';
 
-<Step title="val loss 1.5: what does that even mean?">
-You'll be staring at training-loss numbers for the rest of this course. Two facts about them make life confusing:
+<Step title="Guess the next letter">
+How much surprise is there in a letter of English? You can't use the formula, because nobody has a table with the chances in it. In 1951 Claude Shannon found a way around that. Anybody who speaks English carries those chances around in their head, so you can let them guess.
 
-1. The value is in *some* unit (nats, bits, bits-per-character), and papers report different ones without warning.
-2. The "good" range depends on the vocabulary size, the task, and the corpus.
+<EntropyOfEnglishGame client:visible />
 
-We need a unit-free way to read these numbers. The standard one is **perplexity**, and it has a beautiful interpretation that maps the loss to a single intuitive question: "how confused is the model, on average, about the next token?"
+The sentence is from Shannon's paper. It's all capitals with no punctuation, so there are 27 symbols, the 26 letters and the space.
+
+You'll have noticed that the first letter of a word takes some work, and that halfway through a long one you hardly have to think. The guesser in 1951 needed 15 tries for the R of REVERSE and 17 for the V, and still got 23 of these 35 on the first try.
 </Step>
 
-<Step title="Perplexity is the cross-entropy, exponentiated">
-The definition:
+<Step title="The twin">
+Say that guesser has an identical twin, who would make exactly the same guesses. Then Shannon doesn't have to send the twin any letters. The numbers will do. For 1, 1, 1, 5, the twin takes the first guess, the first, the first and the fifth, and has THER.
+
+So the numbers hold everything the letters do. But most of them are 1s, which makes them far less surprising. Their entropy is an upper limit for the entropy of English, and that's the number behind the bars in the game. (With only 35 letters, don't take yours to heart.)
+
+Then Shannon tried it with the 100 letters before each one there to read. That got 80 out of 100 right on the first try, and the answer came out at **between 0.6 and 1.3 bits a letter**. The twin gives you the 1.3, and the 0.6 takes another argument.
+
+With 27 symbols and no idea at all, it would be $\log_2 27 = 4.75$ bits. English uses about a quarter of that, at most.
+</Step>
+
+<Step title="Your model plays">
+A model can play too. It's even easier to score, because it tells you its chances and you don't have to count guesses.
+
+<PerplexityDial client:visible />
+
+This is the model we trained for the end of the course, and these are its real numbers. The line is from The Tempest. It wasn't in the text the model trained on.
+
+It gets stuck where you did. The first letter of a word is expensive, and the `r` of *rich* most of all, with a chance of less than 1 in 100. Once it has read `somethi`, the `n` and the `g` cost it next to nothing.
+</Step>
+
+<Step title="Perplexity">
+The boxes turn an average into something you can picture. A model with $K$ equally likely choices gives each of them $\frac{1}{K}$, and pays $\ln K$ nats every time. Turn that around. Take any loss, raise $e$ to it, and you get the number of choices that would have cost the same:
 
 $$
-\mathrm{PPL}(Q) \;=\; \exp\!\bigl(H(P, Q)\bigr).
+\text{perplexity} = e^{\text{loss}}
 $$
 
-Or equivalently, $\mathrm{PPL}(Q) = b^{H_b(P, Q)}$ for any base $b$ (bits, nats, bans, doesn't matter, because $b^{\log_b x} = x$). **Perplexity is base-invariant**. Two papers reporting different units for the loss can be compared by exponentiating each into the same perplexity scale.
+On that whole line the average was 1.55 nats, and $e^{1.55}$ is 4.7. So the model was as unsure as if it had 4.7 equally likely characters to pick from every time.
 
-The widget below lets you play with this conversion. Type `1.5` into the input box and pick `nats`: the perplexity readout will display $e^{1.5} \approx 4.48$. Switch the input to `bits` and try the same number; you get a different perplexity, because 1.5 bits is a *bigger* loss than 1.5 nats. Hit "tiny-shakespeare val" to see the capstone's settled-state loss.
+That's for a loss in nats. If yours is in bits, use 2 instead of $e$ and you get the same perplexity. It counts choices, and choices don't care which ruler you used.
 
-<UnitConvertor client:visible initialValue={1.5} initialUnit="nats" />
+They do care what you're choosing. A model that guesses whole words has far more to choose from than one that guesses letters, so never compare those two.
 </Step>
 
 <StepCheck
   id="perplexity-and-floor-of-english#ppl-uniform-27"
-  title="Uniform on 27 symbols"
-  prompt="PPL = "
+  title="No idea"
+  prompt="perplexity ="
   answer={27}
   tolerance={0.1}
-  hint="Cross-entropy of ln 27 nats means PPL = exp(ln 27) = 27. The uniform on K outcomes is the maximum-entropy distribution; its perplexity equals K."
+  hint="How many equally likely choices does it have?"
+  why="Its loss is $\ln 27$ nats, and $e^{\ln 27}$ is 27. You didn't need to work that out, because that's what the number means."
+  mistakes={{
+    3.296: "That's the loss in nats, $\\ln 27$. Perplexity takes it back out of the log.",
+    4.755: "That's the loss in bits, $\\log_2 27$. Perplexity takes it back out of the log.",
+  }}
 >
-A character-level model produces a uniform distribution over the 26 letters plus space ($K = 27$). Its cross-entropy is $\ln 27$ nats per token.
-
-**What is its perplexity?**
+A model knows nothing about English and gives all 27 symbols the same chance. What's its perplexity?
 </StepCheck>
-
-<Step title="Perplexity is the effective branching factor">
-A uniform model over $K$ outcomes has perplexity exactly $K$. So if a real model has perplexity $35$, it's "as uncertain as a uniform over 35 options." If its perplexity is $4$, it's "as uncertain as a fair die with 4 faces," even if the actual vocab has 50,000 entries.
-
-This is the **effective branching factor** interpretation, and it is the single best mental model of perplexity. The widget below: a Shakespeare prefix with 10 candidate completions. Drag probability mass onto candidates. Watch the perplexity readout, and watch the orange "die" resize; its diameter scales with perplexity.
-
-<PerplexityDial client:visible />
-
-Try this experiment. Make the distribution uniform: perplexity = 10. Concentrate all mass on one candidate: perplexity → 1. Concentrate on two equally: perplexity = 2. The die diameter is reporting the same information your brain already understands: how many ways the model is still hedging.
-
-Press **Reveal truth**. The true continuation gets a red bar. Now the *NLL on that token* is shown: it's the negative log of the probability you put on the truth. Try making the model "confident on truth" with the button: PPL stays in the 4–5 range *but* the NLL drops sharply because you concentrated on the right answer. Two related numbers, two slightly different stories.
-</Step>
 
 <StepCheck
   id="perplexity-and-floor-of-english#bpc-4-to-ppl"
-  title="Bits per char to perplexity"
-  prompt="PPL = "
+  title="From bits"
+  prompt="perplexity ="
   answer={16}
   tolerance={0.1}
-  hint="PPL = 2^(bpc) = 2^4 = 16."
+  hint="Look at the unit. Which number do you raise to the power of 4?"
+  why="It's in bits, so it's $2^4 = 16$. In nats the same loss is 2.77, and $e^{2.77}$ is 16 again."
+  mistakes={{
+    54.6: "That's $e^4$, which would be right for 4 nats. This loss is in bits.",
+    8: "That's $2 \\times 4$. You want 2 to the power of 4.",
+  }}
 >
-A character-level language model achieves $4.0$ bits per character on a corpus.
-
-**What is its perplexity?**
+A model's loss is 4 bits per character. What's its perplexity?
 </StepCheck>
 
-<Step title="Perplexity as a geometric mean">
-There's a second derivation of perplexity worth knowing. Starting from $\mathrm{PPL} = \exp(-\frac{1}{N}\sum_i \log Q(x_i))$, apply $\exp(\frac{1}{N}\sum) = (\prod)^{1/N}$:
+<StepCheck
+  id="perplexity-and-floor-of-english#one-half-and-one-eighth"
+  title="Two letters"
+  prompt="perplexity ="
+  answer={4}
+  hint="Average the two surprises first, and only then turn them into choices. Bits are easiest here."
+  why="The surprises are 1 bit and 3 bits. They average 2 bits, and $2^2 = 4$. Two rounds of 4 choices are as hard as 2 choices and then 8, because $4 \times 4 = 2 \times 8$."
+  mistakes={{
+    5: "That averages 2 choices and 8 choices. It's the surprises that you average, and then you turn the result into choices.",
+    3.2: "That averages the two chances and flips the result over. Average the surprises instead.",
+    16: "That's for the two letters together. Perplexity is per letter.",
+  }}
+>
+A model reads two letters. It gave the first a chance of $\frac{1}{2}$ and the second $\frac{1}{8}$. What's its perplexity over the two?
+</StepCheck>
 
-$$
-\mathrm{PPL}(Q) \;=\; \left(\prod_{i=1}^{N} \frac{1}{Q(x_i)}\right)^{1/N}.
-$$
+<Step title="People and models on one ruler">
+Now you can put your model next to a person.
 
-The geometric mean of $1 / Q(x_i)$, one over the probability your model assigned to each actually-observed token. If the model gave probability $0.25$ to every observed token, perplexity is $1 / 0.25 = 4$, exactly. Hence "effective branching factor": you can imagine the model rolling a 4-sided die at every position.
+<UnitConvertor client:visible show="loss" />
 
-Why geometric mean rather than arithmetic? Because cross-entropy averages *logs*, and exponentiating undoes the average multiplicatively. This is the right way to combine "how surprised was the model at each token" into one summary number.
-</Step>
+On text it has never seen, our model ends at 1.79 nats, which is 2.58 bits, or 6 choices. English is at 0.6 to 1.3 bits. That's 0.42 to 0.90 nats, or somewhere between 1.5 and 2.5 choices.
 
-<Step title="Shannon 1951: printed English is between 0.6 and 1.3 bits per character">
-In 1951, Claude Shannon ran an experiment that is still the canonical reference for the entropy of natural language. He had a human (his wife Mary Shannon, by some reports) read short passages of English text one character at a time. At each character, before revealing it, she would guess. He recorded *how many guesses it took*.
-
-From the distribution of guess-ranks, Shannon derived rigorous upper and lower bounds on the entropy:
-
-$$
-H_{\text{English}} \;\in\; [\,0.6, 1.3\,] \text{ bits per character.}
-$$
-
-Cover and King (1978) refined this to about $1.25$ bpc using a gambling-based estimator. Brown et al. (1992) used a trigram model to *upper-bound* it at $1.75$ bpc. Modern neural language models report below $1.0$ bpc on specific benchmarks like enwik8.
-
-The headline number, "English has about 1 bit per character of irreducible information," is consistent with all of these. It is a *zone*, not a precise value, but the zone is real and it has consequences. No character-level LM can ever push its bpc below this floor. The remaining slack between any model's bpc and Shannon's floor *is* the room left for the model to improve.
-</Step>
-
-<Step title="Do Shannon's experiment yourself">
-You're about to predict Shakespearean English one character at a time. The first 12 characters are revealed as a hint. After that, you type your guess for the next character; if right, you advance; if wrong, you keep guessing on the *same* character. The widget tracks your average guesses-per-character and converts that into an implied bits-per-character.
-
-<EntropyOfEnglishGame client:visible />
-
-Play through 20–30 characters. Your implied bpc will land somewhere between 0.5 and 3.0 bpc depending on how well you know Shakespeare and how much context you've built up. Function-word completions ("th", "an", "of") will take one guess; the openings of content words will take more. Either way: you have now personally measured a bound on the entropy of English. Shannon would be pleased.
+Leave the units off and you'd see 1.79 next to 1.3 and think it was close. In bits it's 2.58 against 1.3, about twice as much. The first version of this course got that wrong and announced that the model had beaten English. It hadn't.
 </Step>
 
 <StepCheck
   id="perplexity-and-floor-of-english#nll-1-5-to-bpc"
-  title="Convert val NLL to bpc"
-  prompt="bpc ≈ "
+  title="Before you compare"
+  prompt="bits ="
   answer={2.164}
-  tolerance={0.02}
-  hint="bpc = nats / ln(2). 1.5 / ln(2) = 1.5 / 0.693 ≈ 2.164 bits/char."
+  tolerance={0.01}
+  hint="A bit is the shorter one. So will you need more of them than 1.5, or fewer?"
+  why="One bit is 0.693 nats, and $1.5 \div 0.693$ is 2.164. Still well above 1.3."
+  mistakes={{
+    1.04: "That multiplies by 0.693. A bit is shorter than a nat, so you need more of them. Divide.",
+    4.482: "That's the perplexity, $e^{1.5}$. The question asks for bits.",
+  }}
 >
-A tiny transformer trained on tiny-shakespeare reaches val NLL $= 1.5$ nats/char.
-
-**What is this in bits per character?**
+A bigger model gets its loss down to 1.5 nats per character. How many bits is that, to two decimals?
 </StepCheck>
 
-<Step title="The m18 capstone, in perplexity terms">
-Here is the most important number in this entire module. The tiny-shakespeare corpus uses a 65-character vocabulary. At initialization, a random transformer has cross-entropy $\approx \ln 65 \approx 4.17$ nats, perplexity $\approx 65$, "uniform-random over the vocab." After a few minutes of training on consumer-grade WebGPU, the val loss settles around $1.5$ nats, perplexity $\approx 4.5$, $\approx 2.16$ bpc.
+<Step title="What the floor is, and what it isn't">
+The entropy of a text is the green part of the bar from two lessons ago. On text it hasn't seen, no model gets below that on average, however big it is.
 
-Shannon's floor for English is about $1.0$–$1.3$ bpc.
+But Shannon's band isn't the floor for *your* model. Its text has 65 symbols, with capitals, punctuation and line breaks, so there's more to get wrong. It's also Shakespeare, and Shannon's guesser was reading a biography of Thomas Jefferson. Nobody knows exactly where the floor for tiny Shakespeare is.
 
-So the m18 capstone, run end-to-end in your browser, will settle about $0.9$ bpc above the language's intrinsic floor. That gap is what scale, depth, attention quality, and more data would buy. The training curve isn't a slog toward zero; it's a sprint toward a known finish line, and you'll cover most of the distance in the first few minutes.
+What the band does tell you is how far knowing a language gets you. Somebody who has read English all their life is down to fewer than 3 choices a letter. Your model starts from nothing, reads for a minute or two, and gets to 6.
 
-Every val-loss number you'll see for the rest of the course is a cross-entropy in disguise. Perplexity is the same number on the branching-factor scale. The floor it cannot pass is the entropy of the language itself.
+There's one way to go below the floor, and it's cheating. A model that knows its training text by heart can have a loss close to 0 there. So the loss to look at is the one on text it has never seen, and module 13 is about keeping the two apart.
 </Step>
 
-<Step title="Mutual information: a one-paragraph preview">
-We won't develop it here, but you'll see it in modules 14 and 16:
+<StepChoice
+  id="perplexity-and-floor-of-english#beats-shannon"
+  title="Better than people?"
+  single
+  hint="Read the number out loud. Which word is missing?"
+  why="If it's nats, 1.1 is really 1.59 bits, and nobody has beaten anything. After that, ask which text it was measured on, and how many symbols it had."
+>
+Somebody shows you a model that reads English letter by letter. "Our loss is 1.1," they say. "Shannon got 1.3, so we beat people." What's the first thing to ask?
 
-$$
-I(X; Y) \;=\; H(X) \;-\; H(X \mid Y).
-$$
-
-In words: how much does knowing $Y$ reduce your uncertainty about $X$? Mutual information is non-zero whenever $X$ and $Y$ have *any* statistical dependence, not just linear correlation, but any pattern at all. It shows up as the right objective for representation learning (InfoNCE, contrastive losses) and as a deep way to think about what attention is doing (m15).
-
-Worth knowing the name and the one-sentence intuition. Save the derivations for where they cash in.
-</Step>
-
-<Step title="What we did not cover, and why">
-Information theory is a huge field. We've covered exactly the pieces that load-bear in modern ML:
-
-- **Entropy.** What every loss curve is measuring against.
-- **Cross-entropy and KL.** What every loss function *is*, plus the asymmetry trap.
-- **The one-hot collapse and softmax-plus-NLL gradient.** Why every classifier looks the way it does.
-- **Perplexity.** Unit-free reporting of the same loss.
-- **The Shannon floor.** Where your training curve is racing to.
-
-What we skipped, and what to read if you want it:
-
-- **Source coding (Huffman, arithmetic coding).** MacKay Ch. 4–5 is the gold standard. Beautiful; not load-bearing for transformers.
-- **Channel coding (Shannon-Hartley, Shannon's noisy-channel theorem).** Cover & Thomas Ch. 7. The thing information theory was invented for; doesn't enter modern ML training.
-- **Rate-distortion theory.** Cover & Thomas Ch. 10. Comes up in compressive sensing and some image models; not central.
-
-This module is module 9 of 18 in a course about training transformers. We covered the parts that ship. The rest is excellent and waiting for you when you want a longer rabbit hole.
-</Step>
-
-<Step title="Where this lands: the end of Arc 1">
-Cross-entropy is the loss; perplexity is that loss exponentiated. The reason GPT-style models end in softmax-then-NLL traces directly back to the one-hot collapse from lesson 9.3. When the m18 capstone's training run plateaus near val NLL $\approx 1.5$, the floor it's approaching is the entropy of Shakespearean English itself, a number Shannon first measured in 1951.
-
-That's the end of Arc 1: the prerequisite math. From here, Arc 2 starts: optimization, neural networks, backpropagation, and training dynamics. Every loss function in those modules is a cross-entropy. Every gradient on a final-layer logit is $q - p$. Every "perplexity 4.5" in module 18 is the exponential of an average surprise. The names will change as we walk forward; the math you just learned will not.
-</Step>
+<Choice why="That tells you what it cost to train. It doesn't change what the 1.1 means.">How many parameters it has</Choice>
+<Choice correct>Whether that's bits or nats</Choice>
+<Choice why="They'd have to know the unit to tell you. It's 3.0 if the loss is in nats and 2.1 if it's in bits.">What its perplexity is</Choice>
+</StepChoice>

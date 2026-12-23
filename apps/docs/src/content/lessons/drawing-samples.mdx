@@ -1,8 +1,9 @@
 ---
-title: Drawing samples (and what could possibly go wrong)
+title: Drawing samples
 module: m8-probability
-summary: torch.multinomial isn't magic. It's six lines of JavaScript. Once you can sample from a categorical, you can sample from a trained language model, and controlling generation is just settings on top of those six lines.
-estimatedMinutes: 14
+summary: Let a ball roll into a staircase and you can draw from any list of chances. It takes a few lines of code, it's how a language model writes, and a seed makes it do the same thing twice.
+transformer: "The capstone picks every character this way. It sorts the 65 chances, likeliest first, and adds them up until the total passes a random number. The seed you type decides that number, along with the starting weights and which parts of Shakespeare the model reads."
+estimatedMinutes: 17
 order: 5
 prereqs:
   - maximum-likelihood-fits-the-data
@@ -15,159 +16,178 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import CdfSampler from '../../components/demos/CdfSampler.svelte';
 import GaussianForge from '../../components/demos/GaussianForge.svelte';
-import BigramHeatmap from '../../components/demos/BigramHeatmap.svelte';
 
-<Step title="torch.multinomial seems magic. It is not.">
-Up until now we've spent the module *learning* distributions. This lesson is the inverse problem: given a categorical $\mathbf{p}$, how do we actually draw a sample from it? Not call a library function, but *write* the function, line by line.
+<Step title="A ball and a staircase">
+These are the five chances from the start of this module. Each bar has been lifted so that it begins where the one before it ends.
 
-The reason this matters: by the end of module 18 you will have trained a transformer. The transformer outputs a categorical at every position. *Generating text* means sampling from that categorical, position after position. The function you'll paste into the capstone is the same one we're about to write here, in eight lines.
+<CdfSampler client:visible show="stairs" />
+
+Together the steps climb from 0 to 1, because the chances add up to 1. Wherever the ball goes in, it rolls across until it meets a step, and that's the letter you've drawn.
+
+Tall steps are easier to hit. The one for `b` takes up 35% of the side, so if every height is equally likely, the ball ends up there 35% of the time. Press "Throw 200" and the computer picks the heights for you. The letters come out in about the right shares, and the picture is the whole proof.
 </Step>
 
-<Step title="Every PRNG hands you one thing: a uniform">
-JavaScript's `Math.random()`, NumPy's `np.random.random()`, PyTorch's `torch.rand`: every pseudo-random number generator on earth ultimately exposes the same primitive, a uniform random variable $u$ on the interval $[0, 1)$. *Every* other random thing (Gaussians, categoricals, Beta distributions, all of them) is constructed by transforming uniforms.
+<Step title="The rule">
+The tops of the steps are running totals: 0.10, 0.45, 0.70, 0.90 and 1. That list is the **cumulative distribution**, or CDF. The height of the ball is called $u$. It's uniform, so it can be anything from 0 up to 1 and no height is likelier than another.
 
-So the entire problem of sampling reduces to: given a uniform, what arithmetic produces a draw from the distribution I want?
-</Step>
+To draw a letter, walk along the running totals and stop at the first one that's above $u$.
 
-<Step title="Inverse-CDF sampling for a categorical">
-Recall the cumulative distribution. For a categorical $\mathbf{p} = (p_1, \ldots, p_K)$, the **CDF** is the running cumulative sum:
-
-$$
-c_k \;=\; \sum_{j=1}^k p_j.
-$$
-
-So $c_0 = 0$, $c_K = 1$, and the values $c_1 \le c_2 \le \cdots \le c_K$ partition $[0, 1]$ into $K$ adjacent intervals whose widths are exactly $p_1, p_2, \ldots, p_K$.
-
-To sample: draw $u \sim \mathcal{U}(0, 1)$. Find the smallest $k$ such that $c_k \ge u$. Return $k$.
-
-Drop a ball on the widget below to watch it happen. The dashed yellow line is the chosen $u$; the bin it lands in (highlighted in yellow on the staircase) is the chosen token. Drop more; watch the empirical histogram on the right converge on the bars you set on the left.
-
-<CdfSampler client:visible />
-
-The interval $u$ lands in has width $p_k$, *exactly*, so the procedure returns each $k$ with probability $p_k$. That's the entire proof.
-</Step>
-
-<Step title="Walk through it by hand">
-Let $\mathbf{p} = (0.1, 0.5, 0.4)$ over the values $\{0, 1, 2\}$. Then $c = (0.1, 0.6, 1.0)$.
-
-Draw $u = 0.65$. Is $c_0 = 0.1 \ge 0.65$? No. Is $c_1 = 0.6 \ge 0.65$? No. Is $c_2 = 1.0 \ge 0.65$? Yes, return $2$.
-
-Draw $u = 0.07$. Is $c_0 = 0.1 \ge 0.07$? Yes, return $0$.
-
-That's the algorithm. Walk the cumulative sum, return the first index where you've passed $u$.
+Do one by hand. Say 0, 1 and 2 have chances 0.1, 0.5 and 0.4, so the totals are 0.1, 0.6 and 1. The ball goes in at $u = 0.65$. Is 0.1 above that? No. Is 0.6? No. Is 1? Yes, so you've drawn a 2.
 </Step>
 
 <StepCheck
   id="drawing-samples#inverse-cdf-bin-lookup"
-  title="Find the bin"
-  prompt="k = "
+  title="Your throw"
+  prompt="you draw"
   answer={1}
   tolerance={0}
-  hint="cdf = (0.2, 0.5, 1.0). c₀ = 0.2; is 0.2 ≥ 0.45? No. c₁ = 0.5; is 0.5 ≥ 0.45? Yes. Return 1."
+  hint="Write down the three running totals. Which is the first one above 0.45?"
+  why="The totals are 0.2, 0.5 and 1. The first is below 0.45 and the second is above it, and the second one belongs to the value 1."
+  mistakes={{
+    2: "2 has the biggest chance, but its step only starts at 0.5. The ball went in lower than that.",
+    0: "The step for 0 ends at 0.2, and the ball went in above it."
+  }}
 >
-With $\mathbf{p} = (0.2, 0.3, 0.5)$ over $\{0, 1, 2\}$ and $u = 0.45$, **what index does inverse-CDF sampling return?**
+The values 0, 1 and 2 have chances 0.2, 0.3 and 0.5. The ball goes in at $u = 0.45$. What do you draw?
 </StepCheck>
 
-<Step title="The eight-line sampler">
-Here is the function. Copy it. Paste it into the capstone in module 18. It is the literal sampler.
-
+<Step title="In code">
 ```js
-function sampleCategorical(p) {
-  const u = Math.random();
-  let cum = 0;
+function draw(p, u) {
+  let total = 0;
   for (let i = 0; i < p.length; i++) {
-    cum += p[i];
-    if (cum >= u) return i;
+    total += p[i];
+    if (u < total) return i;
   }
-  return p.length - 1; // numeric safety: if probs don't sum to exactly 1
+  return p.length - 1;
 }
 ```
 
-Eight lines. No external library. No special hardware. This is the entire generative engine of a language model, once you have a probability vector. Module 18's sampler is structurally this; it just runs once per token and feeds the previous token back as context.
+That's all of it. PyTorch calls its version `torch.multinomial`. Hand this one 65 chances and a random `u`, and you've picked the next character of a play.
 
-There are clever variants: `cumsum + binary-search` for huge vocabularies, or the [alias method](https://en.wikipedia.org/wiki/Alias_method) for $O(1)$ sampling after a one-time $O(K)$ preprocess. They're optimizations; the algorithm above is the truth.
+Two details are easy to get wrong. The test has to be `<` and not `<=`. Random number generators can give you exactly 0, and with `<=` a first option that has no chance at all would be picked when they do.
+
+The last line is there because computers round. Add up 0.1 ten times in JavaScript and you get 0.9999999999999999. If the total stops a hair short of 1, and `u` lands in the gap, you still want an answer.
 </Step>
 
-<Step title="Sampling a Gaussian: Box-Muller">
-For continuous distributions the same idea applies (invert the CDF), but the CDF of a Gaussian has no closed form (it's the error function), so the direct approach is annoying. There's a trick.
+<Step title="It writes">
+Put the table of names from the last lesson behind the staircase.
 
-**Box-Muller:** Given two independent uniforms $U_1, U_2 \in (0, 1)$,
+<CdfSampler client:visible show="write" />
 
-$$
-Z_1 \;=\; \sqrt{-2 \ln U_1} \,\cos(2\pi U_2), \qquad Z_2 \;=\; \sqrt{-2 \ln U_1} \,\sin(2\pi U_2)
-$$
+The letter you're on picks a row of the table, the row makes a staircase, and the ball picks the next letter. Then that letter picks a row. When the ball reaches the dot, the name is over.
 
-are two independent draws from $\mathcal{N}(0, 1)$. The intuition (no derivation): the first uniform sets a radius via the radial CDF of the 2D Gaussian; the second sets an angle uniformly. The pair $(\sqrt{-2 \ln U_1}, 2\pi U_2)$ is the polar form of a 2D standard-normal draw; the rectangular components are the Gaussian samples.
+Some of these could pass for names. Most couldn't, because the model only sees one letter back and has no idea how long it has been going on. A transformer writes with the same loop. It has a much better staircase.
 
-Two uniforms in. Two standard Gaussians out. That's all the magic.
+Doing it like this, with each draw feeding the next one, is called **autoregressive** generation. It's the chain rule again, run forward.
 </Step>
 
-<Step title="Any Gaussian is an affine transform of N(0,1)">
-Once you can draw $Z \sim \mathcal{N}(0, 1)$, drawing $X \sim \mathcal{N}(\mu, \sigma^2)$ is one line:
+<Step title="Why not take the likeliest?">
+You could skip the ball and take the tallest step every time. Try it on that table. After an `l` the likeliest letter is `i`, after an `i` it's `a`, and after an `a` the name ends. So every name that starts with an `l` is Lia. You'd never see Liam or Olivia, or anything new.
 
-$$
-X \;=\; \sigma Z + \mu.
-$$
+Taking the likeliest every time is called **greedy** decoding. It gives you the same text each time, and long texts tend to go around in circles. Drawing gives every option its fair share, the odd ones too.
 
-Multiply by the standard deviation, add the mean. This is *exactly* what `torch.randn() * sigma + mu` does, and also *exactly* what BatchNorm's inverse transform does at inference time, using its learned $\mu$ and $\sigma$. Whenever you see "multiply by $\sigma$, add $\mu$" in ML code, it's this identity.
-
-Sample 10k draws below to confirm: histogram converges on the bell, $\bar x \to \mu$, $s \to \sigma$.
-
-<GaussianForge client:visible initialMu={2} initialSigma={0.8} />
+There's a lot of room between the two. In module 17 you'll reshape the staircase before the ball goes in, with knobs called temperature, top-k and top-p. The ball stays the same.
 </Step>
 
-<Step title="Sampling vs argmax: same vector, two policies">
-Given a probability vector, there are two ways to "use" it.
+<Step title="Where the throws come from">
+A computer has no ball. So what decides where it goes in?
 
-**Greedy / argmax:** Return the index with the highest probability. Deterministic. Picks the *mode* of the distribution.
+<CdfSampler client:visible show="seed" />
 
-**Sample:** Apply inverse-CDF. Stochastic. Picks each index with probability $p_k$.
+A random number generator is a recipe that turns one number into the next and scrambles it thoroughly on the way. The numbers look random, and you can use them as if they were. But they all follow from the place you started, and that place is the **seed**.
 
-They are *completely different* policies operating on the same vector. Argmax of $(0.42, 0.25, 0.21, 0.06, 0.06)$ always returns the first index. Sampling returns the first index about 42% of the time and the second about 25%.
+With the same seed you get the same throws and the same names. Change one letter and you get a list that has nothing to do with the old one. Change it back and the old one returns, digit for digit.
 
-For a language model, greedy decoding produces repetitive, mode-collapsed output: it keeps picking the single most probable continuation, which on average is bland. Real generative LMs sample. They get *adjusted* via "temperature" and "top-$k$" (module 17), which reshape the vector *before* sampling. The actual sampling step is always the same inverse-CDF algorithm we just wrote.
-
-The widget below is the bigram count table from the last lesson. The bars on the right when you click a row label are exactly the categorical you'd sample from to choose the next character. Eight lines of JavaScript and a row of bars; that's a generative model.
-
-<BigramHeatmap
-  client:visible
-  corpus={['emma', 'olivia', 'noah', 'liam', 'ava', 'sophia', 'mason', 'isabella']}
-  editable={true}
-  showDistribution={true}
-  focusOnLoad={'a'}
-  hint="The right-panel bars ARE the distribution we'd inverse-CDF-sample to choose what comes after this character."
-/>
+You've been living with one this whole module. Every other widget in this module that draws, throws or rolls starts from the seed `tinker` when the page loads. Reload this page, go to the staircase at the top and press "Throw 1" three times. You'll get `d`, `e`, `b`. Everybody gets `d`, `e`, `b`.
 </Step>
 
-<Step title="Bias-variance, in one page">
-Last detour before we close. When you estimate something from a sample (the mean, a model, a prediction) your estimator has two kinds of error.
+<StepChoice
+  id="drawing-samples#one-extra-throw"
+  title="One extra throw"
+  single
+  hint="The seed fixes one long list of numbers, and the program takes them off the front, one at a time. What does an extra one at the start do to everybody behind it?"
+  why="Every later draw gets the number that was meant for the one after it. That's why a small change in a program can give you a different model from the same seed."
+>
+A program sets its seed and then draws 1,000 random numbers. You add a line right after the seed that draws one more number and throws it away. What happens to the 1,000?
 
-**Bias** is *systematic* error: how wrong, on average, the estimator is compared to the truth.
+<Choice why="The seed fixes the list of numbers, and that list is the same. But the program now starts reading it from the second one.">Nothing. The seed is the same, so the draws are too.</Choice>
+<Choice correct>They all come from one place further along the list, so almost every one is different.</Choice>
+<Choice why="That would be true if every draw had its own seed. Here they all read from the same list.">Only the first of them changes.</Choice>
+</StepChoice>
 
-**Variance** is *spread*: how much the estimator wobbles across different samples.
+<Step title="Any bell from one">
+A staircase needs separate steps, and a Gaussian doesn't have any. But if you can draw from one bell, you can draw from all of them.
 
-Total expected squared error decomposes as
+<GaussianForge client:visible show="stretch" />
+
+Multiply a draw by $\sigma$ and the crowd spreads out or pulls in. Add $\mu$ and it moves over.
 
 $$
-\mathbb{E}\!\left[(\hat f(x) - f(x))^2\right] \;=\; \bigl(\mathbb{E}[\hat f(x)] - f(x)\bigr)^2 \;+\; \mathrm{Var}(\hat f(x)) \;+\; \sigma_\varepsilon^2.
+x = \sigma z + \mu
 $$
 
-Three terms: bias squared, variance, irreducible noise. *No* estimator can drive all three to zero with finite data. Simple models have high bias and low variance; they miss the same way every time. Complex models have low bias and high variance; they fit different patterns to every sample. The tradeoff is real, and module 13 will name its empirical signature in deep learning ("when val loss diverges from train loss, your variance is winning").
+Here $z$ comes from the plain bell, with its middle at 0 and a standard deviation of 1. You'll see this line all over machine learning code, usually as `torch.randn(n) * sigma + mu`.
 </Step>
 
-<Step title="That's module 8. Here's what you carry forward.">
-You can now read every probabilistic line in the rest of the course.
+<StepCheck
+  id="drawing-samples#draw-a-weight"
+  title="Draw a weight"
+  prompt="weight ="
+  answer={-0.03}
+  tolerance={0.0005}
+  hint="First stretch, then slide. Which of the two does nothing here?"
+  why="0.02 × (−1.5) + 0 = −0.03. The draw was one and a half standard deviations below the middle, and so is the weight."
+  mistakes={{
+    "-1.48": "You added 0.02. σ stretches, so multiply by it. The one you add is μ.",
+    "-75": "You divided by σ. That's how you get from a weight back to z."
+  }}
+>
+The capstone's weights start out as draws from a Gaussian with $\mu = 0$ and $\sigma = 0.02$. For one of them, the plain draw came out as $z = -1.5$. What does the weight start at?
+</StepCheck>
 
-When module 9 talks about *cross-entropy*, it's the same NLL you just learned to minimize.
-When module 13 talks about *initialization variance*, it's the variance-add rule you just used to derive $\mathrm{Var}(\bar X_n) = \sigma^2/n$.
-When module 14 talks about *the bigram model*, it's the categorical MLE you just clicked through.
-When module 15 talks about *causal attention*, it's a parameterization of the chain rule of probability.
-When module 17 talks about *temperature, top-$k$, top-$p$*, those are transforms on the same vector that the eight-line sampler eats.
-When module 18 calls `sample()` to generate text, it is, line for line, the function from earlier in this lesson.
+<Step title="A bell from two throws">
+That leaves the plain bell. In 1958 George Box and Mervin Muller published a way to make it from uniform throws, two at a time:
 
-Training a language model is one thing: tune $\theta$ so $\sum_i \log P(x_i \mid \theta)$ is as large as possible. Sampling from it is the other thing: inverse-CDF on the categorical it outputs at every position. Every word in every chapter ahead is a sentence in the dialect you just learned.
+$$
+\begin{aligned}
+z_1 &= \sqrt{-2 \ln u_1}\,\cos(2\pi u_2) \\
+z_2 &= \sqrt{-2 \ln u_1}\,\sin(2\pi u_2)
+\end{aligned}
+$$
 
-Module 9 is next. It renames negative log-likelihood as *cross-entropy* and tells you what units the resulting loss is measured in (bits, or nats, depending on the log base). The story continues.
+Think of a dart. $u_2$ picks a direction, anywhere around the circle, and $u_1$ picks how far out it lands. From module 3 you know that the cosine and the sine turn a direction and a distance into two coordinates. The surprise is that those two coordinates are independent, and each of them is a draw from the plain bell.
+
+We won't prove it. The 1,000 draws in the widget above were made this way, so you've seen it work.
+</Step>
+
+<Step title="Your data is a draw too">
+There's one more thing that was drawn at random, and people forget about it. It's the data. With another pile of text you'd have trained another model. So there are two ways to be wrong.
+
+**Bias** is being off in the same direction whatever data you get. Show the bigram model a million names and it still won't know how long a name should be. It can't look back far enough to count.
+
+**Variance** is changing your mind whenever the data changes. Eight different names would have given you quite a different table.
+
+Call the truth $f$, and call what you learned from a random pile of data $\hat f$. The average squared error splits into those two and nothing else:
+
+$$
+\begin{aligned}
+\mathbb{E}\big[(\hat f - f)^2\big] &= \big(\mathbb{E}[\hat f] - f\big)^2 + \mathrm{Var}(\hat f) \\[2pt]
+&= \text{bias}^2 + \text{variance}
+\end{aligned}
+$$
+
+That's the shortcut for the variance from two lessons ago, with the error in place of $X$. If you compare with noisy measurements and not with the truth, the variance of the noise comes on top, and no model can get rid of that part. Module 13 picks it up from here.
+</Step>
+
+<Step title="In the transformer">
+When the capstone writes, it does what you did with the names. It gets 65 chances and sorts them, likeliest first. Then it walks up the running totals until it passes a throw. Sorting changes the order of the steps and not their heights, so every character keeps its chance.
+
+Before you press start, you can type a seed or keep ours, which is `hamlet`. That word fills in 204,864 starting weights, two at a time, the way Box and Muller did. It picks the stretches of Shakespeare the model reads, and it makes the throws when the model writes. On the same machine, the same word gives you the same model and the same play.
+
+You have the chances, and you can draw from them. Module 9 asks how surprised you should be by what comes out.
 </Step>

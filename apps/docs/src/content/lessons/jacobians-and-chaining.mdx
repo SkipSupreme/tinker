@@ -1,8 +1,8 @@
 ---
-title: Jacobians and the Multivariable Chain Rule
+title: Jacobians and the chain rule
 module: m6-multivariable
-summary: When a function returns multiple numbers, stack its gradients into a grid, and that grid is the Jacobian. Compose two functions and their Jacobians multiply. Neural networks are exactly this, about a hundred times in a row.
-estimatedMinutes: 20
+summary: When one value feeds two places, its effects add up. Do that for every input and every output, and you have a table of slopes called a Jacobian.
+estimatedMinutes: 14
 order: 4
 prereqs:
   - local-models-and-saddles
@@ -10,140 +10,206 @@ conceptsCovered:
   - vector-valued-function
   - jacobian
   - multivar-chain-rule
+transformer: "The model uses one table of 65 × 64 numbers twice. On the way in it turns characters into vectors, and on the way out it scores every possible next character. So each of those 4,160 numbers can reach the loss along two routes, and its slope is what comes back along one plus what comes back along the other."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import ChainRulePaths from '../../components/demos/ChainRulePaths.svelte';
 
-<Step title="Functions that return vectors">
-So far, $f$ has eaten tuples but returned a single number. Now make the output a tuple too.
-
-A **vector-valued function** $\mathbf{F}: \mathbb{R}^n \to \mathbb{R}^m$ eats an $n$-tuple and returns an $m$-tuple. You can write it as $m$ separate scalar functions stacked up:
-
-$$
-\mathbf{F}(x, y) \;=\; \bigl( F_1(x, y),\; F_2(x, y),\; \dots,\; F_m(x, y) \bigr).
-$$
-
-Concrete example: $\mathbf{F}(x, y) = (x^2 - y,\; x y)$. Two inputs, two outputs.
-
-A neural-network layer is exactly this: a vector-in, vector-out function. Every layer.
-</Step>
-
-<Step title="The Jacobian, as a stack of gradients">
-Each of the $m$ output components $F_i$ has its own gradient: an $n$-tuple of partials. Stack those $m$ gradients into a grid:
-
-$$
-J_{\mathbf{F}}(\mathbf{x}) \;=\; \begin{pmatrix}
-  \dfrac{\partial F_1}{\partial x_1} & \cdots & \dfrac{\partial F_1}{\partial x_n} \\[0.4em]
-  \vdots & \ddots & \vdots \\[0.4em]
-  \dfrac{\partial F_m}{\partial x_1} & \cdots & \dfrac{\partial F_m}{\partial x_n}
-\end{pmatrix}.
-$$
-
-This is the **Jacobian matrix**. It has $m$ rows (one per output) and $n$ columns (one per input). Row $i$ is the gradient of $F_i$, written sideways.
-
-**Convention pledge** (this matters and we're picking a side): *numerator layout*, rows indexed by the output, columns indexed by the input. Some textbooks use the transpose. Don't mix.
-
-For $f: \mathbb{R}^n \to \mathbb{R}$ (scalar output), the Jacobian is a single row: $1 \times n$. That row *is* the gradient, written sideways. Gradient and Jacobian aren't different animals; the gradient is the Jacobian of a scalar-output function.
-</Step>
-
-<StepCheck
-  id="jacobians-and-chaining#jacobian-11-at-1-2"
-  title="Fill in a Jacobian"
-  prompt="J_11 at (1, 2) = "
-  answer={2}
-  tolerance={0.01}
-  hint="F_1 = x² − y. ∂F_1/∂x = 2x. At x = 1."
->
-For $\mathbf{F}(x, y) = (x^2 - y,\; x y)$, compute $J_{1,1}$ (row 1, column 1) at the point $(1, 2)$.
-</StepCheck>
-
-<StepCheck
-  id="jacobians-and-chaining#jacobian-22-at-1-2"
-  title="And another entry"
-  prompt="J_22 at (1, 2) = "
-  answer={1}
-  tolerance={0.01}
-  hint="F_2 = xy. ∂F_2/∂y = x. At x = 1."
->
-Same $\mathbf{F}$. Now compute $J_{2,2}$ (row 2, column 2) at $(1, 2)$.
-</StepCheck>
-
-<Step title="The multivariable chain rule: one output">
-Take a composed function. Input $t$ goes through a curve $\mathbf{r}(t)$ in 2D, output of that curve gets fed into a scalar function $f$. In symbols, $z(t) = f(\mathbf{r}(t))$.
-
-We want $dz/dt$. Multivariable version of the chain rule: differentiate $f$ along the curve's path.
-
-$$
-\frac{d}{dt} f(\mathbf{r}(t)) \;=\; \nabla f(\mathbf{r}(t)) \cdot \mathbf{r}'(t).
-$$
-
-Read it: the rate at which the scalar $f$ changes along the curve equals the gradient of $f$ dotted with the curve's velocity. The gradient says "which direction increases $f$ fastest, and how fast." $\mathbf{r}'(t)$ says "which direction you're actually going." Dot product them to get "how fast $f$ actually changes given your actual motion."
-
-This is the chain rule *The Gradient* leaned on for its perpendicularity proof: if $\mathbf{r}(t)$ stays on a level set, $f(\mathbf{r}(t))$ is constant, so $dz/dt = 0$, which forces $\nabla f \cdot \mathbf{r}'(t) = 0$. Gradient perpendicular to tangent. Proven.
-</Step>
-
-<StepCheck
-  id="jacobians-and-chaining#chain-on-unit-circle-zero"
-  title="Move on a circle, watch the height"
-  prompt="dz/dt = "
-  answer={0}
-  tolerance={0.01}
-  hint="z = x² + y² stays at 1 when (x, y) = (cos t, sin t). A constant function has derivative zero."
->
-Let $z = x^2 + y^2$ where $x = \cos t$ and $y = \sin t$. Compute $dz/dt$.
-
-(No decimals. The answer is an integer.)
-</StepCheck>
-
-<Step title="The chain rule in full generality, as a graph.">
-Compose two vector-valued functions: $\mathbf{x} \xrightarrow{\mathbf{g}} \mathbf{y} \xrightarrow{f} z$. The chain rule says **the Jacobian of the composition is the product of the Jacobians**:
-
-$$
-J_{f \circ \mathbf{g}}(\mathbf{x}) \;=\; J_f(\mathbf{g}(\mathbf{x})) \cdot J_{\mathbf{g}}(\mathbf{x}).
-$$
-
-Entry-by-entry:
-
-$$
-\frac{\partial z}{\partial x_j} \;=\; \sum_{i} \frac{\partial z}{\partial y_i}\, \frac{\partial y_i}{\partial x_j}.
-$$
-
-For each input $x_j$, sum over all the intermediate variables $y_i$ the products of "how $z$ depends on $y_i$" times "how $y_i$ depends on $x_j$." **Sum over paths, multiply along edges.**
-
-The widget below makes this literal. Click edges to highlight partials, or press a button to assemble the chain-rule sum for $\partial z / \partial x$ or $\partial z / \partial y$ as a sum over the two paths from input to output.
+<Step title="One input, two paths">
+In Module 5 every machine passed its number on to one other machine. Here $x$ goes into two. One squares it, the other takes it away from 3, and then the two results are multiplied.
 
 <ChainRulePaths client:visible />
 
-The shape of the formula *is* the shape of the graph. If you've ever drawn a computation graph, this is exactly what you were tracing.
+The number on each wire is a slope. Nudge $x$ and the nudge runs down both paths. Along a path the slopes multiply, the same as in Module 5. Where the paths meet, what they bring gets added.
+
+At $x = 2$ the upper path brings 4 and the lower one brings $-4$. $z$ is pushed up exactly as hard as it's pulled down, so it doesn't move. That's the top of the curve.
+</Step>
+
+<Step title="Why they add">
+This is last lesson's flat sheet. $z$ depends on $u$ and $v$, so when both of them change a little, $z$ changes by about
+
+$$
+z_u \cdot (\text{change in } u) + z_v \cdot (\text{change in } v)
+$$
+
+Both of those changes come from the same nudge to $x$. Divide everything by the size of that nudge, and let it shrink:
+
+$$
+\frac{dz}{dx} = \frac{\partial z}{\partial u}\cdot\frac{du}{dx} + \frac{\partial z}{\partial v}\cdot\frac{dv}{dx}
+$$
+
+One term for each path. With three paths there would be three terms.
+
+That's the **multivariable chain rule**. Multiply along each path, and add the paths up. You've used it before, too. When $z$ is $uv$, its slope in $u$ is $v$ and its slope in $v$ is $u$. Put those in and you're looking at the product rule.
 </Step>
 
 <StepCheck
   id="jacobians-and-chaining#compose-x-and-x-squared"
-  title="Chain something small"
-  prompt="(f∘g)′(1) = "
+  title="Add two paths"
+  prompt="$\frac{dz}{dx} =$"
   answer={3}
-  tolerance={0.01}
-  hint="g(x) = (x, x²) so J_g = (1, 2x)ᵀ. f(u,v) = u + v so J_f = (1, 1). Product at x = 1: (1)(1) + (1)(2) = 3."
+  tolerance={0.03}
+  hint="How steep is each path at $x = 1$? There are two of them."
+  why="The path through $u$ brings 1. The path through $v$ brings $2x$, which is 2 at $x = 1$. You can check it without any paths, because $z$ is $x + x^2$ and its slope is $1 + 2x$."
+  mistakes={{
+    2: "That's the path through $v$. $x$ also reaches $z$ through $u$.",
+    1: "That's the path through $u$. $x$ also reaches $z$ through $v$.",
+  }}
 >
-Let $\mathbf{g}(x) = (x,\; x^2)$ and $f(u, v) = u + v$. Compute $\dfrac{d}{dx}(f \circ \mathbf{g})(x)$ at $x = 1$.
+$x$ feeds two machines, $u = x$ and $v = x^2$. Then $z = u + v$.
 
-Try it two ways: compose first and differentiate, or multiply the Jacobians. Same answer.
+**What is the slope of $z$ at $x = 1$?**
 </StepCheck>
 
-<Step title="Shape hygiene">
-A tip that will save you weeks of debugging later: when you compute a Jacobian or a chain-rule product, **look at the shape first**. Does the result have the shape it should?
+<StepCheck
+  id="jacobians-and-chaining#chain-on-unit-circle-zero"
+  title="Around the circle"
+  prompt="$\frac{dz}{dt} =$"
+  answer={0}
+  tolerance={0.01}
+  hint="One path goes through $x$ and the other through $y$. Write out both before you add. The slope of $\cos t$ is $-\sin t$, and the slope of $\sin t$ is $\cos t$."
+  why="The path through $x$ brings $2\cos t \cdot (-\sin t)$ and the path through $y$ brings $2\sin t \cdot \cos t$. They cancel at every $t$. On the unit circle $x^2 + y^2$ is always 1, and something that never changes has slope 0."
+  mistakes={{
+    1: "That's $z$ itself. It's 1 all the way around, so how fast is it changing?",
+  }}
+>
+A point walks around the unit circle, with $x = \cos t$ and $y = \sin t$. Let $z = x^2 + y^2$.
 
-Rule of thumb: differentiating an $m$-output function with respect to $n$ inputs gives you an $m \times n$ grid. If your answer's shape doesn't match, you've got a bug before checking any numbers.
+**What is the slope of $z$ as $t$ moves?** It's the same for every $t$.
+</StepCheck>
 
-In ML frameworks, shape errors are the single most common bug. Track the shapes, always.
+<Step title="More than one output">
+So far there has always been one number at the end. A layer of a network gives back a whole row of numbers. Here's a machine with two inputs and two outputs:
+
+$$
+F(x, y) = [\,x^2 - y,\;\; xy\,]
+$$
+
+Every output has a slope for every input. That makes four, and the sensible place to keep four slopes is a table. Give each output a row and each input a column.
+
+| | $x$ moves | $y$ moves |
+|---|---|---|
+| **$x^2 - y$** | $2x$ | $-1$ |
+| **$xy$** | $y$ | $x$ |
+
+That table is called the **Jacobian**, after Carl Jacobi. Without the labels it looks like this:
+
+$$
+J = \begin{bmatrix} 2x & -1 \\ y & x \end{bmatrix}
+$$
+
+You've seen the small ones. A row of it is the gradient of one output. With one input and one output there's a single box, and the number in it is the derivative.
 </Step>
 
-<Step title="Teaser: what this unlocks">
-Every neural network is a long composition: input → linear layer → nonlinearity → linear layer → ... → loss. Dozens of functions in series. The derivative of the loss with respect to any parameter, by the chain rule, is a long product of Jacobians.
+<StepCheck
+  id="jacobians-and-chaining#jacobian-11-at-1-2"
+  title="Top left"
+  prompt="top left ="
+  answer={2}
+  tolerance={0.02}
+  hint="The first row is about the first output, and the first column is about $x$. Which slope is that?"
+  why="It's the slope of $x^2 - y$ when $x$ moves. That's $2x$, and $x$ is 1."
+  mistakes={{
+    "-1": "That's one box to the right, the slope when $y$ moves.",
+    4: "$2x$ is right. But at $(1, 2)$, $x$ is the 1.",
+  }}
+>
+For $F(x, y) = [\,x^2 - y,\; xy\,]$, **what is the top left number of the Jacobian at $(1, 2)$?**
+</StepCheck>
 
-But here's the twist we'll develop in the next lesson: we never compute the full Jacobians. We multiply them onto a *row vector* (the gradient of the loss), working from the output backward to the input. That multiplication (row times matrix) is called a **vector–Jacobian product**, and it is exactly what `loss.backward()` computes.
+<StepCheck
+  id="jacobians-and-chaining#jacobian-22-at-1-2"
+  title="Bottom right"
+  prompt="bottom right ="
+  answer={1}
+  tolerance={0.01}
+  hint="Second row, second column. Which output is that, and which input is moving?"
+  why="It's the slope of $xy$ when $y$ moves. With $x$ frozen, that's $x$, and $x$ is 1."
+  mistakes={{
+    2: "That's one box to the left, the slope of $xy$ when $x$ moves. It's $y$, and $y$ is 2.",
+  }}
+>
+For $F(x, y) = [\,x^2 - y,\; xy\,]$, **what is the bottom right number of the Jacobian at $(1, 2)$?**
+</StepCheck>
 
-Next lesson pulls that thread.
+<Step title="Two machines in a row">
+Here one machine turns $x$s into $u$s and the next turns $u$s into $y$s. Each has its table of slopes. The last table is for the two of them together, and you get to fill it in.
+
+<ChainRulePaths client:visible show="tables" />
+
+Every box is one output and one input. There are two paths between them, so there are two products to add. You'll find the numbers in the left table, in the row for that output, and in the middle one, in the column for that input.
+
+A row from one, a column from the other, multiply in pairs and add. That's called **matrix multiplication**, and now you know what it's for.
+
+The later machine's table is on the left. It has to be, because the finished table needs a row for each of *its* outputs.
 </Step>
+
+<StepCheck
+  id="jacobians-and-chaining#one-row-through-a-table"
+  title="Fill one box"
+  prompt="slope ="
+  answer={8}
+  tolerance={0.05}
+  hint="$L$ hears about $x_2$ along two paths, one through $u_1$ and one through $u_2$. Which column is about $x_2$?"
+  why="Through $u_1$ it's $3 \cdot 4 = 12$, and through $u_2$ it's $2 \cdot (-2) = -4$. Together that's 8."
+  mistakes={{
+    13: "That's the slope for $x_1$. For $x_2$, go down the second column.",
+    16: "Watch the minus. The path through $u_2$ takes 4 away.",
+    11: "That runs along the bottom row, 5 and $-2$. You want the column for $x_2$, which is 4 and $-2$.",
+    12: "That's the path through $u_1$. There's one through $u_2$ as well.",
+  }}
+>
+Two machines in a row. The first one's table of slopes is $\begin{bmatrix} 1 & 4 \\ 5 & -2 \end{bmatrix}$, with a row for each $u$ and a column for each $x$. The second has a single output, $L$, and its table is $\begin{bmatrix} 3 & 2 \end{bmatrix}$, with a column for each $u$.
+
+**What is the slope of $L$ when $x_2$ moves?**
+</StepCheck>
+
+<Step title="A layer's slopes are its weights">
+The plainest layer there is does nothing but multiply and add. Two inputs, two outputs:
+
+$$
+\begin{aligned}
+y_1 &= 2x_1 + 5x_2 \\
+y_2 &= 3x_1 - x_2
+\end{aligned}
+$$
+
+Its table of slopes, with a row for each output, is
+
+$$
+\begin{bmatrix} 2 & 5 \\ 3 & -1 \end{bmatrix}
+$$
+
+Those are the weights. It doesn't matter what the inputs are, because the slope of $2x_1$ is 2 everywhere.
+
+One thing about how they're stored. In this course a layer is written `y = x @ W`. The `@` multiplies two tables the way you did a moment ago, and here `x` is a table with a single row. For that to work, $W$ needs a row for each *input*. The weights leaving $x_1$ are its first row, $[2, 3]$. So $W$ is the table of slopes flipped over its diagonal, rows into columns:
+
+$$
+W = \begin{bmatrix} 2 & 3 \\ 5 & -1 \end{bmatrix}
+$$
+
+Flipping is written $W^\top$, so the table of slopes is $W^\top$. Books that write $y = Wx$ give each output a row from the start, and for them the table is $W$ itself. The four numbers are the same.
+
+Flip the tables and their order flips as well. With a row for each input, the first machine's table goes on the left. That's how you'll see a chain written in Module 7, as `x @ A @ B`.
+</Step>
+
+<StepCheck
+  id="jacobians-and-chaining#layer-slope-table"
+  title="Read a layer"
+  prompt="bottom left ="
+  answer={0}
+  tolerance={0.01}
+  hint="The bottom row is about $y_2$, and the left column is about $x_1$. How much does the one move when the other does?"
+  why="$y_2$ doesn't have $x_1$ in it, so moving $x_1$ does nothing to it. A 0 in the table means those two aren't connected."
+  mistakes={{
+    7: "That's one box to the right, the slope of $y_2$ when $x_2$ moves.",
+    "-1": "That's the top right box, the slope of $y_1$ when $x_2$ moves.",
+    4: "That's the top left box, the slope of $y_1$ when $x_1$ moves.",
+  }}
+>
+A layer does $y_1 = 4x_1 - x_2$ and $y_2 = 7x_2$. Make its table of slopes, with a row for each output and a column for each input.
+
+**What goes in the bottom left?**
+</StepCheck>

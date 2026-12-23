@@ -1,123 +1,288 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Line, Point } from 'svelte-mafs';
-
   /**
-   * SaddleScanner: set the curvature signs (a, b) of f(x, y) = a x² + b y²,
-   * then sweep a probe ray angle θ from the origin. The right panel plots
-   * f along that ray as a function of distance t. The classification badge
-   * (min / max / saddle) updates from the signs of a and b.
+   * What ground looks like around one spot.
+   *   zoom   the hill next to the flat sheet that touches it, closer and closer
+   *   kinds  a bowl, a dome and a saddle, and a path across the middle to turn
+   *   twist  a bowl that a mixed term slowly turns into a saddle
    */
+  import { Tween } from 'svelte/motion';
+  import { cubicOut } from 'svelte/easing';
+  import { Line, Mafs, MovablePoint, Plot, Point, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { prefersStillness } from '../../lib/celebrate';
+  import { TAU, catchOn } from './angles';
+  import { HILL, MAP, levelLine, multiples, riseAlong, sunAt, type Ground } from './height-map';
+  import { clamp, fmt } from './row-vectors';
 
-  let a = $state(1);
-  let b = $state(-1);
-  // 30°, not 45°: at 45° the default saddle (a=1, b=-1) reads as a flat ray,
-  // which hides the whole point. 30° opens on a clearly climbing parabola.
-  let theta = $state(Math.PI / 6);
+  interface Props {
+    show?: 'zoom' | 'kinds' | 'twist';
+  }
+  const { show = 'kinds' }: Props = $props();
 
-  const f = (x: number, y: number) => a * x * x + b * y * y;
-
-  // Function along the ray (cos θ, sin θ): f(t cos θ, t sin θ)
-  //   = (a cos²θ + b sin²θ) t²  → just a parabola in t with curvature
-  const c = $derived(a * Math.cos(theta) ** 2 + b * Math.sin(theta) ** 2);
-  const fAlongRay = (t: number) => c * t * t;
-
-  // The (cos θ, sin θ) tip of the unit ray, for the left panel.
-  const tipX = $derived(Math.cos(theta));
-  const tipY = $derived(Math.sin(theta));
-
-  const classify = $derived(
-    a > 0 && b > 0 ? 'local minimum' :
-    a < 0 && b < 0 ? 'local maximum' :
-    Math.abs(a) < 0.05 || Math.abs(b) < 0.05 ? 'degenerate' :
-    'saddle'
+  // --- zoom, around (1, 0), where the height is 3 and the slopes are -2 and 1
+  const CLOSEST = 5;
+  let doublings = $state(0);
+  const zoom = new Tween(1, { duration: 450, easing: cubicOut });
+  function goTo(next: number) {
+    doublings = next;
+    void zoom.set(2 ** next, prefersStillness() ? { duration: 0 } : undefined);
+  }
+  /** The hill and the sheet, with a line at every 1/zoom of height, so there are always about as many on the map. */
+  const hillLines = $derived(
+    multiples(1, -17, Math.min(6, zoom.current - 1e-6)).map((n) => {
+      const height = 3 + n / zoom.current;
+      return { n, d: levelLine(HILL, height, 9, ([x, y]) => [(x - 1) * zoom.current, y * zoom.current]), sun: sunAt(height) };
+    }),
   );
-  const classKind = $derived(
-    classify === 'local minimum' ? 'min' :
-    classify === 'local maximum' ? 'max' :
-    classify === 'saddle' ? 'saddle' : 'deg'
-  );
+  const SHEET = multiples(1, -6, 6).map((n) => `M${(-2 - n) / 2} -2L${(2 - n) / 2} 2`).join('');
+  /** The hill is h² − hk + 2k² below the sheet. On the map that is most at the lower right corner. */
+  const [EDGE_X, EDGE_Y] = [MAP.viewBox.x[1], MAP.viewBox.y[0]];
+  const worstMiss = (times: number) => (EDGE_X ** 2 - EDGE_X * EDGE_Y + 2 * EDGE_Y ** 2) / times ** 2;
 
-  // Y range for the side plot: cover both signs of f symmetrically.
-  const yMag = $derived(Math.max(2, Math.abs(c) * 4 + 0.5));
+  // --- kinds and twist: ground that is level at the origin, over a disc of radius 1
+  type Kind = 'bowl' | 'dome' | 'saddle';
+  /** `level` is how far up the picture to put the middle, so that a bowl has room above it and a dome below. */
+  const KINDS: Record<Kind, { button: string; ground: Ground; level: number }> = {
+    bowl: { button: 'Bowl', ground: { top: 0, xx: 1, xy: 0, yy: 1 }, level: 0.27 },
+    dome: { button: 'Dome', ground: { top: 0, xx: -1, xy: 0, yy: -1 }, level: 0.73 },
+    saddle: { button: 'Saddle', ground: { top: 0, xx: 1, xy: 0, yy: -1 }, level: 0.54 },
+  };
+  let kind = $state<Kind>('bowl');
+  let twist = $state(0);
+  const frame = $derived((height: number): Vec2 => [-KINDS[kind].level * height, (1 - KINDS[kind].level) * height]);
+  const ground = $derived<Ground>(show === 'twist' ? { top: 0, xx: 1, xy: twist, yy: 1 } : KINDS[kind].ground);
+
+  // Seen from the south, turned a little, and from above.
+  const [TURN, TILT] = [0.5, 0.52];
+  const tall = $derived(show === 'twist' ? 0.36 : 0.6);
+  /** Where the spot r out in this direction is on screen, and how far it is from the eye. */
+  function look(r: number, angle: number): { at: Vec2; away: number } {
+    const [side, deep] = [r * Math.cos(angle - TURN), r * Math.sin(angle - TURN)];
+    const up = tall * r * r * riseAlong(ground, angle);
+    return { at: [side, deep * Math.sin(TILT) + up * Math.cos(TILT)], away: deep * Math.cos(TILT) - up * Math.sin(TILT) };
+  }
+  const [RINGS, SPOKES] = [5, 24];
+  /** Patches of the surface, farthest first, so the near ones cover them. */
+  const patches = $derived(
+    Array.from({ length: RINGS * SPOKES }, (_, i) => {
+      const [ring, spoke] = [Math.floor(i / SPOKES), i % SPOKES];
+      const [r0, r1] = [ring / RINGS, (ring + 1) / RINGS];
+      const [a0, a1] = [(spoke / SPOKES) * TAU, ((spoke + 1) / SPOKES) * TAU];
+      const corners = [look(r0, a0), look(r1, a0), look(r1, a1), look(r0, a1)];
+      const middle = ((r0 + r1) / 2) ** 2 * riseAlong(ground, (a0 + a1) / 2);
+      return { i, d: `M${corners.map((c) => c.at.join(' ')).join('L')}Z`, away: corners.reduce((sum, c) => sum + c.away, 0), sun: clamp(10 + 8 * middle, 0, 18) };
+    }).sort((a, b) => b.away - a.away),
+  );
+  const pathAlong = (angle: number) => Array.from({ length: 41 }, (_, k) => look((k - 20) / 20, angle).at).map((p) => p.join(' ')).join('L');
+  /** The rim, in 3 degree pieces: which ones are above the middle and which below. */
+  const rim = $derived.by(() => {
+    const parts = { up: '', down: '' };
+    for (let k = 0; k < 120; k++) {
+      const rise = riseAlong(ground, ((k + 0.5) / 120) * TAU);
+      if (Math.abs(rise) > 0.02) parts[rise > 0 ? 'up' : 'down'] += `M${look(1, (k / 120) * TAU).at.join(' ')}L${look(1, ((k + 1) / 120) * TAU).at.join(' ')}`;
+    }
+    return parts;
+  });
+
+  let angle = $state(TAU * 0.92);
+  const STOPS = Array.from({ length: 9 }, (_, k) => (k * TAU) / 8);
+  const bend = $derived(riseAlong(ground, angle));
+  const end = $derived(look(1, angle).at);
+  /** The spot on the rim nearest to the finger, looking no more than a quarter turn from here. */
+  function follow([x, y]: Vec2): Vec2 {
+    let [best, least] = [angle, Infinity];
+    for (let k = -90; k <= 90; k++) {
+      const to = angle + (k * TAU) / 360;
+      const p = look(1, to).at;
+      const off = Math.hypot(p[0] - x, p[1] - y);
+      if (off < least - 1e-9) [best, least] = [to, off];
+    }
+    angle = catchOn(((best % TAU) + TAU) % TAU, STOPS, 0.05) % TAU;
+    return look(1, angle).at;
+  }
+
+  const discriminant = $derived(4 - twist * twist);
+  const verdict = $derived(Math.abs(discriminant) < 1e-9 ? "the test can't say" : discriminant > 0 ? 'a minimum' : 'a saddle');
 </script>
 
+{#snippet surface()}
+  {#each patches as { i, d, sun } (i)}<path {d} class="patch" style:--sun="{sun}%" />{/each}
+  {#if rim.up}<path d={rim.up} class="rim up" />{/if}
+  {#if rim.down}<path d={rim.down} class="rim down" />{/if}
+{/snippet}
+
+{#snippet axisName(latex: string, [x, y]: Vec2)}<Text {x} {y} {latex} size={18} />{/snippet}
+
 <div class="widget">
-  <header class="header">
-    <p class="title">
-      <em>f</em>(<em>x</em>, <em>y</em>) = <span class="mono">{a.toFixed(1)} <em>x</em>² {b >= 0 ? '+' : '−'} {Math.abs(b).toFixed(1)} <em>y</em>²</span>
+  <p class="try">
+    {#if show === 'zoom'}
+      Get closer to the dot. What happens to the hill's lines?
+    {:else if show === 'kinds'}
+      All three are level in the middle. Turn the path. Where is it a cup, and where is it a cap?
+    {:else}
+      Along <Tex math="x" /> and along <Tex math="y" /> this always bends up. Slide until there's a way down anyway. What does the number do right then?
+    {/if}
+  </p>
+
+  {#if show === 'zoom'}
+    <div class="stage">
+      <Mafs {...MAP} label="Lines of equal height on the hill, and on a flat sheet that touches it at the dot">
+        {#each hillLines as { n, d, sun } (n)}<path {d} class="hill" style:--sun="{sun}%" />{/each}
+        <path d={SHEET} class="sheet" />
+        <Point x={0} y={0} color="var(--site-fg)" />
+      </Mafs>
+    </div>
+    <p class="key"><span><i class="hill-key"></i>the hill</span><span><i class="sheet-key"></i>a flat sheet that touches it at the dot</span></p>
+    <div class="misses" aria-live="polite">
+      <p><span>zoom</span><span>worst miss</span></p>
+      {#each { length: CLOSEST + 1 }, k (k)}
+        <p class={{ later: k > doublings }}><span>×{2 ** k}</span><strong>{fmt(worstMiss(2 ** k), k === 0 ? 1 : 2)}</strong></p>
+      {/each}
+    </div>
+    <div class="chips">
+      <button type="button" onclick={() => goTo(doublings + 1)} disabled={doublings === CLOSEST}>Twice as close</button>
+      <button type="button" onclick={() => goTo(0)} disabled={doublings === 0}>Start over</button>
+    </div>
+  {:else if show === 'kinds'}
+    <div class="chips" role="group" aria-label="Which ground">
+      {#each Object.entries(KINDS) as [name, { button }] (name)}
+        <button type="button" aria-pressed={kind === name} onclick={() => (kind = name as Kind)}>{button}</button>
+      {/each}
+    </div>
+    <div class="pair">
+      <div class="stage">
+        <Mafs width={420} height={330} viewBox={{ x: [-1.25, 1.25], y: frame(1.964) }} label={`A ${KINDS[kind].button.toLowerCase()}, with a path across the middle`}>
+          {@render surface()}
+          <path d={`M${pathAlong(angle)}`} class="path edge" />
+          <path d={`M${pathAlong(angle)}`} class="path" />
+          <Point x={0} y={0} color="var(--site-fg)" />
+          <MovablePoint x={end[0]} y={end[1]} constrain={follow} color="var(--ink-orange)" label="End of the path" />
+        </Mafs>
+      </div>
+      <div class="stage side">
+        <Mafs width={270} height={330} viewBox={{ x: [-1.15, 1.15], y: frame(2.5) }} preserveAspectRatio={false} label="The same path from the side">
+          <Line.Segment point1={[-1.15, 0]} point2={[1.15, 0]} color="var(--mafs-line-color)" weight={1} svg={{ 'stroke-dasharray': '4 4' }} />
+          <Plot.OfX y={(t) => bend * t * t} domain={[-1, 1]} color="var(--ink-orange)" weight={3.5} />
+          <Point x={0} y={0} color="var(--site-fg)" />
+        </Mafs>
+      </div>
+    </div>
+    <p role="status">
+      {#if Math.abs(bend) < 1e-9}
+        This path <strong>stays level</strong>.
+      {:else}
+        From the side this path is <strong>{bend > 0 ? 'a cup' : 'a cap'}</strong>.
+      {/if}
     </p>
-    <span class="badge badge-{classKind}">{classify}</span>
-  </header>
-
-  <div class="grid">
-    <!-- Left: unit-circle compass with ray pointer -->
+  {:else}
     <div class="stage">
-      <Mafs width={300} height={300} viewBox={{ x: [-1.5, 1.5], y: [-1.5, 1.5] }}>
-        <Coordinates.Cartesian />
-        <!-- Unit circle: parametric -->
-        <Plot.Parametric xy={(t) => [Math.cos(t), Math.sin(t)]} t={[0, 2 * Math.PI]} color="var(--site-fg-muted)" weight={1.25} opacity={0.45} />
-        <Line.Segment point1={[0, 0]} point2={[tipX, tipY]} color="var(--ink-coral)" weight={2.5} />
-        <Point x={tipX} y={tipY} color="var(--ink-coral)" />
+      <Mafs width={740} height={400} viewBox={{ x: [-1.85, 1.85], y: [-0.69, 1.31] }} label="Ground that is level in the middle, with its paths along x and along y">
+        {@render surface()}
+        <path d={`M${pathAlong(0)}M${pathAlong(TAU / 4)}`} class="axes" />
+        {@render axisName('x', look(1.2, 0).at)}
+        {@render axisName('y', look(1.2, TAU / 4).at)}
+        <Point x={0} y={0} color="var(--site-fg)" />
       </Mafs>
-      <p class="legend">θ = {(theta * 180 / Math.PI).toFixed(0)}°</p>
     </div>
-
-    <!-- Right: f along the chosen ray -->
-    <div class="stage">
-      <Mafs width={300} height={300} viewBox={{ x: [-2, 2], y: [-yMag, yMag] }}>
-        <Coordinates.Cartesian />
-        <Plot.OfX y={fAlongRay} color="var(--ink-red)" weight={2.5} />
-        <Point x={0} y={0} color="var(--ink-coral)" />
-      </Mafs>
-      <p class="legend">f along the ray (origin = 0)</p>
+    <label>
+      <span><Tex math="x^2 + y^2" /> {twist < 0 ? '−' : '+'} {fmt(Math.abs(twist))}<Tex math="\,xy" /></span>
+      <input type="range" min="-3" max="3" step="0.1" bind:value={twist} aria-label="How much of x times y to mix in" />
+    </label>
+    <div class="test">
+      <p><Tex math={'f_{xx}f_{yy} - f_{xy}^2'} /> = 2 × 2 − {twist < 0 ? `(${fmt(twist)})` : fmt(twist)}² = <strong>{fmt(discriminant, 2)}</strong></p>
+      <p role="status">The middle is <strong class={discriminant < 0 ? 'red' : 'sea'}>{verdict}</strong></p>
     </div>
-  </div>
-
-  <div class="controls">
-    <label>
-      <span><em>a</em> = {a.toFixed(2)}</span>
-      <input type="range" min="-2" max="2" step="0.1" bind:value={a} aria-label="Coefficient a" />
-    </label>
-    <label>
-      <span><em>b</em> = {b.toFixed(2)}</span>
-      <input type="range" min="-2" max="2" step="0.1" bind:value={b} aria-label="Coefficient b" />
-    </label>
-    <label>
-      <span>θ = {(theta * 180 / Math.PI).toFixed(0)}°</span>
-      <input type="range" min="0" max={2 * Math.PI} step="0.02" bind:value={theta} aria-label="Ray angle" />
-    </label>
-  </div>
+  {/if}
+  {#if show !== 'zoom'}
+    <p class="key"><span><i class="up-key"></i>higher than the middle</span><span><i class="down-key"></i>lower</span></p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: .9rem;
-    background: var(--demo-card); border: 1px solid var(--demo-card-border);
-    border-radius: 20px; padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -28px color-mix(in srgb, var(--ink-red) 45%, transparent);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
+    font-variant-numeric: tabular-nums;
   }
-  .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; margin: 0; }
-  .title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; color: var(--site-fg); }
-  .title em { font-style: italic; }
-  .mono { font-family: var(--font-mono); }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .badge { padding: .3rem .7rem; border-radius: 999px; font-family: var(--font-game); font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .badge-min { background: color-mix(in srgb, var(--cta) 18%, transparent); color: var(--cta-hover); }
-  .badge-max { background: color-mix(in srgb, var(--ink-coral) 18%, transparent); color: var(--ink-coral); }
-  .badge-saddle { background: color-mix(in srgb, var(--ink-sun) 22%, transparent); color: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg)); }
-  .badge-deg { background: color-mix(in srgb, var(--site-fg) 14%, transparent); color: var(--site-fg-muted); }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
+  .stage path { fill: none; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .stage .patch {
+    fill: color-mix(in srgb, var(--ink-sun) var(--sun), var(--demo-stage));
+    stroke: color-mix(in srgb, var(--ink-sun-text) 45%, var(--demo-stage));
+    stroke-width: 0.75;
+  }
+  .rim { stroke-width: 4; stroke-linecap: round; }
+  .up { stroke: var(--ink-sea); }
+  .down { stroke: var(--ink-red); }
+  .path { stroke: var(--ink-orange); stroke-width: 3.5; }
+  .edge { stroke: var(--demo-stage); stroke-width: 7; }
+  .axes { stroke: var(--site-fg); stroke-width: 2; }
+  .stage .hill {
+    fill: color-mix(in srgb, var(--ink-sun) var(--sun), var(--demo-stage));
+    stroke: var(--ink-sun-text);
+    stroke-width: 1.75;
+  }
+  .sheet { stroke: var(--ink-teal); stroke-width: 2; stroke-dasharray: 7 5; }
 
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
-  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
-  .stage { width: 100%; background: var(--demo-stage); border-radius: 12px; padding: .35rem; overflow: hidden; touch-action: none; }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
-  .legend { margin: .25rem 0 0; text-align: center; font-family: var(--font-mono); font-size: .78rem; color: var(--site-fg-muted); }
+  .pair { display: grid; gap: 0.75rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
+  button:disabled { border-color: var(--site-border); color: var(--site-fg-muted); cursor: default; }
 
-  .controls { display: grid; gap: .5rem; padding-top: .5rem; border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent); }
-  .controls label { display: grid; grid-template-columns: 8rem 1fr; gap: .8rem; align-items: center; font-family: var(--font-mono); font-size: .85rem; }
-  .controls label em { font-style: italic; font-family: var(--font-display); font-weight: 600; }
-  .controls span { color: var(--site-fg); }
-  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--site-fg) 18%, transparent); outline: none; }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 999px; background: var(--ink-coral); border: 2px solid var(--demo-card); cursor: grab; }
-  input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 999px; background: var(--ink-coral); border: 2px solid var(--demo-card); cursor: grab; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.25rem; font-size: 0.9rem; color: var(--site-fg-muted); }
+  .key span { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .key i { width: 1.5rem; border-top: 3px solid; }
+  .hill-key { color: var(--ink-sun-text); }
+  .key .sheet-key { border-top-style: dashed; color: var(--ink-teal); }
+  .up-key { color: var(--ink-sea); }
+  .down-key { color: var(--ink-red); }
+
+  .misses { display: grid; grid-template-columns: auto repeat(6, 1fr); font-size: 0.9rem; }
+  .misses p { display: grid; gap: 0.3rem; text-align: right; }
+  .misses p:first-child { text-align: left; color: var(--site-fg-muted); }
+  .misses .later { visibility: hidden; }
+  .misses strong { font-family: var(--font-mono); }
+
+  label { display: grid; grid-template-columns: 11rem 1fr; align-items: center; gap: 0.5rem 1rem; }
+  .test { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1.5rem; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+
+  @media (min-width: 640px) {
+    .pair { grid-template-columns: 420fr 270fr; }
+  }
+  @media (max-width: 639px) {
+    .side :global(svg) { height: 150px; }
+  }
+  @media (max-width: 480px) {
+    label { grid-template-columns: 1fr; }
+    .misses { font-size: 0.8125rem; }
+  }
+  /* Six numbers are too many for one line on the smallest phones. */
+  @media (max-width: 350px) {
+    .misses { grid-template-columns: auto repeat(3, 1fr); row-gap: 0.5rem; }
+    .misses p:nth-child(5) { grid-column: 2; }
+  }
 </style>

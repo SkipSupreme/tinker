@@ -1,114 +1,147 @@
 <script lang="ts">
-  import { Mafs, Coordinates, Plot, Point, Line } from 'svelte-mafs';
-
   /**
-   * PartialSlicer: freeze one variable, plot the resulting 1D slice, and
-   * read off its slope at the freeze point. That slope IS the partial
-   * derivative.
-   *
-   *   f(x, y) = x² y + 3 y²
-   *   ∂f/∂x = 2 x y           (treat y as constant)
-   *   ∂f/∂y = x² + 6 y         (treat x as constant)
+   * A hill from above, and one straight walk across it from the side. The walk
+   * freezes one input, so its side view is an ordinary curve, and the slope of
+   * that curve is a partial derivative.
    */
+  import { Coordinates, Line, Mafs, MovablePoint, Plot, Point, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { GRID, HILL, HILL_LINES, HILL_NUMBERS, MAP, edgeMarks, heightAt, slopesAt } from './height-map';
+  import { clamp, fmt, tenths } from './row-vectors';
 
-  const f = (x: number, y: number) => x * x * y + 3 * y * y;
-  const dfdx = (x: number, y: number) => 2 * x * y;
-  const dfdy = (x: number, y: number) => x * x + 6 * y;
+  interface Props {
+    /**
+     * walk   two walks through the same spot, one for each input
+     * mixed  walk north, and watch what that does to the slope going east
+     */
+    show?: 'walk' | 'mixed';
+  }
+  const { show = 'walk' }: Props = $props();
 
-  let x0 = $state(1.5);
-  let y0 = $state(1);
+  let x = $state(1);
+  let y = $state(0);
+  let walk = $state<'east' | 'north'>('east');
 
-  // Slice along x at fixed y₀.
-  const sliceX = (x: number) => f(x, y0);
-  // Slice along y at fixed x₀.
-  const sliceY = (y: number) => f(x0, y);
+  /** Whether the dot goes east and west, and whether that's the walk we see from the side. */
+  const goesEast = $derived(show === 'walk' && walk === 'east');
+  const east = $derived(show === 'mixed' || walk === 'east');
+  const color = $derived(east ? 'var(--ink-sea)' : 'var(--ink-red)');
+  const height = $derived(heightAt(HILL, [x, y]));
+  const slopes = $derived(slopesAt(HILL, [x, y]));
 
-  // Tangent lines on each slice (1D linearization).
-  const slopeX = $derived(dfdx(x0, y0));
-  const slopeY = $derived(dfdy(x0, y0));
-  const valHere = $derived(f(x0, y0));
-  const tanX = (x: number) => valHere + slopeX * (x - x0);
-  const tanY = (y: number) => valHere + slopeY * (y - y0);
+  // Along the walk: how far we are, how high the hill is at every point of it, and how steep it is here.
+  const at = $derived(east ? x : y);
+  const side = $derived((t: number) => heightAt(HILL, east ? [t, y] : [x, t]));
+  const slope = $derived(slopes[east ? 0 : 1]);
+
+  const { x: across, y: up } = MAP.viewBox;
+  const onWalk = ([px, py]: Vec2): Vec2 => (goesEast ? [clamp(tenths(px), -1.8, 1.8), y] : [x, clamp(tenths(py), -1, 1)]);
 </script>
 
 <div class="widget">
-  <header class="header">
-    <p class="title"><em>f</em>(<em>x</em>, <em>y</em>) = <em>x</em>²<em>y</em> + 3<em>y</em>²</p>
-    <p class="hint">freeze one variable · slope of the 1D slice = partial derivative</p>
-  </header>
-
-  <div class="grid">
-    <div class="panel">
-      <p class="panel-label">slice at y = {y0.toFixed(2)} → see ∂f/∂x</p>
-      <div class="stage">
-        <Mafs width={320} height={260} viewBox={{ x: [-2.5, 2.5], y: [-2, 12] }}>
-          <Coordinates.Cartesian />
-          <Plot.OfX y={sliceX} color="var(--ink-red)" weight={2.5} />
-          <Plot.OfX y={tanX} color="var(--ink-coral)" weight={1.75} opacity={0.85} />
-          <Point x={x0} y={valHere} color="var(--ink-coral)" />
-        </Mafs>
-      </div>
-      <p class="readout">∂f/∂x at (x, y) = <strong>{slopeX.toFixed(2)}</strong></p>
+  {#if show === 'mixed'}
+    <p class="try">Now walk north and south. What happens to the slope going east?</p>
+  {:else}
+    <p class="try">Slide the dot along its line. Then turn, and walk the other way from the same spot.</p>
+    <div class="chips" role="group" aria-label="Which way to walk">
+      <button type="button" aria-pressed={east} onclick={() => (walk = 'east')}>East or west</button>
+      <button type="button" aria-pressed={!east} onclick={() => (walk = 'north')}>North or south</button>
     </div>
+  {/if}
 
-    <div class="panel">
-      <p class="panel-label">slice at x = {x0.toFixed(2)} → see ∂f/∂y</p>
-      <div class="stage">
-        <Mafs width={320} height={260} viewBox={{ x: [-2.5, 2.5], y: [-2, 12] }}>
-          <Coordinates.Cartesian />
-          <Plot.OfX y={sliceY} color="var(--ink-sea)" weight={2.5} />
-          <Plot.OfX y={tanY} color="var(--ink-coral)" weight={1.75} opacity={0.85} />
-          <Point x={y0} y={valHere} color="var(--ink-coral)" />
-        </Mafs>
-      </div>
-      <p class="readout">∂f/∂y at (x, y) = <strong>{slopeY.toFixed(2)}</strong></p>
+  <div class="stage map">
+    <Mafs {...MAP} label="A hill seen from above">
+      {#each HILL_LINES as { level, d, sun } (level)}<path {d} class="level" style:--sun="{sun}%" />{/each}
+      <path d={GRID} class="grid" />
+      {#if !goesEast}<Line.Segment point1={[x, up[0]]} point2={[x, up[1]]} color="var(--ink-red)" weight={2.5} />{/if}
+      {#if east}<Line.Segment point1={[across[0], y]} point2={[across[1], y]} color="var(--ink-sea)" weight={2.5} />{/if}
+      {#each edgeMarks('x', 'y') as { at, latex } (at)}<Text x={at[0]} y={at[1]} {latex} size={14} />{/each}
+      {#each HILL_NUMBERS as { at, latex } (latex)}<Text x={at[0]} y={at[1]} {latex} size={14} color="var(--ink-sun-text)" />{/each}
+      <MovablePoint bind:x bind:y constrain={onWalk} color="var(--ink-orange)" label="Where you are on the hill" />
+    </Mafs>
+  </div>
+
+  <div>
+    <p class="ends"><span>{east ? 'west' : 'south'}</span><span>side view, with <Tex math={east ? 'y' : 'x'} /> frozen at {fmt(east ? y : x)}</span><span>{east ? 'east' : 'north'}</span></p>
+    <div class="stage side">
+      <Mafs width={MAP.width} height={230} viewBox={{ x: across, y: [-4.6, 5] }} preserveAspectRatio={false} label="The same walk from the side">
+        <Coordinates.Cartesian xAxis={false} yAxis={false} />
+        <Plot.OfX y={side} domain={east ? across : up} {color} weight={2.5} />
+        <Line.ThroughPoints point1={[at, height]} point2={[at + 1, height + slope]} color="var(--ink-orange)" weight={2} />
+        <Coordinates.Cartesian grid={false} />
+        <Point x={at} y={height} color="var(--ink-orange)" />
+      </Mafs>
     </div>
   </div>
 
-  <div class="controls">
-    <label>
-      <span><em>x</em> = {x0.toFixed(2)}</span>
-      <input type="range" min="-2.2" max="2.2" step="0.05" bind:value={x0} aria-label="x value" />
-    </label>
-    <label>
-      <span><em>y</em> = {y0.toFixed(2)}</span>
-      <input type="range" min="-1.5" max="1.5" step="0.05" bind:value={y0} aria-label="y value" />
-    </label>
+  <div class="slopes" aria-live="polite">
+    <p>Slope going east <strong class="sea">{fmt(slopes[0], 2)}</strong></p>
+    {#if show === 'walk'}<p>Slope going north <strong class="red">{fmt(slopes[1], 2)}</strong></p>{/if}
   </div>
-
-  <p class="note">
-    The coral line is the <strong>tangent</strong> to each slice. Its slope is the partial. As you drag, both partials update independently; the function has two answers, one per direction.
-  </p>
 </div>
 
 <style>
   .widget {
-    display: flex; flex-direction: column; gap: .85rem;
-    background: var(--demo-card); border: 1px solid var(--demo-card-border);
-    border-radius: 20px; padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -28px color-mix(in srgb, var(--ink-red) 45%, transparent);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
-  .header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem; margin: 0; }
-  .title { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; color: var(--site-fg); }
-  .title em { font-style: italic; }
-  .hint { margin: 0; font-family: var(--font-mono); font-size: .8rem; color: var(--site-fg-muted); }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
-  .panel { display: flex; flex-direction: column; gap: .35rem; }
-  .panel-label { margin: 0; font-family: var(--font-mono); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--site-fg-muted); }
-  .stage { background: var(--demo-stage); border-radius: 12px; padding: .35rem; touch-action: none; }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
-  .readout { margin: 0; font-family: var(--font-mono); font-size: .9rem; color: var(--site-fg); }
-  .readout strong { color: var(--ink-coral); }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .controls { display: grid; gap: .45rem; padding-top: .5rem; border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent); }
-  .controls label { display: grid; grid-template-columns: 6.5rem 1fr; gap: .8rem; align-items: center; font-family: var(--font-mono); font-size: .85rem; }
-  .controls label em { font-style: italic; font-family: var(--font-display); }
-  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--site-fg) 18%, transparent); outline: none; }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 999px; background: var(--ink-coral); border: 2px solid var(--demo-card); cursor: grab; }
-  input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 999px; background: var(--ink-coral); border: 2px solid var(--demo-card); cursor: grab; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
+  .grid, .level { vector-effect: non-scaling-stroke; }
+  .grid { fill: none; stroke: var(--mafs-grid-color); stroke-width: 1; }
+  .level {
+    fill: color-mix(in srgb, var(--ink-sun) var(--sun), var(--demo-stage));
+    stroke: color-mix(in srgb, var(--ink-sun-text) 55%, transparent);
+    stroke-width: 1.25;
+  }
+  /* Numbers sit on top of the lines, so each one brings its own background. */
+  .map :global(.mafs-label) {
+    padding: 0 0.2em;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--demo-stage) 75%, transparent);
+  }
 
-  .note { margin: 0; padding: .55rem .85rem; background: color-mix(in srgb, var(--site-fg) 4%, transparent); border-radius: 10px; font-family: var(--font-body); font-size: .82rem; color: var(--site-fg); }
-  .note strong { color: var(--ink-coral); }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.3rem;
+    text-align: center;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--site-fg-muted);
+  }
+  .slopes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.5rem; }
+  .slopes p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
+  strong { font-family: var(--font-mono); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+  @media (max-width: 640px) {
+    .side :global(svg) { height: 150px; }
+    .slopes { font-size: 0.9375rem; }
+  }
 </style>

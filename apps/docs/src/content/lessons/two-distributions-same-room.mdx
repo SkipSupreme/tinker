@@ -1,8 +1,9 @@
 ---
 title: Two distributions in the same room
 module: m9-information-theory
-summary: When the truth is P but your model is Q, the average surprise you suffer is cross-entropy. The excess over H(P) is KL divergence, which is non-negative, asymmetric, and the thing label smoothing exists to fix.
-estimatedMinutes: 15
+summary: With a wrong forecast you're more surprised than you had to be. Cross-entropy is how surprised you are, and KL divergence is the part you could have avoided.
+transformer: "Shakespeare's text has an entropy of its own, and training can't touch it. All 2,000 steps can do is shrink the other part of the loss, the KL divergence between the text and the model. A flat guess scores 4.17 nats and our model ends near 1.79, so at least 2.38 nats of that first score could be avoided."
+estimatedMinutes: 16
 order: 2
 prereqs:
   - how-surprised-should-you-be
@@ -16,116 +17,175 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import CrossEntropyDuel from '../../components/demos/CrossEntropyDuel.svelte';
 import KlAsymmetryCanvas from '../../components/demos/KlAsymmetryCanvas.svelte';
 
-<Step title="A friend with the wrong dictionary">
-You are sending coded telegrams to a friend. The truth is that you write the letter `e` half the time and `t` the other half. So you'd want a code optimized for those frequencies: short codeword for `e`, short codeword for `t`.
+<Step title="Somebody else's forecast">
+You've moved, and your weather app hasn't noticed. It still gives you the forecast for the place you left.
 
-But your friend has the *wrong* model of your letter habits. They assume you write `e` 90% of the time and `t` only 10%. They tune their code accordingly: a very short codeword for `e`, a punitively long one for `t`.
+<CrossEntropyDuel client:visible show="duel" />
 
-Every telegram you send costs more than it should. The *extra* cost, per letter, has a name: KL divergence. That's the whole lesson.
+The widths of the blocks come from $P$, because that's the weather you live through. The heights come from $Q$, because that's what you were told to expect. Here the sun shines half the time and the app gave it a chance of 0.1, so half your days cost you 3.32 bits.
+
+Match $Q$ to $P$ and the red is gone. You can't do better than that. The green part is the entropy of the weather itself, 1.75 bits, and even a perfect forecast has to pay it.
+
+And as soon as $Q$ gives no chance at all to something that does happen, there's no end to the red.
 </Step>
 
-<Step title="Cross-entropy is the cost of believing Q when the truth is P">
-The formal definition mirrors entropy exactly. Replace the inner $\log P(x)$ with $\log Q(x)$:
+<Step title="Cross-entropy">
+Your average surprise, when the world is $P$ and your forecast is $Q$, is called the **cross-entropy**:
 
 $$
-H(P, Q) \;=\; -\sum_{x} P(x)\,\log Q(x) \;=\; \mathbb{E}_{x \sim P}\!\bigl[-\log Q(x)\bigr].
+H(P, Q) = -\sum_x P(x) \log_2 Q(x)
 $$
 
-In words: the average surprise *you actually suffer* when the outcomes come from $P$ but you score them under $Q$. Note the asymmetry baked into the formula: $P$ provides the weights, $Q$ provides the log. Swap them and you get a different number.
+It's the formula for entropy with one letter changed. The $P$ outside the log says how often you pay, and the $Q$ inside it says how much. So the order matters. Whenever you meet one of these, first find out which one is the world and which one is the forecast.
 
-The widget below has two pmfs side by side. The red bars are $P$ (the truth). The blue bars are $Q$ (your model). The right panel renders $H(P)$ and $H(P, Q)$ as nested bars; the orange band is the gap, which is exactly $D_{\mathrm{KL}}(P \,\|\, Q)$. Drag any bar.
-
-<CrossEntropyDuel client:visible />
-</Step>
-
-<Step title="Gibbs' inequality, visible as a barrier">
-Lock $P$ on the widget (the checkbox), then drag $Q$ around. Try to make the orange $H(P, Q)$ bar shorter than the red $H(P)$ bar. *You can't.* As $Q$ approaches $P$, the gap closes; as $Q = P$, the two bars touch and the KL band disappears. But $H(P, Q)$ never drops below $H(P)$.
-
-This is **Gibbs' inequality**:
-
-$$
-H(P, Q) \;\ge\; H(P), \qquad \text{equality iff } P = Q.
-$$
-
-The cleanest mental model: $H(P)$ is the entropy of the truth, the irreducible average surprise you'd suffer with a *perfect* model. Any imperfect $Q$ costs you extra. That extra cost is the KL.
+If your forecast is perfect, $Q$ is $P$ and you're back at the entropy.
 </Step>
 
 <StepCheck
   id="two-distributions-same-room#cross-entropy-fair-coin-match"
-  title="Truth-matches-model"
-  prompt="H(P, Q) = "
+  title="The right forecast"
+  prompt="$H(P, Q)$ ="
   answer={1}
-  tolerance={0.01}
-  hint="When P = Q, cross-entropy equals entropy. H(P) for a fair coin is 1 bit. So H(P, Q) = 1."
+  hint="What do heads cost you? What do tails cost you? Now take the average."
+  why="Either side costs 1 bit, so every flip does. A perfect forecast doesn't make the coin any less random."
+  mistakes={{
+    0: "That's how much *extra* you pay, and with a perfect forecast it is 0. But a fair coin still surprises you.",
+    0.5: "That's what heads adds to the average, 0.5 × 1. Tails adds as much again.",
+  }}
 >
-$P = (0.5, 0.5)$ and $Q = (0.5, 0.5)$, a fair coin matched perfectly by a fair-coin model.
-
-**What is $H(P, Q)$ in bits?**
+You flip a fair coin, and your forecast says it's fair. What's the cross-entropy, in bits?
 </StepCheck>
 
 <StepCheck
   id="two-distributions-same-room#cross-entropy-fair-vs-biased-model"
-  title="Model thinks the coin is biased"
-  prompt="H(P, Q) ≈ "
+  title="The wrong forecast"
+  prompt="$H(P, Q)$ ="
   answer={1.737}
   tolerance={0.01}
-  hint="H(P, Q) = −0.5 log₂(0.9) − 0.5 log₂(0.1) ≈ 0.076 + 1.661 ≈ 1.737. The model is paying a huge penalty on the rare-under-its-belief outcomes that the truth makes common."
+  hint="Heads costs 0.152 bits and tails costs 3.322. How often do you really pay each of them?"
+  why="Half the time you pay 0.152 and half the time 3.322, and the average is 1.737. The one flip in two that the forecast didn't see coming does nearly all the damage."
+  mistakes={{
+    0.469: "That weighs the two costs by 0.9 and 0.1, which is what the forecast believes. You pay as often as things really happen.",
+    3.474: "Those are the right two costs, added up. But a flip only lands one way, so you pay each of them half the time.",
+    1: "That's what a perfect forecast would pay. Yours thinks tails is rare.",
+  }}
 >
-$P = (0.5, 0.5)$, a fair coin. $Q = (0.9, 0.1)$, a model that thinks heads is overwhelmingly likely.
-
-**What is $H(P, Q)$ in bits?** (Three decimals.)
+The coin is still fair, but now your forecast says heads has a chance of 0.9. What's the cross-entropy, in bits? You'll need $\log_2 0.9 \approx -0.152$ and $\log_2 0.1 \approx -3.322$.
 </StepCheck>
 
-<Step title="KL divergence: the cost of being wrong">
-The amount by which cross-entropy exceeds entropy has its own name:
+<Step title="The part you could have avoided">
+Take away what nobody can avoid, and what's left is the price of being wrong. It's the red part of the bar, and it's called the **KL divergence**, after Solomon Kullback and Richard Leibler:
 
 $$
-D_{\mathrm{KL}}(P \,\|\, Q) \;=\; H(P, Q) - H(P) \;=\; \sum_x P(x) \log \frac{P(x)}{Q(x)}.
+\begin{aligned}
+D(P \| Q) &= H(P, Q) - H(P) \\[4pt]
+&= \sum_x P(x) \log_2 \frac{P(x)}{Q(x)}
+\end{aligned}
 $$
 
-Three properties to internalize:
+The second line says the same thing one outcome at a time. For everything that happens, it takes how many more bits $Q$ charged you than $P$ would have, and averages that over how often it happens.
 
-1. **Non-negative.** $D_{\mathrm{KL}}(P \,\|\, Q) \ge 0$, with equality iff $P = Q$. This is Gibbs' inequality restated.
-2. **Asymmetric.** $D_{\mathrm{KL}}(P \,\|\, Q) \ne D_{\mathrm{KL}}(Q \,\|\, P)$ in general. Click the **Swap P ↔ Q** button and the numbers change.
-3. **Infinite when Q has a zero where P doesn't.** If $P(x) > 0$ but $Q(x) = 0$, the model said "this is impossible" and reality went and did it. The cost is unbounded. This is *why* label smoothing exists in classification: you never want your model to assign exact zero to any class.
+Books often write $D_{\mathrm{KL}}$, so you know who to blame.
 </Step>
 
 <StepCheck
   id="two-distributions-same-room#kl-divergence-fair-vs-biased"
-  title="Compute the KL"
-  prompt="D_KL(P ‖ Q) ≈ "
+  title="What the mistake costs"
+  prompt="$D(P \| Q)$ ="
   answer={0.737}
   tolerance={0.01}
-  hint="KL = H(P, Q) − H(P) = 1.737 − 1 = 0.737 bits."
+  hint="You have both halves of it. What did the wrong forecast pay, and what would the right one have paid?"
+  why="You paid 1.737 bits, and a perfect forecast would have paid 1. The rest is on you."
+  mistakes={{
+    1.737: "That's everything you paid. How much of it would a perfect forecast have paid too?",
+    2.737: "That adds the two. You want what's left when you take the unavoidable part away.",
+  }}
 >
-Using the values from the previous problems ($H(P, Q) \approx 1.737$ bits and $H(P) = 1$ bit), **what is $D_{\mathrm{KL}}(P \,\|\, Q)$?**
+What's the KL divergence for that fair coin and the forecast that says 0.9, in bits?
 </StepCheck>
 
-<Step title="Asymmetry is not a bug, it's a different question">
-KL is not a distance. The word "divergence" exists precisely to warn you off that intuition. Cross-entropy is not a distance either; $H(P, P) = H(P)$, not zero.
+<Step title="Why it's never negative">
+You couldn't push the bar below the green, and nobody can. It comes down to one fact about $\ln$. The line $u - 1$ touches the curve $\ln u$ at $u = 1$, and everywhere else it's above it. So $\ln u \le u - 1$.
 
-Why does $D_{\mathrm{KL}}(P \,\|\, Q)$ differ from $D_{\mathrm{KL}}(Q \,\|\, P)$? Because they are asking different things. $D_{\mathrm{KL}}(P \,\|\, Q)$ asks "if the truth is $P$, how badly does the model $Q$ describe it?" (weights are over $P$). $D_{\mathrm{KL}}(Q \,\|\, P)$ asks "if reality is $Q$ and we tried to use $P$ as a code, how much extra would it cost?" (weights are over $Q$). Two questions, two answers, two numbers.
+Put $\frac{Q(x)}{P(x)}$ in for $u$, and average over $P$:
 
-The continuous version makes this picture geometric. Below, $P$ (red) is a *bimodal* truth with two bumps. $Q$ (blue) is a single Gaussian, draggable. Both KL directions are computed by numerical integration.
+$$
+\begin{aligned}
+-D(P \| Q) &= \sum_x P(x) \ln \frac{Q(x)}{P(x)} \\
+&\le \sum_x P(x) \left( \frac{Q(x)}{P(x)} - 1 \right) \\
+&= \sum_x Q(x) - \sum_x P(x)
+\end{aligned}
+$$
+
+Now add up over everything that can happen. The $P$'s come to 1, and the $Q$'s come to 1 at most, so the last line is never above 0. That means $D(P \| Q)$ is never below 0. To get exactly 0 you have to be at the touching point every time, and that's where $Q$ is the same as $P$. (This was in nats. For bits you multiply everything by 1.44, and that doesn't change any signs.)
+
+It settles something from last lesson too. Give all $K$ options the same chance, and every outcome costs you $\log_2 K$, whatever $P$ is. No entropy can be higher than a cross-entropy, so no list of $K$ chances has more than $\log_2 K$ bits.
+</Step>
+
+<StepChoice
+  id="two-distributions-same-room#never-snows"
+  title="Infinitely surprised"
+  hint="Look for a forecast that says never about something that does happen."
+  why="An infinite surprise takes two things, a chance of 0 in the forecast and a day when it happens anyway. Saying never about snow does it, and so does saying always, because that says never about everything else."
+>
+Here it's sunny half the time, cloudy a quarter, and rain and snow get an eighth each. It never hails. Which of these forecasts have an infinite cross-entropy? Pick every one that does.
+
+<Choice why="It's a bad forecast. Snow costs 20 bits when it comes, and that's a lot, but it's a number.">It says snow has a chance of one in a million.</Choice>
+<Choice correct>It says it never snows, and it's close on everything else.</Choice>
+<Choice correct>It says it always snows.</Choice>
+<Choice why="It says never, and it's right. You never pay for something that never happens.">It says it never hails, and it's right about the rest.</Choice>
+</StepChoice>
+
+<Step title="Trading places">
+Now let the forecast be the truth and the truth be the forecast.
+
+<CrossEntropyDuel client:visible show="swap" />
+
+The first way around, $Q$ says never to snow, and then it snows. That's infinite. The other way around it never snows, and the forecast keeps a little back for it anyway. That costs 0.21 bits. It's the same two lists both times, and what the mismatch costs depends on which one is true.
+
+So don't call KL a distance. A distance is the same in both directions. Your coin does it on a smaller scale. A fair coin with a forecast of 0.9 costs 0.737 bits extra, and a 0.9 coin with a fair forecast costs 0.531.
+</Step>
+
+<Step title="One hill for two">
+A model can't always match the truth, whatever you do to it. This one is a single bell, and the truth has two hills.
 
 <KlAsymmetryCanvas client:visible />
 
-Try the two "Best Q" buttons. They snap to the optima for the two KL directions. Notice: the forward-KL ("mass-covering") optimum is a *wide* Gaussian centered between the two bumps; it has to put mass everywhere $P$ does. The reverse-KL ("mode-seeking") optimum is a *narrow* Gaussian parked entirely on one bump; it's allowed to ignore mass it isn't responsible for.
+When you average over $P$, you pay wherever things happen that $Q$ didn't expect. So $Q$ spreads out until it covers both hills, and it puts up with the valley in the middle. This one is called **forward KL**.
+
+When you average over $Q$, you pay wherever $Q$ expects things that hardly ever happen. Now the valley is expensive, so $Q$ squeezes into one of the hills. The other hill doesn't cost it anything, because $Q$ never looks there. That's **reverse KL**. It comes to almost exactly 1 bit, because on its own hill $Q$ is twice as tall as $P$, and $\log_2 2$ is 1.
+
+The gray humps are where $Q$ gets something back. They're never bigger than the red, and you've seen the proof.
 </Step>
 
-<Step title="Why supervised ML uses forward KL (and not reverse)">
-You'll see "forward KL" everywhere in this course. Here's why: when you minimize $H(\hat P_{\text{data}}, Q_\theta)$ over your model's parameters $\theta$ (which is what we do on every loss step) the empirical $\hat P_{\text{data}}$ stays fixed and only $Q_\theta$ moves. Subtract $H(\hat P_{\text{data}})$ (a constant in $\theta$) and you get $D_{\mathrm{KL}}(\hat P_{\text{data}} \,\|\, Q_\theta)$, or *forward KL*. So the gradient descent step is mass-covering by construction.
+<Step title="Which one is the loss?">
+A language model learns from text that people wrote. The text decides how often each character comes up, so the text is $P$, and the loss is an average over what really happened:
 
-Reverse KL ($D_{\mathrm{KL}}(Q_\theta \,\|\, P)$) shows up in variational inference and in some RL formulations; those are mode-seeking, sometimes intentionally. For our purposes (training generative LMs), forward KL is the right tool and it falls out of MLE automatically.
+$$
+\begin{gathered}
+\text{the loss} = H(P, Q) \\
+= \underbrace{H(P)}_{\text{up to the text}} + \underbrace{D(P \| Q)}_{\text{up to the model}}
+\end{gathered}
+$$
 
-You don't need to derive any of this in m9. Just know that "cross-entropy loss" and "forward KL up to an additive constant" are the same gradient.
+That's forward KL, plus a part the model can't do anything about. So your model will act like the wide hill. It would sooner spread its bets than say never, and some of what it writes will come from the valley, where nobody ever wrote anything.
 </Step>
 
-<Step title="Where this lands: every loss curve is a cross-entropy">
-The number your transformer's training loop prints at every iteration is $H(\hat P_{\text{batch}}, Q_\theta)$, the average cross-entropy of the model on the current batch. Subtract the (constant) data entropy and you have KL. Both interpretations are correct; pick the one that's useful at the moment.
+<StepChoice
+  id="two-distributions-same-room#what-training-lowers"
+  title="What went down?"
+  single
+  hint="The loss has two parts. Which of them has the model in it?"
+  why="The loss is the entropy of the text plus the KL divergence. The text stays what it is, so the whole drop came out of the KL divergence."
+>
+While your model trains, its loss drops from about 4.17 to about 1.8 nats. What got smaller?
 
-You now know enough about distributions-on-distributions to read 90% of the ML literature. The remaining piece is the specific case of classification: when $P$ is a one-hot label, what does this whole apparatus simplify to? That's the next lesson, where softmax stops being a magic incantation.
-</Step>
+<Choice why="The text is the same at the end as it was at the start, and so is its entropy.">The entropy of the text</Choice>
+<Choice correct>The divergence between the text and the model</Choice>
+<Choice why="Only one of the two parts has the model in it. The other one can't move.">Both of them, by the same amount</Choice>
+</StepChoice>

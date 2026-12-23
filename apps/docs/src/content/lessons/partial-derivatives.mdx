@@ -1,8 +1,8 @@
 ---
-title: 'Partial Derivatives: one knob at a time'
+title: Partial derivatives
 module: m6-multivariable
-summary: Two inputs instead of one. Freeze one, move the other, and the ordinary derivative still works. That's all a partial derivative is.
-estimatedMinutes: 15
+summary: How steep a hill is depends on which way you're facing. Hold every input still except one, and you're back to a slope you know how to find.
+estimatedMinutes: 14
 order: 1
 prereqs:
   - the-power-rule
@@ -12,99 +12,186 @@ conceptsCovered:
   - slice-function
   - partial-notation
   - second-partials-clairaut
+transformer: "The loss is one number that depends on 206,016 others. Training finds a partial derivative for each of them, as if the other 206,015 were holding still. Then it moves all of them at once, which is one reason the steps have to be small."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import PartialSlicer from '../../components/demos/PartialSlicer.svelte';
 
-<Step title="Freeze one knob. Drag the other.">
-The function below has *two* inputs ($x$ and $y$). The two panels show what happens when you freeze one and slide the other.
+<Step title="How steep is this hill?">
+This is a hill seen from straight above, the way a hiking map shows it. Everywhere along a thin line the ground is equally high, and some of the lines say how high. The orange dot is you.
 
 <PartialSlicer client:visible />
 
-Drag the $x$ slider with $y$ frozen. The left panel's curve is the **slice of $f$ at the current $y$**: a one-variable function. It has a slope. That slope is a perfectly ordinary derivative, except its name has the word "partial" in front.
+You started at $(1, 0)$. Facing east, the slope there is $-2$. Facing north, it's $1$. You hadn't moved, and both are right.
 
-Same trick on the right, with $x$ frozen. Same rule.
-
-That's the whole concept. Calculus already had a tool for one-variable slopes; partial derivatives just say "freeze everything you're not currently asking about, then use the tool you already have."
+On a curve, "how steep is it here?" had one answer. On a hill it depends on which way you're facing.
 </Step>
 
-<Step title="Two pictures of a multivariable function">
-A function of two variables lives in a 3D picture: height $z = f(x, y)$ is a **surface** sitting over the $(x, y)$ plane. Pretty, but bad at high dimensions.
+<Step title="Two numbers in, one number out">
+Behind the map is a function with two inputs. Tell it how far east you are, $x$, and how far north, $y$, and it tells you how high the ground is:
 
-A more useful picture is the **contour view**: a topographic map. Draw curves of constant height $f(x, y) = c$ for a few values of $c$. Tighter contours = steeper ground. We'll spend most of our time here, because contours collapse the height axis and leave a 2D picture in *input space*, where the action is. (Neural-network losses have *millions* of inputs and one output. There's no surface to draw. Contours are the only picture that scales.)
+$$
+f(x, y) = 4 - x^2 - 2y^2 + xy
+$$
+
+At $(1, 0)$ that's $4 - 1 - 0 + 0 = 3$, which is why you started on the line marked 3.
+
+Those lines are called **contour lines**. They're drawn 1 apart in height, so from one to the next you go up or down by 1. Where they crowd together the ground is steep. Near the top they're far apart, and you can stroll.
+
+Make the most of this picture, because it only works for two inputs. The loss of the network you'll train at the end has 206,016 of them, and nobody can draw that. The rules you're about to find still hold there.
 </Step>
 
-<Step title="Notation">
-Three spellings of the same thing:
+<StepCheck
+  id="partial-derivatives#slope-from-contour-spacing"
+  title="Read the slope off a map"
+  prompt="slope ="
+  answer={2}
+  tolerance={0.05}
+  hint="Slope is rise over run. How much do you climb from one line to the next, and how far do you walk to do it?"
+  why="You climb 1 for every 0.5 you walk, and $1 / 0.5 = 2$. Lines half as far apart mean ground twice as steep."
+  mistakes={{
+    0.5: "That's how far you walk from one line to the next, so it's the run. The rise is 1, and slope is rise over run.",
+    1: "That's how much you climb from one line to the next. But you only walked half a unit to do it.",
+  }}
+>
+On a map, the contour lines are 1 apart in height. You're walking uphill, straight across them, and you meet a new one every 0.5 units.
 
-- $\dfrac{\partial f}{\partial x}$: explicit, textbook-y, the one you'll see most often. The curly $\partial$ ("partial") distinguishes it from $d/dx$.
-- $f_x$: terse subscript form. The subscript is the variable being differentiated.
-- $\partial_x f$ or $\partial_i f$: compact, common in physics and ML matrix-calculus writeups.
+**About how steep is the ground?**
+</StepCheck>
 
-All three mean "derivative of $f$ with everything except $x$ held constant." Pick whichever is clearest in context. We'll lean on $\dfrac{\partial f}{\partial x}$ for definitions and $f_x$ for quick calculation.
+<Step title="Freeze one, move the other">
+Think about what you did to get a slope. To walk east and west, you left $y$ alone. At $y = 0$ the height is $4 - x^2$, an ordinary curve with one input, and you've been finding slopes on those since Module 5.
+
+The slope you get is called the **partial derivative** of $f$ with respect to $x$. Partial, because it's only part of the story. It covers one direction and has nothing to say about the others.
+
+It gets its own symbol, a $d$ with a bent back:
+
+$$
+\frac{\partial f}{\partial x} \quad \text{or, for short,} \quad f_x
+$$
+
+Both mean the slope of $f$ when $x$ moves and everything else holds still. The bent $\partial$ is there to remind you of the holding still.
 </Step>
 
-<Step title="Just use the rules you already have">
-To compute $\dfrac{\partial f}{\partial x}$ for $f(x, y) = x^2 y + 3 y^2$:
+<Step title="The rules you already have">
+You don't need a map for this, or any new rules. To find $f_x$, treat $y$ as a plain number, like 7, and differentiate.
 
-- Treat $y$ as a constant. $y$ is a block of lead sitting on the table.
-- Differentiate as if $y$ were just, say, the number 7. $\dfrac{\partial}{\partial x}(x^2 \cdot y) = 2 x y$. And $3 y^2$ doesn't contain $x$, so it's constant with respect to $x$: its partial is $0$.
-- Answer: $\dfrac{\partial f}{\partial x} = 2 x y$.
+$$
+f(x, y) = 4 - x^2 - 2y^2 + xy
+$$
 
-To get $\dfrac{\partial f}{\partial y}$: swap roles. Freeze $x$, differentiate the $y$-parts. $\dfrac{\partial}{\partial y}(x^2 y) = x^2$. $\dfrac{\partial}{\partial y}(3 y^2) = 6 y$. Sum: $\dfrac{\partial f}{\partial y} = x^2 + 6 y$.
+- $4$ never moves. Its slope is 0.
+- $-x^2$ has slope $-2x$.
+- $-2y^2$ has no $x$ in it. While $y$ is frozen it never moves either, so its slope is 0.
+- $xy$ is $x$ times a frozen number, the way $7x$ is. Its slope is that number, $y$.
 
-No new machinery. The power rule, the sum rule, and the constant-multiple rule all still apply. The only new habit is noticing which symbol is the variable you're currently paying attention to.
+Add them up and you have $f_x = -2x + y$. At $(1, 0)$ that's $-2$, which is what the widget said about going east.
+
+Now freeze $x$ instead. You get $f_y = -4y + x$, and at $(1, 0)$ that's 1.
+
+Keep an eye on the last two lines of that list. A term with no $x$ in it disappears. A term where something frozen multiplies $x$ doesn't.
 </Step>
 
 <StepCheck
   id="partial-derivatives#partial-fx-at-2-1"
-  title="Compute a partial"
-  prompt="∂f/∂x at (2, 1) = "
+  title="Freeze y"
+  prompt="$f_x(2, 1) =$"
   answer={4}
-  tolerance={0.01}
-  hint="∂f/∂x = 2xy. Plug in x = 2, y = 1."
+  tolerance={0.04}
+  hint="Pretend $y$ is 7 for a moment. Which of the two terms still moves when $x$ does?"
+  why="$x^2 y$ is $x^2$ times a frozen number, so its slope is $2xy$. The other term has no $x$ in it and adds nothing. At $(2, 1)$ that's $2 \cdot 2 \cdot 1 = 4$."
+  mistakes={{
+    10: "There's a $6y$ in there, from the $3y^2$. While $y$ is frozen, that term doesn't move at all.",
+    7: "That's $f(2, 1)$, the height. Differentiate first, and put the numbers in at the end.",
+  }}
 >
-For $f(x, y) = x^2 y + 3 y^2$, compute $\dfrac{\partial f}{\partial x}$ at the point $(2, 1)$.
-
-(You can verify with the playground above: set $x = 2$, $y = 1$, read the left panel's slope.)
+For $f(x, y) = x^2 y + 3y^2$, **what is $f_x$ at $(2, 1)$?**
 </StepCheck>
 
 <StepCheck
   id="partial-derivatives#partial-fy-at-2-1"
-  title="And the other one"
-  prompt="∂f/∂y at (2, 1) = "
+  title="Freeze x"
+  prompt="$f_y(2, 1) =$"
   answer={10}
-  tolerance={0.01}
-  hint="∂f/∂y = x² + 6y. At (2, 1): 4 + 6 = ?"
+  tolerance={0.05}
+  hint="Treat $x$ as a plain number. How many of the two terms move when $y$ does?"
+  why="With $x$ frozen, $x^2 y$ is a number times $y$, so its slope is $x^2$. The slope of $3y^2$ is $6y$. At $(2, 1)$ that's $4 + 6$."
+  mistakes={{
+    6: "That's the slope of $3y^2$. The other term has a $y$ in it too.",
+    4: "That's only what $x^2 y$ adds. $3y^2$ moves with $y$ as well.",
+    7: "That's $f(2, 1)$, the height. Differentiate before you put the numbers in.",
+  }}
 >
-Same $f$. Now compute $\dfrac{\partial f}{\partial y}$ at $(2, 1)$.
+For $f(x, y) = x^2 y + 3y^2$, **what is $f_y$ at $(2, 1)$?**
 </StepCheck>
 
-<Step title="The Clairaut surprise">
-Take the partial of a partial. $\dfrac{\partial}{\partial y}\left(\dfrac{\partial f}{\partial x}\right)$: differentiate $f$ with respect to $x$ first, then with respect to $y$. Call that $f_{xy}$.
+<StepChoice
+  id="partial-derivatives#fx-is-zero-here"
+  title="What does a zero tell you?"
+  single
+  hint="Which input was moving when you measured that slope, and which one was frozen?"
+  why="$f_x$ only knows about $x$. The ground can be level to the east and as steep as a roof to the north."
+>
+You're standing on a hill, with $x$ going east and $y$ going north. At that spot $f_x = 0$. **What do you know?**
 
-You could also go the other way: differentiate with respect to $y$ first, then $x$. Call that $f_{yx}$.
+<Choice why="Both slopes have to be 0 for that. You've only looked at one.">You're at the top.</Choice>
+<Choice why="Level to the east and west, yes. Nobody has checked north and south.">The ground is level there, whichever way you face.</Choice>
+<Choice correct>Facing east or west, the ground is level there.</Choice>
+<Choice why="Then $f_x$ would be 0 everywhere. This is about one spot.">There's no $x$ in the formula for $f$.</Choice>
+</StepChoice>
 
-Common sense says those might differ: different order of operations, different answers. **Common sense is wrong.** For any reasonably smooth function, they're equal. This is **Clairaut's theorem** (sometimes called Schwarz's theorem):
+<Step title="A slope that has a slope">
+This time the dot goes north and south, and the chart underneath still shows the walk east and west.
 
-$$
-\frac{\partial^2 f}{\partial x \partial y} \;=\; \frac{\partial^2 f}{\partial y \partial x}.
-$$
+<PartialSlicer client:visible show="mixed" />
 
-It takes a real proof to establish but is easy to verify on examples. Verify on one.
+At $y = 0$ the slope going east is $-2$. One unit further north it's $-1$, and one unit south of where you began it's $-3$. So the slope going east has a slope of its own when *you* go north, and it's 1.
+
+The formula says the same. $f_x$ is $-2x + y$, and when $y$ moves, that goes up 1 for 1. This is written $f_{xy}$, first $x$ and then $y$, and it's called a **mixed** partial derivative. If you stay with $x$ both times you get $f_{xx} = -2$, the ordinary second derivative of the walk east.
+
+Now try it in the other order. Start from $f_y = -4y + x$, and let $x$ move. That's 1 again.
+</Step>
+
+<Step title="Why the order doesn't matter">
+That was no accident. Take four spots at the corners of a small square, and write down how high each one is.
+
+| | west | east |
+|---|---|---|
+| **north** | 5 | 9 |
+| **south** | 4 | 6 |
+
+Walk east along the south side and you climb 2. Along the north side you climb 4. So going north added 2 to the climb east.
+
+Walk north along the west side and you climb 1. Along the east side you climb 3. So going east added 2 to the climb north.
+
+Those two had to match. Either way you work out $9 + 4 - 5 - 6$, only in a different order. Divide by the sides of the square and shrink it to a point, and the first one becomes $f_{xy}$ and the second $f_{yx}$.
+
+Textbooks call this **Clairaut's theorem**. The small print says that the mixed derivatives can't be jumping from one value to another right there. For anything built by adding, multiplying and chaining whole-number powers, sines and exponentials, they never do. So take them in whichever order is less work.
 </Step>
 
 <StepCheck
   id="partial-derivatives#clairaut-mixed-partial"
-  title="Verify Clairaut"
-  prompt="f_xy at (1, 2) = "
+  title="First x, then y"
+  prompt="$f_{xy}(1, 2) =$"
   answer={14}
-  tolerance={0.01}
-  hint="f_x = 2xy + y³. Then f_xy = ∂/∂y(2xy + y³) = 2x + 3y². At (1, 2): 2 + 12 = 14."
+  tolerance={0.05}
+  hint="Two derivatives, one after the other. Freeze $y$ and find $f_x$. Then freeze $x$, and ask how $f_x$ changes when $y$ moves."
+  why="$f_x = 2xy + y^3$, and its slope in $y$ is $2x + 3y^2$. At $(1, 2)$ that's $2 + 12$. The other order goes through $f_y = x^2 + 3xy^2$ and ends at the same $2x + 3y^2$."
+  mistakes={{
+    12: "That's $f_x(1, 2)$, so you're one derivative away. Take the slope of $2xy + y^3$ in $y$, and mind that both terms move.",
+    4: "That's $f_{xx}$, with $x$ moving both times. The second time it's $y$'s turn.",
+    13: "That's $f_y(1, 2)$, so you're one derivative away. Now let $x$ move.",
+  }}
 >
-For $f(x, y) = x^2 y + x y^3$, compute $f_{xy}$ at $(1, 2)$.
-
-Try computing $f_{yx}$ the other way too. Clairaut says you'll get the same number.
+For $f(x, y) = x^2 y + xy^3$, **what is $f_{xy}$ at $(1, 2)$?**
 </StepCheck>
+
+<Step title="What about north-west?">
+You can face any way you like on a hill, and so far you have a slope for two of them.
+
+It turns out that those two are all you need. The next lesson takes the map away and lets you find that out by feel.
+</Step>

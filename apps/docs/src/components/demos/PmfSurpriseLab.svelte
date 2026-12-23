@@ -1,346 +1,238 @@
 <script lang="ts">
   /**
-   * Three side-by-side panels:
-   *   left: pmf bars (draggable); right-flank: H(P) readout
-   *   mid: surprise per outcome: -log₂ P(xᵢ) bars (computed)
-   *   right: entropy contributions P(xᵢ)·(-log₂ P(xᵢ)) as stacked area
-   *           whose total height equals H(P) exactly.
+   * How surprised to be.
+   *   one      drag a chance along a curve, and count the heads in a row that are just as unlikely
+   *   average  four kinds of weather, each as wide as its chance and as tall as its surprise
    */
+  import { Line, Mafs, MovablePoint, Plot, Polygon, Text, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { tidy } from './algebra';
+  import { clamp } from './row-vectors';
+  import { cutsFor, entropy, FINEST, moveCut, pieces, spread, surprise } from './surprise';
 
-  interface Props {
-    initialP?: number[];
-    labels?: string[];
-  }
+  const { show = 'average' }: { show?: 'one' | 'average' } = $props();
 
-  let {
-    initialP = [0.25, 0.25, 0.25, 0.25],
-    labels = ['x₁', 'x₂', 'x₃', 'x₄'],
-  }: Props = $props();
+  let stage: HTMLDivElement;
+  /** 0 while the lesson step it sits in is hidden. */
+  let stageWidth = $state(640);
+  const width = $derived(stageWidth || 640);
+  // Both charts run from 0 to 1 across, with this many pixels to spare on each side.
+  const LEFT = 44;
+  const RIGHT = 20;
+  const across = $derived(width - LEFT - RIGHT);
+  const x = $derived<Vec2>([-LEFT / across, 1 + RIGHT / across]);
 
-  const V = initialP.length;
+  // --- one
+  const MOST = 7;
+  /** Pixels to a bit, and to a head in a row. */
+  const STEP = 36;
+  const ROOM = 78;
+  let heads = $state(1);
+  const chance = $derived(2 ** -heads);
+  const WHOLE = Array.from({ length: MOST + 1 }, (_, i) => i);
 
-  function normalize(arr: number[]): number[] {
-    const s = arr.reduce((a, b) => a + b, 0);
-    if (s <= 0) return arr.map(() => 1 / arr.length);
-    return arr.map((x) => x / s);
-  }
+  /** How far apart two spots on the curve are on screen, or a spot and a pointer. */
+  const apart = ([ax, ay]: Vec2, [bx, by]: Vec2): number => Math.hypot((ax - bx) * across, (ay - by) * STEP);
+  const spot = (n: number): Vec2 => [2 ** -n, n];
 
-  let p: number[] = $state(normalize([...initialP]));
-
-  // log₂ surprise per outcome. Use 0 for outcomes with P = 0 (limiting convention).
-  function surpriseBits(prob: number): number {
-    return prob > 0 ? -Math.log2(prob) : 0;
-  }
-  function contributionBits(prob: number): number {
-    return prob > 0 ? -prob * Math.log2(prob) : 0;
-  }
-
-  const surprise: number[] = $derived(p.map(surpriseBits));
-  const contributions: number[] = $derived(p.map(contributionBits));
-  const H = $derived(contributions.reduce((a, b) => a + b, 0));
-
-  // ---- Presets ----
-  function setUniform() { p = Array(V).fill(1 / V); }
-  function setOneHot() { const next = Array(V).fill(0); next[0] = 1; p = next; }
-  function setSkewed() {
-    // First bin gets 80%, rest split.
-    const next = Array(V).fill(0.2 / (V - 1));
-    next[0] = 0.8;
-    p = next;
-  }
-  function reset() { p = normalize([...initialP]); }
-
-  // ---- Geometry ----
-  const W = 560;
-  const H_PX = 320;
-  const padT = 24;
-  const padB = 36;
-  const padL = 30;
-  const padR = 18;
-  const innerH = H_PX - padT - padB;
-
-  const colGap = 16;
-  const colW = (W - padL - padR - colGap * 2) / 3;
-  const xPmf = padL;
-  const xSur = padL + colW + colGap;
-  const xCon = padL + 2 * (colW + colGap);
-
-  const barGap = 4;
-  const barW = (colW - barGap * (V - 1)) / V;
-  function barX(col: number, i: number): number {
-    return col + i * (barW + barGap);
-  }
-
-  // pmf bars: y axis [0, 1].
-  function pmfBarY(prob: number): number { return padT + innerH - prob * innerH; }
-  function pmfBarH(prob: number): number { return prob * innerH; }
-
-  // surprise bars: scale to a sane ceiling so big surprises don't escape.
-  const SUR_CEIL_BITS = $derived(Math.max(...surprise, 4));
-  function surBarY(s: number): number { return padT + innerH - (s / SUR_CEIL_BITS) * innerH; }
-  function surBarH(s: number): number { return (s / SUR_CEIL_BITS) * innerH; }
-
-  // contribution stack: total = H. Render as a single stacked bar in the right column
-  // whose total height = (H / log2(V)) * innerH so the ceiling visually equals max-entropy.
-  const HMax = $derived(Math.log2(V));
-  // contributions sorted by index (preserve identity for color); cumulative tops in pixels.
-  const stackTops: number[] = $derived.by(() => {
-    const tops: number[] = [];
-    let cum = 0;
-    for (const c of contributions) {
-      tops.push(padT + innerH - (cum / HMax) * innerH);
-      cum += c;
+  /**
+   * An arrow key changes one of the two numbers, and the dot follows that one.
+   * A pointer changes both, so the dot goes to the nearest spot on the curve,
+   * and catches on a whole number of heads.
+   */
+  const onCurve: Constraint = (to) => {
+    let at = to[0] === chance ? to[1] : surprise(to[0]);
+    if (to[0] !== chance && to[1] !== heads) {
+      at = 0;
+      for (let i = 0; i <= MOST * 200; i++) if (apart(spot(i / 200), to) < apart(spot(at), to)) at = i / 200;
+      if (apart(spot(Math.round(at)), spot(at)) < 7) at = Math.round(at);
     }
-    return tops;
+    return spot(Math.round(1000 * clamp(at, 0, MOST)) / 1000);
+  };
+
+  // --- average. Up is in pixels.
+  const WEATHER = ['sun', 'cloud', 'rain', 'snow'];
+  const START = cutsFor([1 / 2, 1 / 4, 1 / 8, 1 / 8]);
+  const BIT = 44;
+  const TOP = 6 * BIT;
+  let cuts = $state(START);
+  const chances = $derived(pieces(cuts));
+  const average = $derived(entropy(chances));
+  const middles = $derived(chances.map((p, i) => (cuts[i] ?? FINEST) / FINEST - p / 2));
+  /** Where the names go: under the middle of the block, unless that's too close to the next one. */
+  const names = $derived(spread(middles, 46 / across, 16 / across, 1 - 12 / across));
+  const heights = $derived(chances.map((p) => Math.min(surprise(p) * BIT, TOP - 14)));
+  const level = $derived(average * BIT);
+  /** A number sits on its block, or on the average line when that's about to run through it. */
+  const above = (height: number): number => (level > height && level - height < 24 ? level : height) + 13;
+  const said = $derived(average === 0 ? '0' : average.toFixed(2));
+  const isMoved = $derived(cuts.some((cut, i) => cut !== START[i]));
+
+  const GOALS = [
+    { says: 'as high as it goes', met: () => cuts.every((cut, i) => cut === (FINEST / 4) * (i + 1)) },
+    { says: 'all the way to 0', met: () => average === 0 },
+  ];
+  let done = $state([false, false]);
+  $effect(() => {
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    if (show !== 'average' || at === -1) return;
+    done[at] = true;
+    celebrateCorrect(stage);
   });
-  function stackH(c: number): number { return (c / HMax) * innerH; }
-  function fmt(n: number, d = 2): string { return n.toFixed(d); }
-
-  // ---- Drag bars ----
-  let dragging: number | null = null;
-  function pointerDown(e: PointerEvent, i: number) {
-    dragging = i;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    pointerDrag(e, i);
-  }
-  function pointerMove(e: PointerEvent, i: number) {
-    if (dragging !== i) return;
-    pointerDrag(e, i);
-  }
-  function pointerUp(e: PointerEvent, i: number) {
-    if (dragging === i) {
-      try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    }
-    dragging = null;
-  }
-  function pointerDrag(e: PointerEvent, i: number) {
-    const svg = (e.currentTarget as Element).ownerSVGElement;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const yClient = e.clientY - rect.top;
-    const yLocal = (yClient / rect.height) * H_PX;
-    const yInPlot = Math.max(0, Math.min(innerH, yLocal - padT));
-    const target = Math.max(0.001, Math.min(0.998, 1 - yInPlot / innerH));
-    // Rescale the others to preserve their ratio.
-    const others = p.reduce((acc, v, k) => acc + (k === i ? 0 : v), 0);
-    const remaining = 1 - target;
-    const next = p.map((v, k) => {
-      if (k === i) return target;
-      return others > 0 ? (v / others) * remaining : remaining / (V - 1);
-    });
-    p = normalize(next);
-  }
 </script>
 
 <div class="widget">
-  <svg
-    viewBox={`0 0 ${W} ${H_PX}`}
-    role="img"
-    aria-label="PMF, surprise per outcome, and entropy contributions"
-    class="stage"
-  >
-    <!-- Panel labels -->
-    <text x={xPmf + colW / 2} y={padT - 8} text-anchor="middle" class="panel-label">P(xᵢ) (drag)</text>
-    <text x={xSur + colW / 2} y={padT - 8} text-anchor="middle" class="panel-label">−log₂ P(xᵢ) bits</text>
-    <text x={xCon + colW / 2} y={padT - 8} text-anchor="middle" class="panel-label">P·(−log₂ P) stack = H</text>
+  <p class="try">
+    {#if show === 'one'}
+      Something just happened. Drag the dot to say how likely it was. How surprised should you be?
+    {:else}
+      Drag the dots to change the forecast. How high can you get the average surprise? How low?
+    {/if}
+  </p>
 
-    <!-- ====== PMF panel ====== -->
-    {#each p as prob, i}
-      {@const x = barX(xPmf, i)}
-      <rect
-        x={x}
-        y={pmfBarY(prob)}
-        width={barW}
-        height={pmfBarH(prob)}
-        rx={3}
-        ry={3}
-        class="bar pmf"
-      />
-      <!-- Hit target for drag -->
-      <rect
-        x={x}
-        y={padT}
-        width={barW}
-        height={innerH}
-        fill="transparent"
-        style="cursor: ns-resize; touch-action: none"
-        onpointerdown={(e) => pointerDown(e, i)}
-        onpointermove={(e) => pointerMove(e, i)}
-        onpointerup={(e) => pointerUp(e, i)}
-        onpointercancel={(e) => pointerUp(e, i)}
-        role="slider"
-        tabindex={0}
-        aria-label={`Probability of ${labels[i] ?? `x${i}`}`}
-        aria-valuemin={0}
-        aria-valuemax={1}
-        aria-valuenow={prob}
-      />
-      <text x={x + barW / 2} y={padT + innerH + 14} text-anchor="middle" class="tick-label">{labels[i] ?? `x${i}`}</text>
-      <text x={x + barW / 2} y={padT + innerH + 28} text-anchor="middle" class="tick-num">{fmt(prob)}</text>
-    {/each}
-    <line x1={xPmf} y1={padT + innerH} x2={xPmf + colW} y2={padT + innerH} class="axis" />
-
-    <!-- ====== Surprise panel ====== -->
-    {#each surprise as s, i}
-      {@const x = barX(xSur, i)}
-      <rect
-        x={x}
-        y={surBarY(s)}
-        width={barW}
-        height={surBarH(s)}
-        rx={3}
-        ry={3}
-        class="bar surprise"
-      />
-      <text x={x + barW / 2} y={padT + innerH + 14} text-anchor="middle" class="tick-label">{labels[i] ?? `x${i}`}</text>
-      <text x={x + barW / 2} y={padT + innerH + 28} text-anchor="middle" class="tick-num">{fmt(s)}</text>
-    {/each}
-    <line x1={xSur} y1={padT + innerH} x2={xSur + colW} y2={padT + innerH} class="axis" />
-
-    <!-- ====== Contribution stack ====== -->
-    {#each contributions as c, i}
-      {@const top = stackTops[i]}
-      {@const h = stackH(c)}
-      <rect
-        x={xCon + colW * 0.18}
-        y={top - h}
-        width={colW * 0.64}
-        height={h}
-        class={`stack k${i % 5}`}
-      />
-      {#if h > 14}
-        <text
-          x={xCon + colW * 0.5}
-          y={top - h / 2 + 4}
-          text-anchor="middle"
-          class="stack-num"
-        >{fmt(c, 2)}</text>
-      {/if}
-    {/each}
-    <!-- Max-entropy ceiling reference -->
-    <line
-      x1={xCon} y1={padT}
-      x2={xCon + colW} y2={padT}
-      class="ref"
-    />
-    <text x={xCon + colW + 2} y={padT + 4} class="ref-label">log₂ {V} = {fmt(HMax, 2)}</text>
-    <line x1={xCon} y1={padT + innerH} x2={xCon + colW} y2={padT + innerH} class="axis" />
-
-    <!-- Big H readout sitting under the stack -->
-    <g transform={`translate(${xCon + colW / 2}, ${padT + innerH + 28})`}>
-      <text class="h-readout" text-anchor="middle">H(P) = {fmt(H, 3)} bits</text>
-    </g>
-  </svg>
-
-  <div class="controls">
-    <div class="presets">
-      <button type="button" class="btn" onclick={setUniform}>Uniform (max H)</button>
-      <button type="button" class="btn" onclick={setOneHot}>One-hot (H = 0)</button>
-      <button type="button" class="btn" onclick={setSkewed}>Skewed</button>
-      <button type="button" class="btn ghost" onclick={reset}>Reset</button>
-    </div>
-    <div class="readout">
-      <span class="k">H(P)</span>
-      <span class="v">{fmt(H, 3)} bits</span>
-      <span class="sep">·</span>
-      <span class="k">{fmt(H * Math.LN2, 3)} nats</span>
-    </div>
+  <div class="stage" bind:this={stage} bind:clientWidth={stageWidth} style:--tall="{show === 'one' ? STEP * MOST + ROOM : TOP + 76}px">
+    {#if show === 'one'}
+      <Mafs {width} height={STEP * MOST + ROOM} viewBox={{ x, y: [-40 / STEP, MOST + (ROOM - 40) / STEP] }} preserveAspectRatio={false} label="Surprise against chance">
+        {#each WHOLE as n (n)}
+          <Line.Segment point1={[0, n]} point2={[1, n]} color="var(--mafs-grid-color)" weight={1} />
+          <Text x={-16 / across} y={n} latex={String(n)} color="var(--site-fg-muted)" />
+        {/each}
+        {#each [0, 0.25, 0.5, 0.75, 1] as p (p)}
+          <Text x={p} y={-18 / STEP} latex={String(p)} color="var(--site-fg-muted)" />
+        {/each}
+        <Line.Segment point1={[0, 0]} point2={[1, 0]} color="var(--mafs-fg)" weight={1} />
+        <Line.Segment point1={[0, 0]} point2={[0, MOST]} color="var(--mafs-fg)" weight={1} />
+        <Plot.OfX y={(p) => -Math.log2(p)} domain={[2 ** -MOST, 1]} color="var(--ink-sea)" weight={3} />
+        <Line.Segment point1={[0, heads]} point2={[chance, heads]} color="var(--ink-sea)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+        <Line.Segment point1={[chance, 0]} point2={[chance, heads]} color="var(--ink-sea)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+        <MovablePoint bind:x={() => chance, () => {}} bind:y={() => heads, (y) => (heads = y)} color="var(--ink-orange)" constrain={onCurve} label="The chance it had" />
+      </Mafs>
+      <span class="axis up">heads in a row</span>
+    {:else}
+      <Mafs {width} height={TOP + 76} viewBox={{ x, y: [-60, TOP + 16] }} preserveAspectRatio={false} label="Four blocks, as wide as the chance of each kind of weather and as tall as its surprise">
+        <!-- The same area as the blocks, melted down. -->
+        <Polygon points={[[0, 0], [1, 0], [1, level], [0, level]]} weight={0} fillColor="var(--ink-teal)" fillOpacity={0.2} />
+        {#each chances as p, i (WEATHER[i])}
+          {#if p > 0}
+            {@const from = (cuts[i] ?? FINEST) / FINEST - p}
+            <Polygon points={[[from, 0], [from + p, 0], [from + p, heights[i]], [from, heights[i]]]} color="var(--demo-stage)" weight={1.5} fillColor="var(--ink-sea)" fillOpacity={0.85} />
+          {/if}
+          <Text x={names[i]} y={p > 0 ? above(heights[i]) : TOP} latex={p > 0 ? tidy(surprise(p)) : '\\infty'} size={14} color="var(--ink-sea-text)" />
+        {/each}
+        {#each [0, 1, 2, 3, 4, 5] as n (n)}
+          <!-- The tag for the average sits here too, and gets the room it needs. -->
+          {#if Math.abs(n * BIT - level) > 16}
+            <Text x={-14 / across} y={n * BIT} latex={String(n)} color="var(--site-fg-muted)" />
+          {/if}
+        {/each}
+        <Line.Segment point1={[0, 0]} point2={[1, 0]} color="var(--mafs-fg)" weight={1} />
+        <Line.Segment point1={[0, level]} point2={[1, level]} color="var(--ink-teal)" weight={3} />
+        <Text x={-22 / across} y={level} latex={`\\mathbf{${said}}`} size={14} color="var(--ink-teal-text)" />
+        {#each cuts as cut, i (i)}
+          <MovablePoint
+            bind:x={() => cut / FINEST, (to) => (cuts = moveCut(cuts, i, to))}
+            y={0}
+            color="var(--ink-sea)"
+            step={1 / FINEST}
+            constrain={([to]) => [clamp(Math.round(to * FINEST) / FINEST, 0, 1), 0]}
+            label="Where {WEATHER[i]} ends and {WEATHER[i + 1]} begins"
+          />
+        {/each}
+      </Mafs>
+      <span class="axis up">bits</span>
+      <div class="names" aria-hidden="true">
+        {#each WEATHER as name, i (name)}
+          <span style:left="{LEFT + names[i] * across}px">{name}<small>{tidy(chances[i], 3)}</small></span>
+        {/each}
+      </div>
+    {/if}
   </div>
+
+  {#if show === 'one'}
+    <div class="coins" aria-hidden="true">
+      {#each { length: MOST }, i (i)}
+        <i style:--full="{100 * Math.min(1, Math.max(0, heads - i))}%"></i>
+      {/each}
+    </div>
+    <p class="says" role="status">
+      It had a chance of <span class="number">{tidy(chance, 3)}</span>.
+      {#if heads === 0}That's no surprise at all.
+      {:else if heads === 1}That's as surprising as one coin landing heads.
+      {:else if Number.isInteger(heads)}That's as surprising as {heads} heads in a row.
+      {:else}That's somewhere between {Math.floor(heads)} and {Math.ceil(heads)} heads in a row.{/if}
+    </p>
+  {:else}
+    <div class="bottom">
+      <p class="says" role="status">Your average surprise is <strong>{said} bits</strong>.</p>
+      <button type="button" class="button quiet" disabled={!isMoved} onclick={() => (cuts = START)}>Start over</button>
+    </div>
+    <ul class="goals">
+      {#each GOALS as goal, i (goal.says)}
+        <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
+      {/each}
+    </ul>
+  {/if}
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
   }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
   .stage {
-    display: block;
-    width: 100%;
-    height: auto;
+    position: relative;
+    border-radius: var(--radius-lg);
     background: var(--demo-stage);
-    border-radius: 12px;
   }
-  .panel-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg-muted);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  .stage :global(svg) { width: 100%; height: var(--tall); }
+  .axis {
+    position: absolute;
+    font-size: 0.8125rem;
+    color: var(--site-fg-muted);
   }
-  .axis { stroke: color-mix(in srgb, var(--site-fg) 28%, transparent); stroke-width: 1; }
-  .ref {
-    stroke: color-mix(in srgb, var(--ink-sun) 60%, transparent);
-    stroke-width: 1;
-    stroke-dasharray: 4 4;
+  .up { top: 0; left: 0.35rem; }
+  .names span {
+    position: absolute;
+    bottom: 0.2rem;
+    display: grid;
+    justify-items: center;
+    font-size: 0.875rem;
+    line-height: 1.25;
+    transform: translateX(-50%);
   }
-  .ref-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: color-mix(in srgb, var(--ink-sun) 80%, var(--site-fg));
+  .names small { font-size: 0.8125rem; color: var(--site-fg-muted); font-variant-numeric: tabular-nums; }
+
+  .coins { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+  .coins i {
+    width: 2.1rem;
+    height: 2.1rem;
+    border: 2px solid color-mix(in srgb, var(--ink-sun-text) 55%, transparent);
+    border-radius: 50%;
+    background: linear-gradient(90deg, var(--ink-sun) var(--full), transparent var(--full));
   }
-  .tick-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    fill: var(--site-fg);
-  }
-  .tick-num {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: var(--site-fg-muted);
-  }
-  .bar.pmf { fill: var(--ink-red); }
-  .bar.surprise { fill: var(--ink-sea); }
-  /* Five varietals so the stack panel reads as distinct contributions. */
-  .stack.k0 { fill: var(--ink-red); }
-  .stack.k1 { fill: var(--ink-coral); }
-  .stack.k2 { fill: var(--ink-sun); }
-  .stack.k3 { fill: var(--ink-teal); }
-  .stack.k4 { fill: var(--ink-orange); }
-  .stack-num {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    fill: white;
-    pointer-events: none;
-  }
-  .h-readout {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    fill: var(--site-fg);
+  .number, .says strong { font-variant-numeric: tabular-nums; }
+  .bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+  .bottom strong { color: var(--ink-teal-text); }
+  .goals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0; padding: 0; list-style: none; }
+  .goals li { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
     font-weight: 700;
   }
-  .controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-  .presets { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
-    cursor: pointer;
-    transition: transform 120ms ease-out;
-  }
-  .btn:hover { transform: translateY(-1px); }
-  .btn.ghost { background: transparent; }
-  .readout {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    color: var(--site-fg);
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
-  }
-  .readout .k { color: var(--site-fg-muted); }
-  .readout .v { color: var(--ink-red); font-weight: 700; }
-  .readout .sep { color: color-mix(in srgb, var(--site-fg) 30%, transparent); }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
 </style>

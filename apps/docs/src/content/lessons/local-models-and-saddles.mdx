@@ -1,8 +1,8 @@
 ---
-title: Local Linear Models and Saddle Points
-summary: Some critical points are bowls. Some are caps. Some are neither (saddles, where the function goes up in one direction and down in another). In high dimensions, saddles are everywhere.
+title: Local models and saddle points
 module: m6-multivariable
-estimatedMinutes: 16
+summary: Close enough to any spot, a hill is as good as a flat sheet. When that sheet is level you could be at a top, at a bottom, or on a saddle, which is a bit of both.
+estimatedMinutes: 15
 order: 3
 prereqs:
   - the-gradient
@@ -10,117 +10,169 @@ conceptsCovered:
   - tangent-plane-linearization
   - critical-point
   - hessian-intuition
+transformer: "Slopes are only good close to where you measured them. So one step of training moves a parameter by a few thousandths at most, and then the model runs again and all 206,016 slopes are measured again. That happens 2,000 times."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import SaddleScanner from '../../components/demos/SaddleScanner.svelte';
 
-<Step title="Pick a function shape. Fire a ray. What is this?">
-$f(x, y) = a\, x^2 + b\, y^2$. The signs of $a$ and $b$ decide what's happening at the origin. The ray slider sweeps a direction $\theta$; the right panel plots $f$ along that ray.
+<Step title="Get closer">
+Same hill, same spot. The dashed lines belong to a flat sheet, like a tilted piece of cardboard, that touches the hill at the dot and has the same two slopes there.
 
-<SaddleScanner client:visible />
+<SaddleScanner client:visible show="zoom" />
 
-Three shapes worth finding:
+Up close you can hardly tell the two apart. The hill's lines straighten out and space themselves evenly, and that's what the contour lines of a flat, tilted sheet look like. In Module 4 you did this to a curve and it turned into a line. A hill turns into a sheet.
 
-1. Both $a$ and $b$ **positive**. Every ray you fire shows the function climbing away from zero. **Local minimum.**
-2. Both **negative**. Every ray shows it falling. **Local maximum.**
-3. Opposite signs (one positive, one negative). Some rays climb, some fall. There's no consistent "down" or "up." **Saddle.**
-
-The first two cases have analogues you've seen in 1D (a parabola opens up or opens down). The saddle is new. It has no single-variable counterpart, and it's the case that matters most for ML.
+Look at the misses, too. Get twice as close, and the worst one shrinks to a quarter. So the sheet gets better faster than you get closer.
 </Step>
 
-<Step title="The 1D recall">
-Single-variable calculus told you: near a point $a$, a smooth function looks linear. Formally,
+<Step title="The sheet, written down">
+A flat sheet is easy to write down. At $(1, 0)$ you're 3 high, with slopes $-2$ and $1$. Go $h$ to the east and $k$ to the north, and the sheet is at
 
 $$
-f(a + h) \;\approx\; f(a) + f'(a)\, h
+3 - 2h + k
 $$
 
-when $h$ is small. The derivative $f'(a)$ is the slope of the line that best matches $f$ at $a$. Zoom in far enough and the curve becomes that line.
-
-That's *the* local linear model in 1D. Now we generalize.
-</Step>
-
-<Step title="The tangent plane (2D linearization)">
-For $f(x, y)$ near a point $(a, b)$:
+Start from where you are, and add slope times distance for each direction. It's the estimate from the start of Module 5 with a second direction in it. For any $f$, at any spot $(a, b)$:
 
 $$
-f(x, y) \;\approx\; f(a, b) + f_x(a, b)\,(x - a) + f_y(a, b)\,(y - b).
+\begin{aligned}
+f(a + h,\; b + k) &\approx \\
+f(a, b) &+ f_x\,h + f_y\,k
+\end{aligned}
 $$
 
-Same shape, two variables instead of one. The right-hand side is a **plane**, tilted by the partial derivatives and anchored at the height $f(a, b)$. Near $(a, b)$, the surface is indistinguishable from that plane.
+Both slopes are measured at $(a, b)$. The sheet is called the **tangent plane**, and using it in place of $f$ is called **linearizing**.
 
-Using the gradient notation from the last lesson:
-
-$$
-f(\mathbf{x}) \;\approx\; f(\mathbf{a}) + \nabla f(\mathbf{a}) \cdot (\mathbf{x} - \mathbf{a}).
-$$
-
-This is *the* local linear model. Every step of gradient descent trusts this approximation for one tiny $\epsilon$, then reapproximates at the new point. Unreasonably effective.
+Try it on the hill. Go 0.1 east and 0.1 north. The sheet says $3 - 0.2 + 0.1 = 2.9$, and the hill is really 2.88 high there. Go half as far, 0.05 each way, and the miss drops from 0.02 to 0.005.
 </Step>
 
 <StepCheck
   id="local-models-and-saddles#linearize-xy-squared"
-  title="Linearize something"
-  prompt="f(1.03, 1.98) ≈ "
+  title="Use the sheet"
+  prompt="$f(1.03, 1.98) \approx$"
   answer={4.04}
-  tolerance={0.01}
-  hint="At (1, 2): f = 1·4 = 4, f_x = y² = 4, f_y = 2xy = 4. Linear approx: 4 + 4(0.03) + 4(−0.02) = 4 + 0.12 − 0.08."
+  tolerance={0.001}
+  hint="Start from $f(1, 2)$ and both slopes there. Then add slope times step for each direction. One of the steps is negative."
+  why="$f(1, 2)$ is 4, and so are both slopes there. That gives $4 + 4 \cdot 0.03 - 4 \cdot 0.02 = 4.04$. The true height is 4.038, so the sheet is off by 0.002."
+  mistakes={{
+    4.038: "That's the true height, worked out exactly. The question is what the sheet says, using $f(1, 2)$ and the two slopes there.",
+    4.2: "You added both parts. But 1.98 is a step *down* from 2, so the second part takes away.",
+    4.12: "That's only the step in $x$. $y$ moved too, by $-0.02$.",
+    4.01: "Those are the steps on their own. Each one has to be multiplied by the slope in its direction.",
+  }}
 >
-For $f(x, y) = x y^2$, use linearization at $(1, 2)$ to approximate $f(1.03, 1.98)$.
+Take the tangent plane of $f(x, y) = xy^2$ at $(1, 2)$. That's the flat sheet that touches $f$ there.
 
-(Two decimal places.)
+**What does it say $f(1.03, 1.98)$ is?**
 </StepCheck>
 
-<Step title="Critical points">
-A **critical point** is a point where the gradient is zero: $\nabla f(\mathbf{p}) = \mathbf{0}$.
+<Step title="Three kinds of level">
+Sometimes the sheet is level, because both slopes are 0. That happens in the middle of each of these.
 
-In 1D, $f'(a) = 0$ meant "flat spot," a candidate for a local min or max. In 2D it means the same thing, except "flat" now means flat in *every* direction simultaneously. No direction is uphill; no direction is downhill.
+<SaddleScanner client:visible />
 
-Three shapes a 2D flat spot can take:
+On the bowl every path is a cup. On the dome every path is a cap. On the saddle it depends on which way you walk, and in between there are two ways that stay level.
 
-- A **local minimum** (bowl).
-- A **local maximum** (cap).
-- A **saddle** (up in some directions, down in others).
-
-You found all three in step 1. Now formalize.
+As in Module 5, a spot where every slope is 0 is called a **critical point**. The middle of the bowl is a **local minimum**, and the middle of the dome is a **local maximum**. The third kind is a **saddle point**, after the thing on a horse. Where you sit is the lowest point from front to back and the highest from side to side.
 </Step>
 
-<Step title="The second-derivative test">
-Compute the Hessian discriminant at the critical point:
+<StepChoice
+  id="local-models-and-saddles#all-slopes-zero"
+  title="Every slope is 0"
+  single
+  hint="Picture a bowl, a dome and a saddle. How many of them are level in the middle?"
+  why="A bowl, a dome and a saddle are all level in the middle. The slopes can't tell you which one you're on. The bends can."
+>
+Training has come to a spot where the slope of the loss is 0 for every single weight. **What do you know about that spot?**
+
+<Choice why="It might be. But the top of a dome has slope 0 everywhere too, and so does a saddle.">It's the lowest point of the loss.</Choice>
+<Choice why="It might be. A bowl and a dome are level in the middle too, though.">It's a saddle.</Choice>
+<Choice correct>The ground is level right there. Nothing else yet.</Choice>
+<Choice why="Level at that one spot. A little further on, the ground can still climb or fall.">Every path through it stays level.</Choice>
+</StepChoice>
+
+<Step title="A way down in between">
+In Module 5 the bend told you a bottom from a top. So you might check the bend along $x$ and the bend along $y$, find two cups, and call it a bowl. Here's how that goes wrong.
+
+<SaddleScanner client:visible show="twist" />
+
+The path along $x$ and the path along $y$ never stop being cups. But once the $xy$ part gets bigger than 2 either way, there's a way down along one of the diagonals between them. Two good directions weren't enough.
+
+An $xy$ part doesn't show up in $f_{xx}$ or $f_{yy}$. It shows up in the mixed one, $f_{xy}$. So a test has to weigh all three, and the number under the slider does:
 
 $$
-D \;=\; f_{xx}\, f_{yy} \,-\, f_{xy}^{\,2}
+D = f_{xx}\,f_{yy} - f_{xy}^2
 $$
 
-Then:
+- If $D$ is below 0, it's a saddle.
+- If $D$ is above 0, it's a bowl or a dome, and $f_{xx}$ says which. Positive is a cup, so a minimum. Negative is a cap, so a maximum.
+- If $D$ is exactly 0, this test can't say.
 
-- $D > 0$ and $f_{xx} > 0$: **local minimum** (both axes curve up).
-- $D > 0$ and $f_{xx} < 0$: **local maximum** (both curve down).
-- $D < 0$: **saddle** (directions disagree).
-- $D = 0$: the test is inconclusive. Probe by hand.
+That's the **second-derivative test** for two inputs. Set the four second derivatives out in a square and you have the **Hessian**. For the network you'll train, that's the table of 42 billion numbers from the end of Module 5.
+</Step>
 
-The matrix of second partials $\begin{pmatrix} f_{xx} & f_{xy} \\ f_{yx} & f_{yy} \end{pmatrix}$ is called the **Hessian**. We'll meet it as a matrix in Module 7. For now: sign of $D$, sign of $f_{xx}$. That's the test.
+<Step title="Where D comes from">
+You can get it with a trick from Module 2. Write $A$, $B$ and $C$ for $f_{xx}$, $f_{xy}$ and $f_{yy}$. Around a level spot, a step $[h, k]$ changes the height by about half of
+
+$$
+A h^2 + 2B\,hk + C k^2
+$$
+
+Try it on the last widget's $x^2 + y^2 + c\,xy$, where $A$ and $C$ are 2 and $B$ is $c$. It comes out exactly.
+
+Now complete the square, as long as $A$ isn't 0:
+
+$$
+A\left(h + \frac{B}{A}k\right)^2 + \frac{AC - B^2}{A}\,k^2
+$$
+
+Two squares, and squares are never negative. So everything hangs on the two numbers in front of them. If $AC - B^2$ is positive, both have the sign of $A$, and the ground goes up every way or down every way. If it's negative, they have opposite signs. One square lifts, the other digs, and that's a saddle.
 </Step>
 
 <StepCheck
   id="local-models-and-saddles#discriminant-saddle-x2-minus-3y2"
-  title="Classify by the numbers"
-  prompt="D at origin = "
+  title="Find D"
+  prompt="$D =$"
   answer={-12}
-  tolerance={0.01}
-  hint="f = x² − 3y². f_xx = 2, f_yy = −6, f_xy = 0. D = (2)(−6) − 0² = −12."
+  tolerance={0.05}
+  hint="You need three second derivatives. One of them is easy, because nothing here has both $x$ and $y$ in it."
+  why="$f_{xx} = 2$, $f_{yy} = -6$ and $f_{xy} = 0$, so $D = 2 \cdot (-6) - 0$. It's negative, so this is a saddle, a cup along $x$ and a cap along $y$."
+  mistakes={{
+    "-3": "Those are the numbers in front of the squares. Differentiate twice, and each of them doubles.",
+    "-4": "That's $2 + (-6)$. The two bends get multiplied.",
+    "-6": "That's $f_{yy}$ by itself. Multiply it by $f_{xx}$.",
+  }}
 >
-For $f(x, y) = x^2 - 3 y^2$, compute the discriminant $D = f_{xx} f_{yy} - f_{xy}^{\,2}$ at the origin.
-
-The sign of your answer tells you what kind of critical point it is.
+For $f(x, y) = x^2 - 3y^2$, **what is $D = f_{xx}\,f_{yy} - f_{xy}^2$ at $(0, 0)$?**
 </StepCheck>
 
-<Step title="Why saddles matter for ML">
-Intuition from one or two variables says: most flat spots are minima. Bowl, cap, occasional saddle. **In high dimensions this stops being true.** In dimensions ~millions (which is where neural-network loss functions live) saddles **dominate**. True local minima are rare; flat regions where the gradient is nearly zero but the function is actually a saddle are common.
+<StepChoice
+  id="local-models-and-saddles#classify-x2-3y2-minus-2xy"
+  title="Bowl, dome or saddle?"
+  single
+  hint="Work out $f_{xx}$, $f_{yy}$ and $f_{xy}$, then $D = f_{xx}\,f_{yy} - f_{xy}^2$. If $D$ isn't negative, look at $f_{xx}$."
+  why="$f_{xx} = 2$, $f_{yy} = 6$ and $f_{xy} = -2$, so $D = 12 - 4 = 8$. That's positive, and $f_{xx}$ is a cup. You can also see it by writing the function as $(x - y)^2 + 2y^2$, which is never below 0."
+>
+The function $f(x, y) = x^2 + 3y^2 - 2xy$ is level at $(0, 0)$. **What is there?**
 
-This is why plain gradient descent can feel slow: it's not stuck at a real minimum, it's crawling through a high-dimensional saddle where the gradient is small in most directions and only a tiny sub-space escapes. Module 10 covers the tricks for dealing with this: momentum, Adam, learning-rate schedules. All of them are about detecting and escaping saddles.
+<Choice correct>A local minimum</Choice>
+<Choice why="$D$ is positive, so it's a bowl or a dome. But $f_{xx}$ is 2, and that's a cup.">A local maximum</Choice>
+<Choice why="The $-2xy$ does pull one diagonal down, only not far enough. $D$ is $2 \cdot 6 - (-2)^2$. Is that below 0?">A saddle</Choice>
+<Choice why="That takes a $D$ of exactly 0. Here it's $2 \cdot 6 - (-2)^2$.">The second-derivative test can't say</Choice>
+</StepChoice>
 
-For now the single takeaway: **$\nabla f = \mathbf{0}$ doesn't mean "you won."** It means "stop and look more carefully."
+<Step title="With 206,016 directions">
+Now picture a level spot in the loss of a real network. There are 206,016 directions it can bend in, and it's only a bottom if none of them bends down.
+
+Pretend each direction is a coin toss. With 2 directions, a quarter of all level spots would be bottoms, a quarter tops, and half of them saddles. With 10 directions, one in 1,024 would be a bottom. With 206,016 you'd never find one. Real losses aren't coin tosses, so that's a hunch and not a proof.
+
+People have gone and looked. In 2014, Yann Dauphin and colleagues hunted for level spots in the loss of small networks. The higher up a level spot was, the more ways down it had. With this many directions, they concluded, saddles are far more common than bottoms, and they cause more of the trouble.
+
+A saddle has a way out, and there's a proof that gradient descent, started somewhere at random and taking small steps, almost never ends up stuck on an ordinary one. It can lose a lot of time there, though. Every slope nearby is close to 0, so the steps are tiny.
+
+Bad bottoms do exist. People have built small networks that keep falling into them. Big networks don't seem to have that trouble very often, and nobody has a proof that covers the kind you'll train.
 </Step>

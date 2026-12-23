@@ -1,446 +1,224 @@
 <script lang="ts">
   /**
-   * Shannon's 1951 game.
-   * A passage is revealed one character at a time. The learner types their
-   * guess for the NEXT character. Wrong guess → counter++. Right guess →
-   * advance and record (chars_guessed_in_N_attempts).
-   *
-   * After ≥ 10 characters, an implied bpc estimate is computed from the
-   * learner's guess statistics, and compared against the reference bars for
-   * Shannon, Cover-King, modern char-LMs, and the m18 capstone target.
+   * The game Claude Shannon measured English with, in 1951. Guess the next
+   * letter until you get it, and count your guesses. The sentence and the other
+   * player's counts come from his paper.
    */
+  import { tick } from 'svelte';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { entropy } from './surprise';
 
-  // ~200-char Shakespeare excerpt (Sonnet 18). Public domain.
-  const CORPUS = "shall i compare thee to a summer's day thou art more lovely and more temperate rough winds do shake the darling buds of may and summer's lease hath all too short a date";
+  const SENTENCE = [...'THERE IS NO REVERSE ON A MOTORCYCLE'];
+  /** From "Prediction and Entropy of Printed English", as far as this part of the sentence goes. */
+  const THEIRS = [1, 1, 1, 5, 1, 1, 2, 1, 1, 2, 1, 1, 15, 1, 17, 1, 1, 1, 2, 1, 3, 2, 1, 2, 2, 7, 1, 1, 1, 1, 4, 1, 1, 1, 1];
+  const SYMBOLS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ '];
+  /** Most common first, counted in tiny Shakespeare. */
+  const COMMON = [...' ETOAIHSRNLDUMYWCFGBPKVJQXZ'];
 
-  // After revealing first N characters as a free hint, the game starts.
-  const HINT_LEN = 12;
+  /** How many guesses each letter took so far. */
+  let counts = $state<number[]>([]);
+  /** The wrong guesses at the letter you're on. */
+  let tried = $state<string[]>([]);
+  let said = $state('');
+  let hasStopped = $state(false);
+  let board: HTMLDivElement;
+  let box = $state<HTMLInputElement>();
 
-  interface Props {
-    maxChars?: number;
-  }
-  let { maxChars = 30 }: Props = $props();
+  const next = $derived<string | undefined>(SENTENCE[counts.length]);
+  const isDone = $derived(hasStopped || next === undefined);
+  /** With fewer letters than this, the bits say more about luck than about you. */
+  const ENOUGH = 10;
 
-  // The "cursor": index of the next character to be guessed.
-  let cursor: number = $state(HINT_LEN);
-  // Number of guesses spent on the current character so far.
-  let currentGuesses: number = $state(0);
-  // History of guesses-per-character, finalized when each char is solved.
-  let history: number[] = $state([]);
-  // Last wrong-guess feedback to show.
-  let lastWrong: string | null = $state(null);
-  // The learner's current text entry.
-  let guess: string = $state('');
+  const nameOf = (symbol: string): string => (symbol === ' ' ? 'a space' : symbol);
 
-  function normalize(s: string): string { return s.toLowerCase(); }
-
-  function submit() {
-    if (cursor >= CORPUS.length) return;
-    if (history.length >= maxChars) return;
-    const want = normalize(CORPUS[cursor]);
-    const have = normalize(guess.slice(0, 1) || ' ');
-    if (!have) return;
-    currentGuesses += 1;
-    if (have === want) {
-      history = [...history, currentGuesses];
-      currentGuesses = 0;
-      lastWrong = null;
-      cursor += 1;
-      // Auto-skip already-revealed spaces (which are "free"; count as one guess).
-      while (cursor < CORPUS.length && CORPUS[cursor] === ' ' && history.length < maxChars) {
-        history = [...history, 1];
-        cursor += 1;
-      }
-    } else {
-      lastWrong = have;
+  function guess(symbol: string): void {
+    if (isDone || !SYMBOLS.includes(symbol) || tried.includes(symbol)) return;
+    if (symbol !== next) {
+      tried.push(symbol);
+      said = `Not ${nameOf(symbol)}.`;
+      return;
     }
-    guess = '';
+    const took = tried.length + 1;
+    said = took === 1 ? `${nameOf(symbol)[0].toUpperCase()}${nameOf(symbol).slice(1)}, first time.` : `It was ${nameOf(symbol)}. That took ${took} guesses.`;
+    counts.push(took);
+    tried = [];
+    if (counts.length === SENTENCE.length) celebrateCorrect(board);
   }
 
-  function skipChar() {
-    if (cursor >= CORPUS.length) return;
-    // "Give up" costs 27 guesses (upper bound: 26 letters + space).
-    history = [...history, 27];
-    cursor += 1;
-    currentGuesses = 0;
-    lastWrong = null;
-    guess = '';
+  async function type(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+    const letter = event.currentTarget.value.slice(-1).toUpperCase();
+    event.currentTarget.value = '';
+    guess(letter);
+    // A right guess moves the box one place along, and that's a new box.
+    await tick();
+    box?.focus({ preventScroll: true });
   }
 
-  function reset() {
-    cursor = HINT_LEN;
-    currentGuesses = 0;
-    history = [];
-    lastWrong = null;
-    guess = '';
+  /** Goes on guessing, the most common letter first. Every guess counts, the way yours do. */
+  function finishLetter(): void {
+    const at = counts.length;
+    for (const symbol of COMMON) if (counts.length === at) guess(symbol);
   }
 
-  const meanGuesses = $derived(
-    history.length > 0 ? history.reduce((a, b) => a + b, 0) / history.length : 0,
-  );
-
-  // Pedagogical estimator: bpc ≈ log₂(mean guesses).
-  // (This is a rough proxy for Shannon's 1951 ranking-based bound; for
-  // teaching purposes it gets the right magnitude without the full subtlety.)
-  const impliedBpc = $derived(history.length > 0 ? Math.log2(Math.max(1, meanGuesses)) : 0);
-
-  // Reference points for the side-by-side bar. Pre-sorted by value so the
-  // tier-assignment loop below can look at the previous neighbour to decide
-  // whether the current label needs to be pushed deeper.
-  const REFERENCES = [
-    { name: 'Shannon 1951 lower', value: 0.6, color: 'var(--ink-sea)' },
-    { name: 'Modern char-LM', value: 1.0, color: 'var(--ink-teal)' },
-    { name: 'Cover & King 1978', value: 1.25, color: 'var(--ink-coral)' },
-    { name: 'Shannon 1951 upper', value: 1.3, color: 'var(--ink-red)' },
-    { name: 'Tiny-shakespeare capstone', value: 2.16, color: 'var(--ink-orange)' },
-    { name: 'Uniform on 27', value: Math.log2(27), color: 'var(--site-fg-muted)' },
-  ];
-
-  // A label rotated -55° at 9px font is ~120px long, projecting ~70px onto
-  // the x-axis. On a ~600px bar covering value range [0,5], that's ~0.58
-  // value-units of horizontal label footprint, so anything closer than
-  // TIER_THRESH needs its own vertical tier. Assignment picks the lowest
-  // tier whose most-recently-placed label is at least TIER_THRESH away —
-  // non-adjacent same-tier labels can't collide even when a closer cluster
-  // pushes some labels deeper.
-  const TIER_THRESH = 0.9;
-  const NUM_TIERS = 3;
-  const tieredRefs = $derived.by(() => {
-    const lastAtTier: number[] = new Array(NUM_TIERS).fill(-Infinity);
-    return REFERENCES.map((r) => {
-      let tier = NUM_TIERS - 1;
-      for (let t = 0; t < NUM_TIERS; t++) {
-        if (r.value - lastAtTier[t] >= TIER_THRESH) {
-          tier = t;
-          break;
-        }
-      }
-      lastAtTier[tier] = r.value;
-      return { ...r, tier };
-    });
-  });
-
-  function fmt(n: number, d = 2): string {
-    if (!Number.isFinite(n)) return 'n/a';
-    return n.toFixed(d);
+  function startOver(): void {
+    counts = [];
+    tried = [];
+    said = '';
+    hasStopped = false;
   }
 
-  function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      submit();
-    }
+  /** The entropy of the guess counts, in bits. Shannon showed the letters can't have more than this. */
+  function bitsOf(guesses: readonly number[]): number {
+    const times = new Map<number, number>();
+    for (const n of guesses) times.set(n, (times.get(n) ?? 0) + 1);
+    return entropy([...times.values()].map((n) => n / guesses.length));
   }
+  const firstTime = (guesses: readonly number[]): number => guesses.filter((n) => n === 1).length;
 
-  const done = $derived(history.length >= maxChars);
+  const theirs = $derived(THEIRS.slice(0, counts.length));
+  const MOST = Math.log2(SYMBOLS.length);
+  const bars = $derived([
+    { name: '27 equal chances', from: 0, to: MOST, says: MOST.toFixed(2), ink: 'var(--site-fg-muted)' },
+    { name: 'you', from: 0, to: bitsOf(counts), says: bitsOf(counts).toFixed(2), ink: 'var(--ink-orange)' },
+    { name: '1951, same letters', from: 0, to: bitsOf(theirs), says: bitsOf(theirs).toFixed(2), ink: 'var(--ink-sea)' },
+    { name: "Shannon's answer", from: 0.6, to: 1.3, says: '0.6 to 1.3', ink: 'var(--ink-teal)' },
+  ]);
 </script>
 
 <div class="widget">
-  <div class="passage">
-    <span class="passage-label">passage</span>
-    <span class="passage-body">
-      {#each CORPUS.slice(0, cursor) as char, i}
-        <span
-          class="char"
-          class:hint={i < HINT_LEN}
-          class:solved={i >= HINT_LEN}
-        >{char === ' ' ? '·' : char}</span>
-      {/each}
-      <span class="char target">{cursor < CORPUS.length ? '?' : '✓'}</span>
-      {#each CORPUS.slice(cursor + 1, Math.min(CORPUS.length, cursor + 15)) as _char, _i}
-        <span class="char masked">_</span>
-      {/each}
-      {#if cursor < CORPUS.length - 15}
-        <span class="ellipsis">…</span>
-      {/if}
-    </span>
+  <p class="try">What's the next letter? Click it, or type it in the box. How many guesses does each one take you?</p>
+
+  <div class="board" bind:this={board}>
+    <span class="cell names" aria-hidden="true"><b></b><span class="you">you</span><span class="them">1951</span></span>
+    {#each SENTENCE as symbol, i (i)}
+      <span class="cell" aria-hidden={i === counts.length && !isDone ? undefined : 'true'}>
+        {#if i < counts.length}
+          <b>{symbol === ' ' ? '␣' : symbol}</b><span class="you">{counts[i]}</span><span class="them">{THEIRS[i]}</span>
+        {:else if i === counts.length && !isDone}
+          <input
+            bind:this={box}
+            oninput={type}
+            inputmode="none"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-label="Letter {i + 1} of {SENTENCE.length}. Before it: {SENTENCE.slice(0, i).join('') || 'nothing'}"
+          />
+          <span class="you">{tried.length || ''}</span>
+        {:else}
+          <i></i>
+        {/if}
+      </span>
+    {/each}
   </div>
 
-  {#if !done && cursor < CORPUS.length}
-    <div class="guess-row">
-      <span class="guess-prompt">Guess the <strong>?</strong>:</span>
-      <input
-        type="text"
-        maxlength="1"
-        bind:value={guess}
-        onkeydown={handleKeydown}
-        class="guess-input"
-        autocomplete="off"
-        spellcheck="false"
-        aria-label="Type your guess for the next character"
-      />
-      <button type="button" class="btn primary" onclick={submit}>Submit</button>
-      <button type="button" class="btn ghost" onclick={skipChar}>Give up on this char</button>
-      <div class="counter">
-        {currentGuesses} guess{currentGuesses === 1 ? '' : 'es'} on this char
-        {#if lastWrong} · last wrong: <span class="wrong">"{lastWrong}"</span>{/if}
-      </div>
-    </div>
+  {#if isDone}
+    <dl class="bars">
+      {#each bars as bar (bar.name)}
+        <dt>{bar.name}</dt>
+        <dd>{bar.says} bits</dd>
+        <dd class="track"><i style:left="{(100 * bar.from) / MOST}%" style:width="{(100 * (bar.to - bar.from)) / MOST}%" style:background={bar.ink}></i></dd>
+      {/each}
+    </dl>
   {:else}
-    <div class="done-row">
-      <strong>{done ? `Reached ${maxChars} characters!` : 'End of passage.'}</strong>
-      <button type="button" class="btn ghost" onclick={reset}>Play again</button>
+    <div class="keys">
+      {#each SYMBOLS as symbol (symbol)}
+        <button type="button" class={['key', { space: symbol === ' ' }]} disabled={tried.includes(symbol)} onclick={() => guess(symbol)}>{symbol === ' ' ? 'space' : symbol}</button>
+      {/each}
     </div>
   {/if}
 
-  <div class="stats">
-    <div class="stat">
-      <div class="k">characters guessed</div>
-      <div class="v">{history.length} / {maxChars}</div>
-    </div>
-    <div class="stat">
-      <div class="k">avg guesses / char</div>
-      <div class="v">{fmt(meanGuesses)}</div>
-    </div>
-    <div class="stat highlight">
-      <div class="k">implied bpc ≈ log₂(avg)</div>
-      <div class="v">{fmt(impliedBpc)} bits/char</div>
-    </div>
-  </div>
-
-  <div class="floor-panel">
-    <div class="floor-title">Where your bpc lands on the entropy ladder</div>
-    <div class="floor-bar">
-      {#each tieredRefs as ref}
-        <div
-          class="floor-marker"
-          class:tier2={ref.tier === 1}
-          class:tier3={ref.tier === 2}
-          style={`left: ${(ref.value / 5.0) * 100}%`}
-        >
-          <span class="floor-tick" style={`background: ${ref.color}`}></span>
-          <span class="floor-text" style={`color: ${ref.color}`}>{ref.name} = {ref.value.toFixed(2)}</span>
-        </div>
-      {/each}
-      {#if history.length > 0}
-        <div
-          class="floor-marker you"
-          style={`left: ${Math.min(100, (impliedBpc / 5.0) * 100)}%`}
-        >
-          <span class="floor-tick you-tick"></span>
-          <span class="floor-text you-text">YOU = {fmt(impliedBpc)}</span>
-        </div>
+  <div class="bottom">
+    <p class="says" role="status">
+      {#if isDone}
+        You got {firstTime(counts)} of {counts.length} on the first guess. The guesser in 1951 got {firstTime(theirs)}.
+      {:else}
+        {said || `There are ${SENTENCE.length}, counting the spaces.`}
       {/if}
-    </div>
+    </p>
+    {#if !isDone}
+      <button type="button" class="button quiet" onclick={finishLetter}>Get this one for me</button>
+      <button type="button" class="button quiet" disabled={counts.length < ENOUGH} onclick={() => (hasStopped = true)}>Stop and count</button>
+    {/if}
+    <button type="button" class="button quiet" disabled={!counts.length && !tried.length} onclick={startOver}>Start over</button>
   </div>
-
-  <p class="caveat">
-    Note: this widget uses a simple <code>bpc ≈ log₂(avg guesses)</code> proxy for Shannon's
-    1951 ranking estimator. The real bound is tighter and depends on the full
-    distribution of guess-ranks. The magnitudes match; the exact number is for
-    intuition, not for a paper.
-  </p>
 </div>
 
 <style>
   .widget {
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border-radius: 16px;
-    padding: 16px;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 12px 32px -24px rgba(0,0,0,0.18);
+    box-shadow: var(--shadow-card);
   }
-  .passage {
-    background: var(--demo-stage);
-    border-radius: 10px;
-    padding: 12px;
-    margin-bottom: 12px;
-    line-height: 1.7;
-  }
-  .passage-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
-    display: block;
-    margin-bottom: 6px;
-  }
-  .passage-body {
-    font-family: var(--font-mono);
-    font-size: 16px;
-    color: var(--site-fg);
-    word-break: break-all;
-  }
-  .char.hint { color: var(--site-fg-muted); }
-  .char.solved { color: var(--ink-sea); font-weight: 600; }
-  .char.target {
-    color: var(--ink-red);
-    font-weight: 800;
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .char.masked { color: color-mix(in srgb, var(--site-fg) 12%, transparent); }
-  .ellipsis { color: var(--site-fg-muted); }
+  .widget > * { min-width: 0; }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
 
-  .guess-row {
-    display: flex;
+  .board {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(1.6rem, 1fr));
+    gap: 0.5rem 0;
+    padding: 0.75rem;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .cell {
+    display: grid;
+    grid-template-rows: 1.7rem 1rem 1rem;
+    justify-items: center;
     align-items: center;
-    gap: 10px;
-    margin: 12px 0;
-    flex-wrap: wrap;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
   }
-  .guess-prompt {
-    font-family: var(--font-mono);
-    font-size: 14px;
+  .cell b { font-family: var(--font-mono); font-size: 1.0625rem; font-weight: 600; }
+  .cell i { align-self: end; width: 0.9rem; height: 2px; margin-bottom: 0.2rem; background: var(--input-border); }
+  .cell input {
+    width: 1.5rem;
+    height: 1.7rem;
+    padding: 0;
+    border: 2px solid var(--ink-orange);
+    border-radius: var(--radius-sm);
+    background: var(--demo-card);
     color: var(--site-fg);
-  }
-  .guess-input {
-    font-family: var(--font-mono);
-    font-size: 22px;
-    width: 50px;
-    padding: 6px 10px;
     text-align: center;
-    border-radius: 8px;
-    border: 2px solid var(--ink-red);
-    background: var(--demo-stage);
-    color: var(--ink-red);
-    font-weight: 700;
   }
-  .counter {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--site-fg-muted);
-  }
-  .wrong { color: var(--ink-coral); font-weight: 700; }
-  .done-row {
-    margin: 12px 0;
-    font-family: var(--font-mono);
-    font-size: 14px;
-    color: var(--site-fg);
-    display: flex;
-    gap: 12px;
-    align-items: center;
-  }
+  .names { grid-column: span 2; justify-items: start; }
+  .you { color: var(--ink-orange-text); font-weight: 600; }
+  .them { color: var(--ink-sea-text); }
 
-  .stats {
-    display: flex;
-    gap: 14px;
-    margin: 14px 0;
-    flex-wrap: wrap;
-  }
-  .stat {
-    flex: 1;
-    min-width: 140px;
-    padding: 10px 12px;
-    background: var(--demo-stage);
-    border-radius: 10px;
-  }
-  .stat .k {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--site-fg-muted);
-    margin-bottom: 4px;
-  }
-  .stat .v {
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 22px;
+  /* 26 letters and a double-width space fill two rows of 14, or four of 7. */
+  .keys { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 0.3rem; }
+  .key {
+    min-height: 44px;
+    padding: 0;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-sm);
+    background: var(--demo-card);
     color: var(--site-fg);
-  }
-  .stat.highlight {
-    background: color-mix(in srgb, var(--ink-sun) 14%, var(--demo-card));
-    border: 1px solid var(--ink-sun);
-  }
-  .stat.highlight .v { color: var(--ink-sun); }
-
-  .floor-panel { margin-top: 14px; }
-  .floor-title {
     font-family: var(--font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--site-fg-muted);
-    margin-bottom: 36px;
-  }
-  .floor-bar {
-    position: relative;
-    height: 4px;
-    background: color-mix(in srgb, var(--site-fg) 10%, transparent);
-    border-radius: 4px;
-    /* Up to three landmark tiers (assigned dynamically by neighbour distance)
-       fan out below the bar; bottom margin accommodates the deepest tier
-       plus the rotated label hanging below it. */
-    margin: 24px 0 140px;
-  }
-  .floor-marker {
-    position: absolute;
-    top: -4px;
-    transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    pointer-events: none;
-  }
-  .floor-tick {
-    width: 2px;
-    height: 14px;
-    background: var(--site-fg-muted);
-  }
-  /* Tier 1 markers (assigned dynamically when a marker sits within
-     ~0.9 value-units of its predecessor) extend a longer tick and push
-     their label one row down. Tier 2 goes a second row deeper. Three rows
-     plus the -55° rotation handle the worst case (Modern char-LM 1.00 +
-     Cover-King 1.25 + Shannon-upper 1.30 all within 0.3 units). */
-  .floor-marker.tier2 .floor-tick {
-    height: 38px;
-  }
-  .floor-marker.tier2 .floor-text {
-    margin-top: 42px;
-  }
-  .floor-marker.tier3 .floor-tick {
-    height: 62px;
-  }
-  .floor-marker.tier3 .floor-text {
-    margin-top: 66px;
-  }
-  .floor-text {
-    margin-top: 18px;
-    font-family: var(--font-mono);
-    font-size: 9px;
-    white-space: nowrap;
-    transform: rotate(-55deg);
-    transform-origin: top left;
-  }
-  .floor-marker.you .you-tick {
-    width: 4px;
-    height: 22px;
-    background: var(--ink-red);
-    border-radius: 1px;
-  }
-  .floor-marker.you .you-text {
-    color: var(--ink-red);
-    font-weight: 700;
-    font-size: 11px;
-    transform: rotate(0deg);
-    margin-top: 6px;
-  }
-
-  .btn {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
-    background: var(--demo-stage);
-    color: var(--site-fg);
+    font-size: 1rem;
+    font-weight: 600;
     cursor: pointer;
-    transition: transform 120ms ease-out;
   }
-  .btn:hover { transform: translateY(-1px); }
-  .btn.primary { background: var(--ink-red); color: white; border-color: var(--ink-red); }
-  .btn.ghost { background: transparent; }
-  .caveat {
-    margin: 12px 0 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
-  }
-  .caveat code {
-    background: var(--demo-stage);
-    padding: 1px 4px;
-    border-radius: 3px;
+  .key:disabled { opacity: 0.35; cursor: default; }
+  .space { grid-column: span 2; }
+
+  .bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; grid-auto-flow: dense; align-items: center; gap: 0.4rem 1rem; margin: 0; font-variant-numeric: tabular-nums; }
+  .bars dd { grid-column: 3; margin: 0; }
+  .bars .track { position: relative; grid-column: 2; height: 1rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--site-fg) 7%, transparent); }
+  .track i { position: absolute; height: 100%; border-radius: var(--radius-sm); }
+
+  .bottom { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1.25rem; }
+  .says { flex: 1 0 100%; }
+
+  @media (max-width: 560px) {
+    .keys { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .bars { grid-template-columns: minmax(0, 1fr) max-content; }
+    .bars dd { grid-column: 2; }
+    .bars .track { grid-column: 1 / -1; margin-bottom: 0.4rem; }
   }
 </style>
