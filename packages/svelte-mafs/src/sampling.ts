@@ -30,6 +30,10 @@ const DIVERGENCE_THRESHOLD = 1e10;
  *
  * Non-finite values, or values exceeding DIVERGENCE_THRESHOLD, produce a
  * `[x, NaN]` marker so downstream path builders break the stroke into segments.
+ * Both sides of one are followed down to `maxDepth`, so 1/x is drawn right up to
+ * its asymptote and log(x) starts where it really starts. Samples can step right
+ * over an asymptote, as in tan(x). It shows in the smallest interval, where the
+ * middle shoots far past both ends. On a curve that is only steep it can't.
  */
 export const sample = (
   f: (x: number) => number,
@@ -42,11 +46,8 @@ export const sample = (
   const { tolerance, maxDepth } = opts;
   const minDepth = opts.minDepth ?? 4;
 
-  const gap = (xL: number, yL: number, xm: number, xR: number, yR: number): Sample[] => [
-    [xL, yL],
-    [xm, Number.NaN],
-    [xR, yR],
-  ];
+  const isDrawable = (y: number) => Number.isFinite(y) && Math.abs(y) <= DIVERGENCE_THRESHOLD;
+  const CHART_HEIGHT = 500 * tolerance; // see defaultTolerance in display/_plot-utils.ts
 
   const subdivide = (
     xL: number,
@@ -56,28 +57,18 @@ export const sample = (
     depth: number,
   ): Sample[] => {
     const xm = (xL + xR) / 2;
-    const ym = f(xm);
+    const value = f(xm);
+    const ym = isDrawable(value) ? value : Number.NaN;
 
-    if (!Number.isFinite(ym) || Math.abs(ym) > DIVERGENCE_THRESHOLD) {
-      return gap(xL, yL, xm, xR, yR);
-    }
+    const drawable = [yL, ym, yR].filter(isDrawable).length;
+    const flat = drawable === 3 && Math.abs(ym - (yL + yR) / 2) < tolerance;
+    const isEmpty = drawable === 0;
 
-    if (depth < minDepth) {
-      const left = subdivide(xL, yL, xm, ym, depth + 1);
-      const right = subdivide(xm, ym, xR, yR, depth + 1);
-      return [...left, ...right.slice(1)];
-    }
-
-    const lerpY = (yL + yR) / 2;
-    const flat =
-      Number.isFinite(yL) &&
-      Number.isFinite(yR) &&
-      Math.abs(ym - lerpY) < tolerance;
-
-    if (flat || depth >= maxDepth) {
+    if (depth >= maxDepth || (depth >= minDepth && (flat || isEmpty))) {
+      const overshoot = Math.max(ym - Math.max(yL, yR), Math.min(yL, yR) - ym);
       return [
         [xL, yL],
-        [xm, ym],
+        [xm, depth >= maxDepth && overshoot > CHART_HEIGHT ? Number.NaN : ym],
         [xR, yR],
       ];
     }

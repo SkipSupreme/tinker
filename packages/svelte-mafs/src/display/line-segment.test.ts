@@ -44,6 +44,11 @@ describe("<Line.Segment>", () => {
     expect(line.getAttribute("vector-effect")).toBe("non-scaling-stroke");
   });
 
+  it.each([3, 3 + 4e-16, 3.0000001])("draws nothing from x = 3 to x = %d, the same 32-bit number", (x) => {
+    const { container } = render(Harness, { props: { point1: [3, 1], point2: [x, 1] } });
+    expect(container.querySelector("line")).toBeNull();
+  });
+
   it("handles negative coordinates", () => {
     const line = getLine({ point1: [-2, -3], point2: [-4, 1] });
     expect(line.getAttribute("x1")).toBe("-2");

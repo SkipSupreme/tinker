@@ -101,6 +101,19 @@ describe("<Coordinates.Cartesian>", () => {
       for (const t of ticks) expect(texts).toContain(String(t));
     });
 
+    it("leaves out a number that would lose its first or last digit at the edge", () => {
+      const texts = (svg: SVGSVGElement) => [...svg.querySelectorAll('[data-mafs-labels="x"] text')].map((t) => t.textContent);
+      const across = (most: number) => texts(mount({ width: 400, viewBox: { x: [-most, most], y: [-1, 1] }, preserveAspectRatio: false }));
+      expect(across(6.5)).toEqual(["-6", "-4", "-2", "2", "4", "6"]);
+      expect(across(0.065)).toEqual(["-0.04", "-0.02", "0.02", "0.04"]);
+    });
+
+    it("writes y numbers inside the chart when they are too long to fit outside", () => {
+      const anchor = (y: [number, number]) => mount({ width: 400, viewBox: { x: [-1.05, 10], y }, preserveAspectRatio: false }).querySelector('[data-mafs-labels="y"] text')!.getAttribute("text-anchor");
+      expect(anchor([0, 5])).toBe("end");
+      expect(anchor([0, 50000])).toBe("start");
+    });
+
     it("wraps each label in a <g> that counter-flips y with scale(1,-1)", () => {
       // Counter-flip is required because the Mafs root applies <g scale(1,-1)>.
       // Without the inner flip, text renders mirrored.

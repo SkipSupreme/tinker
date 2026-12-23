@@ -1,6 +1,7 @@
 import { render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import TextProbe from "./Text.probe.svelte";
+import SwapProbe from "./Text.swap.probe.svelte";
 
 const mount = (props: { x: number; y: number; latex: string; color?: string; size?: number }) => {
   const { container, unmount } = render(TextProbe, { props });
@@ -33,6 +34,14 @@ describe("<Text>", () => {
     const { container, unmount } = mount({ x: 0, y: 0, latex: "x" });
     unmount();
     expect(container.querySelector(".mafs-label")).toBeNull();
+  });
+
+  it("keeps the new labels when one update replaces all of them", async () => {
+    const { container, rerender } = render(SwapProbe, { props: { names: ["a", "b"] } });
+    const shown = () => [...container.querySelectorAll(".mafs-label")].map((l) => l.textContent!.trim());
+    expect(shown()).toEqual(["a", "b"]);
+    await rerender({ names: ["c", "d", "e"] });
+    expect(shown()).toEqual(["c", "d", "e"]);
   });
 
   it("gracefully degrades on invalid LaTeX (no throw)", () => {

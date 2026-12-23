@@ -31,16 +31,17 @@
   // Label positions in screen px. A label belongs next to its axis, but the
   // axis can sit at the chart's edge or off it, where the text gets cut off.
   const GAP = 6;
-  const Y_LABEL_ROOM = 30;
   const X_LABEL_ROOM = 20;
+  const widthPx = (tick: number) => 0.6 * fontPx * String(tick).length;
+  const yLabelRoom = $derived(Math.max(30, GAP + Math.max(...yTicks.map(widthPx))));
   const axisX = $derived(Math.min(Math.max(0, vb.xMin), vb.xMax));
   const axisY = $derived(Math.min(Math.max(0, vb.yMin), vb.yMax));
-  const yLabelsRight = $derived((axisX - vb.xMin) / sx < Y_LABEL_ROOM);
+  const yLabelsRight = $derived((axisX - vb.xMin) / sx < yLabelRoom);
   const xLabelsAbove = $derived((axisY - vb.yMin) / sy < X_LABEL_ROOM);
 
   const clearOf = (v: number, min: number, max: number, unitsPerPx: number, room: number) =>
     (v - min) / unitsPerPx >= room && (max - v) / unitsPerPx >= room;
-  const xLabels = $derived(xTicks.filter((t) => t !== 0 && clearOf(t, vb.xMin, vb.xMax, sx, fontPx * 0.8)));
+  const xLabels = $derived(xTicks.filter((t) => t !== 0 && clearOf(t, vb.xMin, vb.xMax, sx, widthPx(t) / 2 + 3)));
   const yLabels = $derived(yTicks.filter((t) => t !== 0 && clearOf(t, vb.yMin, vb.yMax, sy, fontPx * 0.7)));
 </script>
 

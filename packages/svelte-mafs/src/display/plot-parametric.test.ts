@@ -27,9 +27,9 @@ const parsePoints = (d: string): Array<[number, number]> => {
 };
 
 describe("<Plot.Parametric>", () => {
-  it("renders an empty-ish path when domain is a single point", () => {
+  it("draws nothing when domain is a single point", () => {
     const path = mount({ xy: (t: number) => [t, t], t: [1, 1] });
-    expect(path.getAttribute("d")).toBe("M 1 1");
+    expect(path.getAttribute("d")).toBe("");
   });
 
   it("linear parametric (t, 2t) goes from endpoint to endpoint", () => {

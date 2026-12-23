@@ -1,4 +1,5 @@
 import type { Sample } from "../sampling.js";
+import { sameSpot } from "../vec.js";
 
 /**
  * Build an SVG `d` string from 2-D samples.
@@ -7,19 +8,21 @@ import type { Sample } from "../sampling.js";
  * segments by regex and so NaN-marker points break the stroke cleanly:
  * a non-finite coordinate flushes the current sub-path and forces the next
  * finite point to emit a fresh `M`.
+ *
+ * A sub-path that never leaves its first point is dropped. Safari draws the
+ * round ends of a stroke with no length in user units, so a 2px line became a
+ * disc two units across.
  */
 export const buildPath = (samples: readonly Sample[]): string => {
-  const parts: string[] = [];
-  let pendingMove = true;
-  for (const [x, y] of samples) {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      pendingMove = true;
-      continue;
-    }
-    parts.push(`${pendingMove ? "M" : "L"} ${x} ${y}`);
-    pendingMove = false;
+  const runs: Sample[][] = [[]];
+  for (const point of samples) {
+    if (point.every(Number.isFinite)) runs[runs.length - 1].push(point);
+    else runs.push([]);
   }
-  return parts.join(" ");
+  return runs
+    .filter((run) => run.some((point) => !sameSpot(point, run[0])))
+    .flatMap((run) => run.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x} ${y}`))
+    .join(" ");
 };
 
 /**
@@ -66,7 +69,7 @@ export interface ParametricSampleOptions {
  * chord distance in (x, y) space so curves with both coordinates changing
  * simultaneously (circles, Lissajous figures) sample densely where needed.
  * NaN or divergent outputs produce a `[NaN, NaN]` marker so buildPath
- * breaks the stroke.
+ * breaks the stroke, and the curve is followed right up to them.
  */
 export const sampleParametric = (
   f: (t: number) => readonly [number, number],
@@ -87,26 +90,13 @@ export const sampleParametric = (
     depth: number,
   ): Array<readonly [number, number]> => {
     const tm = (tL + tR) / 2;
-    const pm = f(tm);
+    const point = f(tm);
+    const pm: readonly [number, number] = isFinitePoint(point) ? point : [Number.NaN, Number.NaN];
 
-    if (!isFinitePoint(pm)) {
-      return [pL, [Number.NaN, Number.NaN], pR];
-    }
+    const drawable = [pL, pm, pR].filter(isFinitePoint).length;
+    const flat = drawable === 3 && Math.hypot(pm[0] - (pL[0] + pR[0]) / 2, pm[1] - (pL[1] + pR[1]) / 2) < tolerance;
 
-    if (depth < minDepth) {
-      const left = subdivide(tL, pL, tm, pm, depth + 1);
-      const right = subdivide(tm, pm, tR, pR, depth + 1);
-      return [...left, ...right.slice(1)];
-    }
-
-    const midX = (pL[0] + pR[0]) / 2;
-    const midY = (pL[1] + pR[1]) / 2;
-    const flat =
-      isFinitePoint(pL) &&
-      isFinitePoint(pR) &&
-      Math.hypot(pm[0] - midX, pm[1] - midY) < tolerance;
-
-    if (flat || depth >= maxDepth) {
+    if (depth >= maxDepth || (depth >= minDepth && (flat || drawable === 0))) {
       return [pL, pm, pR];
     }
 

@@ -12,8 +12,9 @@ describe("buildPath", () => {
     expect(buildPath([])).toBe("");
   });
 
-  it("single sample → one M command, no L", () => {
-    expect(buildPath([[1, 2]])).toBe("M 1 2");
+  it("draws nothing for a curve that never leaves its first point", () => {
+    expect(buildPath([[1, 2]])).toBe("");
+    expect(buildPath([[1, 2], [1, 2], [1, 2]])).toBe("");
   });
 
   it("three samples → M + 2 L", () => {
@@ -51,7 +52,8 @@ describe("buildPath", () => {
       [1, Number.POSITIVE_INFINITY],
       [2, 2],
     ];
-    expect(buildPath(s)).toBe("M 0 0 M 2 2");
+    expect(buildPath([[-1, 0], ...s, [3, 3]])).toBe("M -1 0 L 0 0 M 2 2 L 3 3");
+    expect(buildPath(s)).toBe("");
   });
 });
 

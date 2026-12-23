@@ -1,5 +1,9 @@
 export type Vec2 = readonly [number, number];
 
+/** SVG keeps coordinates in 32 bits, so points a rounding error apart land on the same spot. */
+export const sameSpot = (a: Vec2, b: Vec2): boolean =>
+  Math.fround(a[0]) === Math.fround(b[0]) && Math.fround(a[1]) === Math.fround(b[1]);
+
 export const add = (a: Vec2, b: Vec2): Vec2 => [a[0] + b[0], a[1] + b[1]];
 
 export const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];

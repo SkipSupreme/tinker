@@ -7,7 +7,7 @@
   } from "../context/coordinate-context.js";
   import { setLabelLayer, type ChartLabel } from "../context/label-layer.js";
   import type { MafsProps } from "./mafs-props.js";
-  import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
 
   const {
     width,
@@ -58,13 +58,14 @@
     return () => observer.disconnect();
   });
 
-  let labels: ChartLabel[] = $state.raw([]);
+  // A set, because a component that is being destroyed reads $state as it was
+  // before the update. Filtering an array there threw away any labels that the
+  // same update had just added.
+  const labels = new SvelteSet<ChartLabel>();
   setLabelLayer({
     add: (label) => {
-      labels = [...untrack(() => labels), label];
-      return () => {
-        labels = untrack(() => labels).filter((l) => l !== label);
-      };
+      labels.add(label);
+      return () => labels.delete(label);
     },
   });
 
@@ -145,7 +146,7 @@
       {@render children?.()}
     </g>
   </svg>
-  {#if labels.length > 0}
+  {#if labels.size > 0}
     <div class="mafs-labels" style={layerBox} aria-hidden="true">
       {#each labels as l (l)}
         <span class="mafs-label" style="{place(l.x, l.y)}; font-size: {l.sizePx}px; color: {l.color}">

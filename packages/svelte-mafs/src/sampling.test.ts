@@ -127,6 +127,34 @@ describe("sample", () => {
       expect(pts.some(([, y]) => Number.isNaN(y))).toBe(true);
     });
 
+    it("follows 1/x up to its asymptote on both sides, and breaks there", () => {
+      const pts = sample((x) => 1 / x, { domain: [-3, 3], tolerance: 8 / 500, maxDepth: 14 });
+      const gap = pts.findIndex(([, y]) => Number.isNaN(y));
+      expect(pts[gap - 1]![1]).toBeLessThan(-100);
+      expect(pts[gap + 1]![1]).toBeGreaterThan(100);
+    });
+
+    it("starts log(x) where it starts, not at the first even split", () => {
+      const pts = sample(Math.log, { domain: [-1, 3], tolerance: 6 / 500, maxDepth: 14 });
+      const first = pts.find(([, y]) => Number.isFinite(y))!;
+      expect(first[0]).toBeLessThan(0.001);
+    });
+
+    it("breaks at an asymptote that no sample lands on", () => {
+      const pts = sample(Math.tan, { domain: [0.1, 3], tolerance: 8 / 500, maxDepth: 14 });
+      const joined = pts.some(([, y], i) => i > 0 && pts[i - 1]![1] > 100 && y < -100);
+      expect(joined).toBe(false);
+      expect(pts.some(([, y]) => Number.isNaN(y))).toBe(true);
+    });
+
+    it.each([
+      ["a step", (x: number) => (x < 0 ? -9 : 9)],
+      ["a cliff", (x: number) => 9 * Math.tanh(1e6 * x)],
+    ])("keeps %s in one piece, however steep", (_, f) => {
+      const pts = sample(f, { domain: [-1, 1.1], tolerance: 4 / 500, maxDepth: 14 });
+      expect(pts.every(([, y]) => Number.isFinite(y))).toBe(true);
+    });
+
     it("respects maxDepth: sin(1/x) near 0 still terminates", () => {
       const start = Date.now();
       const pts = sample((x) => Math.sin(1 / x), {

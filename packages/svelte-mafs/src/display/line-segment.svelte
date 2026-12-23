@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Vec2 } from "../vec.js";
+  import { sameSpot, type Vec2 } from "../vec.js";
 
   interface Props {
     point1: Vec2;
@@ -21,14 +21,18 @@
   }: Props = $props();
 </script>
 
-<line
-  x1={point1[0]}
-  y1={point1[1]}
-  x2={point2[0]}
-  y2={point2[1]}
-  stroke={color}
-  stroke-opacity={opacity}
-  stroke-width={weight}
-  vector-effect="non-scaling-stroke"
-  {...svg}
-/>
+<!-- With no length there is nothing to draw, and Safari would still draw round
+     or square ends, as wide in user units as they should be in px. -->
+{#if !sameSpot(point1, point2)}
+  <line
+    x1={point1[0]}
+    y1={point1[1]}
+    x2={point2[0]}
+    y2={point2[1]}
+    stroke={color}
+    stroke-opacity={opacity}
+    stroke-width={weight}
+    vector-effect="non-scaling-stroke"
+    {...svg}
+  />
+{/if}
