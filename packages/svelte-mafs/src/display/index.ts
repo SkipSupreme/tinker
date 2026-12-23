@@ -17,6 +17,7 @@ export { Plot } from "./Plot.svelte.js";
 
 // Stream 6: text + affine transforms
 export { default as Text } from "./Text.svelte";
+export { default as Tex } from "./Tex.svelte";
 export { default as Transform } from "./Transform.svelte";
 // Matrix helpers as a namespace so `Matrix.rotate(...)` can coexist with
 // vec.ts's `rotate`, `scale`, `translate` at the top-level entrypoint.

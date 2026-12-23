@@ -1,5 +1,6 @@
 import type { ActionReturn } from "svelte/action";
 import type { Vec2 } from "../vec.js";
+import { clientToLocal } from "./client-to-local.js";
 
 export interface PanZoomOptions {
   pxToUser: (px: Vec2) => Vec2;
@@ -120,8 +121,8 @@ export function panZoom(
     }
 
     if (e.pointerId === panPointerId && lastPanPx) {
-      const prevUser = opts.pxToUser(lastPanPx);
-      const currUser = opts.pxToUser(pos);
+      const prevUser = opts.pxToUser(clientToLocal(node, ...lastPanPx));
+      const currUser = opts.pxToUser(clientToLocal(node, ...pos));
       lastPanPx = pos;
       opts.onPan?.([currUser[0] - prevUser[0], currUser[1] - prevUser[1]]);
     }

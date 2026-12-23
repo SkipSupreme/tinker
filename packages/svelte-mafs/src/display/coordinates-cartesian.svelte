@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getCoordContext } from "../context/coordinate-context.js";
+  import { getCoordContext, legiblePx } from "../context/coordinate-context.js";
   import { inferLabels } from "../math.js";
 
   export interface Props {
@@ -21,16 +21,27 @@
   const ctx = getCoordContext();
   const vb = $derived(ctx.viewBox);
 
-  // User-units-per-pixel on each axis. Used to counter-scale text so
-  // `font-size="12"` renders as ~12 CSS pixels regardless of viewBox span.
-  const sx = $derived((vb.xMax - vb.xMin) / Math.max(ctx.widthPx, 1));
-  const sy = $derived((vb.yMax - vb.yMin) / Math.max(ctx.heightPx, 1));
+  const sx = $derived(ctx.unitsPerPx[0]);
+  const sy = $derived(ctx.unitsPerPx[1]);
+  const fontPx = $derived(legiblePx(12, ctx.renderScale, 10));
 
   const xTicks = $derived(inferLabels(vb.xMin, vb.xMax));
   const yTicks = $derived(inferLabels(vb.yMin, vb.yMax));
 
-  const xLabels = $derived(xTicks.filter((t) => t !== 0));
-  const yLabels = $derived(yTicks.filter((t) => t !== 0));
+  // Label positions in screen px. A label belongs next to its axis, but the
+  // axis can sit at the chart's edge or off it, where the text gets cut off.
+  const GAP = 6;
+  const Y_LABEL_ROOM = 30;
+  const X_LABEL_ROOM = 20;
+  const axisX = $derived(Math.min(Math.max(0, vb.xMin), vb.xMax));
+  const axisY = $derived(Math.min(Math.max(0, vb.yMin), vb.yMax));
+  const yLabelsRight = $derived((axisX - vb.xMin) / sx < Y_LABEL_ROOM);
+  const xLabelsAbove = $derived((axisY - vb.yMin) / sy < X_LABEL_ROOM);
+
+  const clearOf = (v: number, min: number, max: number, unitsPerPx: number, room: number) =>
+    (v - min) / unitsPerPx >= room && (max - v) / unitsPerPx >= room;
+  const xLabels = $derived(xTicks.filter((t) => t !== 0 && clearOf(t, vb.xMin, vb.xMax, sx, fontPx * 0.8)));
+  const yLabels = $derived(yTicks.filter((t) => t !== 0 && clearOf(t, vb.yMin, vb.yMax, sy, fontPx * 0.7)));
 </script>
 
 <g data-mafs-coordinates>
@@ -63,13 +74,17 @@
     />
     <g data-mafs-labels="x">
       {#each xLabels as x (`lx-${x}`)}
-        <g transform="translate({x}, 0) scale({sx}, {-sy})">
+        <g transform="translate({x}, {axisY}) scale({sx}, {-sy})">
           <text
-            y="16"
+            y={xLabelsAbove ? -GAP : fontPx + GAP - 2}
             text-anchor="middle"
             fill="var(--mafs-fg, #333)"
-            font-size="12"
+            font-size={fontPx}
             font-family="var(--mafs-font, system-ui, sans-serif)"
+            stroke="var(--mafs-halo, transparent)"
+            stroke-width="3"
+            stroke-linejoin="round"
+            paint-order="stroke"
           >{x}</text>
         </g>
       {/each}
@@ -89,14 +104,18 @@
     />
     <g data-mafs-labels="y">
       {#each yLabels as y (`ly-${y}`)}
-        <g transform="translate(0, {y}) scale({sx}, {-sy})">
+        <g transform="translate({axisX}, {y}) scale({sx}, {-sy})">
           <text
-            x="-6"
-            dy="4"
-            text-anchor="end"
+            x={yLabelsRight ? GAP : -GAP}
+            dy={fontPx * 0.35}
+            text-anchor={yLabelsRight ? "start" : "end"}
             fill="var(--mafs-fg, #333)"
-            font-size="12"
+            font-size={fontPx}
             font-family="var(--mafs-font, system-ui, sans-serif)"
+            stroke="var(--mafs-halo, transparent)"
+            stroke-width="3"
+            stroke-linejoin="round"
+            paint-order="stroke"
           >{y}</text>
         </g>
       {/each}

@@ -43,7 +43,7 @@ export {
 export { Coordinates, Plot } from "./display/index.js";
 
 // Stream 6: interaction + display + theme
-export { Text, Transform, Matrix } from "./display/index.js";
+export { Text, Tex, Transform, Matrix } from "./display/index.js";
 export {
   MovablePoint,
   snapToGrid,

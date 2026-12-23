@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { getCoordContext } from "../context/coordinate-context.js";
+  import { getCoordContext, legiblePx } from "../context/coordinate-context.js";
   import type { Vec2 } from "../vec.js";
 
   interface Props {
@@ -30,16 +30,9 @@
 
   const ctx = getCoordContext();
 
-  // Arrowhead size target in screen pixels. `userSpaceOnUse` requires the
-  // marker dimensions in user-space, so divide by the effective px/unit scale
-  // (min of x/y, matching preserveAspectRatio: xMidYMid meet).
   const ARROW_PX = 10;
-  const arrowSize = $derived.by(() => {
-    const xSpan = ctx.viewBox.xMax - ctx.viewBox.xMin;
-    const ySpan = ctx.viewBox.yMax - ctx.viewBox.yMin;
-    const scale = Math.min(ctx.widthPx / xSpan, ctx.heightPx / ySpan);
-    return scale > 0 ? ARROW_PX / scale : 0;
-  });
+  const MIN_ARROW_PX = 8;
+  const arrowPx = $derived(legiblePx(ARROW_PX, ctx.renderScale, MIN_ARROW_PX));
 
   const markerId = nextId();
   const degenerate = $derived(tail[0] === tip[0] && tail[1] === tip[1]);
@@ -52,8 +45,8 @@
       viewBox="0 0 10 10"
       refX="10"
       refY="5"
-      markerWidth={arrowSize}
-      markerHeight={arrowSize}
+      markerWidth={arrowPx * ctx.unitsPerPx[0]}
+      markerHeight={arrowPx * ctx.unitsPerPx[1]}
       markerUnits="userSpaceOnUse"
       orient="auto"
     >

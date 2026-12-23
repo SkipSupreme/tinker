@@ -5,7 +5,9 @@
     setCoordContext,
     type CoordContext,
   } from "../context/coordinate-context.js";
+  import { setLabelLayer, type ChartLabel } from "../context/label-layer.js";
   import type { MafsProps } from "./mafs-props.js";
+  import { untrack } from "svelte";
 
   const {
     width,
@@ -16,6 +18,7 @@
     // in Stream 3; the integration that mutates `vb` lands in Stream 6.
     pan: _pan = false,
     zoom: _zoom = false,
+    label,
     children,
   }: MafsProps = $props();
 
@@ -30,7 +33,48 @@
   // refactor to `$state` so gesture handlers can mutate it directly.
   let vb = $derived(normalizeViewBox(propViewBox));
 
-  let reactive = $derived(makeCoordContext(vb, widthPx, heightPx));
+  type Box = { left: number; top: number; width: number; height: number };
+  let view: HTMLDivElement | undefined = $state();
+  let svg: SVGSVGElement | undefined = $state();
+  let measured: Box | null = $state(null);
+
+  $effect(() => {
+    if (!svg || !view || typeof ResizeObserver === "undefined") return;
+    const [svgEl, viewEl] = [svg, view];
+    const measure = () => {
+      const box = svgEl.getBoundingClientRect();
+      const origin = viewEl.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return;
+      measured = {
+        left: box.left - origin.left,
+        top: box.top - origin.top,
+        width: box.width,
+        height: box.height,
+      };
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(svgEl);
+    observer.observe(viewEl);
+    return () => observer.disconnect();
+  });
+
+  let labels: ChartLabel[] = $state.raw([]);
+  setLabelLayer({
+    add: (label) => {
+      labels = [...untrack(() => labels), label];
+      return () => {
+        labels = untrack(() => labels).filter((l) => l !== label);
+      };
+    },
+  });
+
+  let reactive = $derived(
+    makeCoordContext(vb, widthPx, heightPx, {
+      width: measured?.width ?? widthPx,
+      height: measured?.height ?? heightPx,
+      uniform: preserveAspectRatio,
+    }),
+  );
 
   // Getter-based context: children see the latest transforms if vb later
   // mutates (without needing to re-publish context, which can only happen
@@ -51,6 +95,12 @@
     get heightPx() {
       return reactive.heightPx;
     },
+    get unitsPerPx() {
+      return reactive.unitsPerPx;
+    },
+    get renderScale() {
+      return reactive.renderScale;
+    },
   };
   setCoordContext(ctx);
 
@@ -61,18 +111,70 @@
     `${vb.xMin} ${-vb.yMax} ${vb.xMax - vb.xMin} ${vb.yMax - vb.yMin}`,
   );
   const preserve = $derived(preserveAspectRatio ? "xMidYMid meet" : "none");
+
+  // Percentages of the svg's box, so labels hold their place at any size,
+  // including in server HTML before anything has been measured.
+  const place = (x: number, y: number): string => {
+    const w = measured?.width ?? widthPx;
+    const h = measured?.height ?? heightPx;
+    const [ux, uy] = reactive.unitsPerPx;
+    const left = w / 2 + (x - (vb.xMin + vb.xMax) / 2) / ux;
+    const top = h / 2 - (y - (vb.yMin + vb.yMax) / 2) / uy;
+    return `left: ${(100 * left) / w}%; top: ${(100 * top) / h}%`;
+  };
+  const layerBox = $derived(
+    measured
+      ? `left: ${measured.left}px; top: ${measured.top}px; width: ${measured.width}px; height: ${measured.height}px`
+      : "inset: 0",
+  );
 </script>
 
-<svg
-  viewBox={svgViewBox}
-  width={widthPx}
-  height={heightPx}
-  preserveAspectRatio={preserve}
-  role="img"
-  style="aspect-ratio: {widthPx} / {heightPx}; overflow: visible;"
-  data-mafs-root
->
-  <g transform="scale(1, -1)">
-    {@render children?.()}
-  </g>
-</svg>
+<div class="mafs-view" bind:this={view}>
+  <svg
+    bind:this={svg}
+    viewBox={svgViewBox}
+    width={widthPx}
+    height={heightPx}
+    preserveAspectRatio={preserve}
+    role="group"
+    aria-label={label}
+    style="aspect-ratio: {widthPx} / {heightPx}; overflow: visible;"
+    data-mafs-root
+  >
+    <g transform="scale(1, -1)">
+      {@render children?.()}
+    </g>
+  </svg>
+  {#if labels.length > 0}
+    <div class="mafs-labels" style={layerBox} aria-hidden="true">
+      {#each labels as l (l)}
+        <span class="mafs-label" style="{place(l.x, l.y)}; font-size: {l.sizePx}px; color: {l.color}">
+          {@html l.html}
+        </span>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .mafs-view {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+  .mafs-view > svg {
+    display: block;
+  }
+  .mafs-labels {
+    position: absolute;
+    pointer-events: none;
+  }
+  .mafs-label {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+</style>

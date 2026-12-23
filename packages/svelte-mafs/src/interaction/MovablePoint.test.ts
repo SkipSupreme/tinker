@@ -165,6 +165,15 @@ describe("<MovablePoint>", () => {
       expect(last[1]).toBeCloseTo(1, 6);
     });
 
+    it("keeps the grab offset instead of snapping its center to the pointer", () => {
+      const { circle, onChange } = mount({ initialX: 0, initialY: 0 });
+      after(circle, pe("pointerdown", { pointerId: 1, clientX: 208, clientY: 200 }));
+      after(circle, pe("pointermove", { pointerId: 1, clientX: 248, clientY: 200 }));
+      const last = onChange.mock.calls.at(-1)!;
+      expect(last[0]).toBeCloseTo(1, 6);
+      expect(last[1]).toBeCloseTo(0, 6);
+    });
+
     it("pipes drag updates through constrain (clamp bounds)", () => {
       const { circle, onChange } = mount({
         initialX: 0,

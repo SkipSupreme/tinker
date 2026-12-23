@@ -13,8 +13,6 @@
     constrain?: Constraint;
     /** User-unit step for arrow keys. Shift multiplies by 10. */
     step?: number;
-    /** Circle radius in user units. Defaults to a hit-target-friendly size. */
-    radius?: number;
     /** Accessible label for screen readers. */
     label?: string;
   };
@@ -25,11 +23,18 @@
     color = colors.pink,
     constrain,
     step = 0.1,
-    radius = 0.2,
     label = "Movable point",
   }: Props = $props();
 
   const ctx = getCoordContext();
+
+  // Every handle in every chart is this size on screen, whatever the chart's
+  // scale, so a learner can spot what is draggable at a glance.
+  const DOT_PX = 7;
+  const HALO_PX = 14;
+  const HIT_PX = 22;
+  const rx = (px: number) => px * ctx.unitsPerPx[0];
+  const ry = (px: number) => px * ctx.unitsPerPx[1];
 
   // Single funnel for every x/y update so constrain() runs consistently
   // whether the source is a drag, a keystroke, or anything added later.
@@ -38,6 +43,12 @@
     x = nx;
     y = ny;
   };
+
+  // Where on the point the pointer grabbed it. The hit area reaches well past
+  // the dot, so without this the dot jumps to the pointer on the first move.
+  let grab: Vec2 = [0, 0];
+
+  const spoken = (v: number) => String(Math.round(v * 100) / 100);
 
   const handleKeydown = (e: KeyboardEvent) => {
     const mul = e.shiftKey ? 10 : 1;
@@ -66,65 +77,75 @@
   };
 </script>
 
-<!--
-  aria-valuenow-x / aria-valuenow-y are plan-mandated non-standard attrs
-  (ARIA only defines a single aria-valuenow). We emit both per-axis for
-  tests + introspection, AND a real aria-valuenow (bound to x) plus a
-  human aria-valuetext so actual screen readers get something meaningful.
-  svelte-ignore suppresses the a11y lints for the non-standard per-axis
-  attrs; they're intentional, not typos.
--->
-<!-- svelte-ignore a11y_unknown_aria_attribute -->
-<circle
-  cx={x}
-  cy={y}
-  r={radius}
-  fill={color}
-  class="mafs-movable-point"
-  role="slider"
-  tabindex={0}
-  aria-label={label}
-  aria-valuenow={x}
-  aria-valuenow-x={x}
-  aria-valuenow-y={y}
-  aria-valuetext={`x: ${x}, y: ${y}`}
-  onkeydown={handleKeydown}
-  use:drag={{
-    pxToUser: ctx.pxToUser,
-    onDrag: (p) => setPos(p),
-  }}
-/>
+<g class="handle" style:--handle={color}>
+  <ellipse class="halo" cx={x} cy={y} rx={rx(HALO_PX)} ry={ry(HALO_PX)} />
+  <ellipse class="dot" cx={x} cy={y} rx={rx(DOT_PX)} ry={ry(DOT_PX)} />
+  <!--
+    The hit area is its own shape: a 44px touch target on top of a 14px dot.
+    aria-valuenow-x and aria-valuenow-y are not ARIA. Tests read them, and
+    aria-valuetext is what a screen reader announces.
+  -->
+  <!-- svelte-ignore a11y_unknown_aria_attribute -->
+  <ellipse
+    cx={x}
+    cy={y}
+    rx={rx(HIT_PX)}
+    ry={ry(HIT_PX)}
+    class="mafs-movable-point"
+    role="slider"
+    tabindex={0}
+    aria-label={label}
+    aria-valuenow={x}
+    aria-valuenow-x={x}
+    aria-valuenow-y={y}
+    aria-valuetext={`x: ${spoken(x)}, y: ${spoken(y)}`}
+    onkeydown={handleKeydown}
+    use:drag={{
+      pxToUser: ctx.pxToUser,
+      onDragStart: (p) => (grab = [x - p[0], y - p[1]]),
+      onDrag: (p) => setPos([p[0] + grab[0], p[1] + grab[1]]),
+    }}
+  />
+</g>
 
 <style>
   .mafs-movable-point {
+    fill: transparent;
     cursor: grab;
     outline: none;
-    /* Small translucent halo on the fill itself so the hit target visually
-       matches the logical one. */
-    fill-opacity: 0.9;
-    /* Invisible hit-area extension. A transparent stroke still counts for
-       pointer-events: visiblePainted, and non-scaling-stroke keeps it in
-       screen px: the default 20px dot + 12px ring each side = 44px touch
-       target (Widget Quality Bar invariant 6) with zero rendered pixels. */
-    stroke: transparent;
-    stroke-width: 24;
-    vector-effect: non-scaling-stroke;
+    /* A finger on the point drags the point; anywhere else scrolls the page. */
+    touch-action: none;
   }
-
-  .mafs-movable-point:focus,
+  .mafs-movable-point:active {
+    cursor: grabbing;
+  }
+  /* An svg outline is drawn in chart units, so 2px becomes 2 units. A
+     non-scaling stroke stays 2px at any zoom. */
   .mafs-movable-point:focus-visible {
-    /* CSS `outline` on an SVG <circle> renders in the element's user-space
-       coordinate system after the viewBox scale, so a "2px" outline becomes
-       ~2 user units, causing huge blue rectangles around each MovablePoint. Use an
-       SVG-native `stroke` with `vector-effect: non-scaling-stroke` so the
-       focus ring stays one constant px regardless of viewBox zoom. */
-    outline: none;
-    stroke: var(--mafs-blue, #3b82f6);
+    stroke: var(--mafs-focus, var(--mafs-blue));
     stroke-width: 2;
     vector-effect: non-scaling-stroke;
   }
 
-  .mafs-movable-point:active {
-    cursor: grabbing;
+  .halo,
+  .dot {
+    pointer-events: none;
+  }
+  /* The dot keeps the color of the thing it moves. The halo can be one color
+     for every chart, so "this can be dragged" always looks the same. */
+  .halo {
+    fill: var(--mafs-handle-halo, var(--handle));
+    fill-opacity: 0.22;
+    transition: fill-opacity 120ms ease;
+  }
+  .dot {
+    fill: var(--handle);
+    stroke: var(--mafs-handle-ring, #fff);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .handle:hover > .halo,
+  .handle:focus-within > .halo {
+    fill-opacity: 0.42;
   }
 </style>

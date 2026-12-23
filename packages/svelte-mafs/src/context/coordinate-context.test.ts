@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  legiblePx,
   makeCoordContext,
   normalizeViewBox,
   type NormalizedViewBox,
@@ -213,5 +214,34 @@ describe("makeCoordContext", () => {
       const [, py] = ctx.userToPx([5, 5]);
       expect(Number.isFinite(py)).toBe(true);
     });
+  });
+});
+
+describe("on-screen sizing", () => {
+  const box = normalizeViewBox({ x: [-5, 5], y: [-5, 5] });
+
+  it("reports user units per px for the size the chart renders at", () => {
+    const ctx = makeCoordContext(box, 600, 600, { width: 300, height: 300, uniform: true });
+    expect(ctx.unitsPerPx[0]).toBeCloseTo(10 / 300, 9);
+    expect(ctx.renderScale).toBe(0.5);
+  });
+
+  it("uses the tighter axis on both when the chart is letterboxed", () => {
+    const { unitsPerPx } = makeCoordContext(box, 600, 300);
+    expect(unitsPerPx[0]).toBeCloseTo(10 / 300, 9);
+    expect(unitsPerPx[1]).toBeCloseTo(10 / 300, 9);
+  });
+
+  it("scales each axis on its own when the aspect ratio is free", () => {
+    const { unitsPerPx } = makeCoordContext(box, 600, 300, { width: 600, height: 300, uniform: false });
+    expect(unitsPerPx[0]).toBeCloseTo(10 / 600, 9);
+    expect(unitsPerPx[1]).toBeCloseTo(10 / 300, 9);
+  });
+
+  it("shrinks text with the chart, stops at the legible minimum, and never enlarges it", () => {
+    expect(legiblePx(12, 0.9, 10)).toBeCloseTo(10.8, 9);
+    expect(legiblePx(12, 0.4, 10)).toBe(10);
+    expect(legiblePx(12, 1.6, 10)).toBe(12);
+    expect(legiblePx(8, 0.4, 10)).toBe(8);
   });
 });

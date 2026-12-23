@@ -12,5 +12,7 @@ export interface MafsProps {
   // wiring that drives viewBox state lands in Stream 6.
   pan?: boolean;
   zoom?: MafsZoomOption;
+  /** What the chart shows, for screen readers. */
+  label?: string;
   children?: Snippet;
 }

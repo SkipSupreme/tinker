@@ -14,6 +14,7 @@
  */
 
 :where(.mafs-root),
+:where(.mafs-labels),
 :where([data-mafs-root]) {
   /* Semantic tokens */
   --mafs-fg: #1f2937;
@@ -31,12 +32,24 @@
   --mafs-purple: #8b5cf6;
   --mafs-pink: #ec4899;
 
+  /* Outline behind axis numbers, so a curve passing behind stays readable. */
+  --mafs-halo: var(--mafs-bg);
+  --mafs-focus: var(--mafs-blue);
+  --mafs-handle-ring: #ffffff;
+  /* --mafs-handle-halo gives every draggable point the same halo color.
+     Unset, each halo takes the color of its own point. */
+
   color: var(--mafs-fg);
-  background: var(--mafs-bg);
   font-family: var(--mafs-font-numeric, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
+:where(.mafs-root),
+:where([data-mafs-root]) {
+  background: var(--mafs-bg);
+}
+
 :where([data-theme="dark"]) .mafs-root,
+:where([data-theme="dark"]) .mafs-labels,
 :where([data-theme="dark"]) [data-mafs-root] {
   --mafs-fg: #f3f4f6;
   --mafs-bg: #0b1020;
@@ -53,10 +66,13 @@
   --mafs-pink: #f472b6;
 }
 
-/* Respect OS preference when the app hasn't opted into a manual toggle. */
+/* Respect OS preference when the app hasn't opted into a manual toggle. The
+ * check has to be on :root. `:not([data-theme="light"])` alone matches <body>
+ * and every div, which forced dark charts onto a light page. */
 @media (prefers-color-scheme: dark) {
-  :where(:not([data-theme="light"])) .mafs-root,
-  :where(:not([data-theme="light"])) [data-mafs-root] {
+  :where(:root:not([data-theme])) .mafs-root,
+  :where(:root:not([data-theme])) .mafs-labels,
+  :where(:root:not([data-theme])) [data-mafs-root] {
     --mafs-fg: #f3f4f6;
     --mafs-bg: #0b1020;
     --mafs-line-color: #f3f4f6;
