@@ -1,15 +1,12 @@
 ---
-// A theme toggle button with three states (light / dark / system).
-// Initial theme is set by the inline script in Base.astro before paint,
-// so this button only needs to *flip* it; it never renders the wrong
-// icon at the wrong moment because the script runs synchronously first.
+// Base.astro sets the theme before the first paint. This only switches it.
 ---
 <button
   id="theme-toggle"
   class="theme-toggle"
   type="button"
-  aria-label="Toggle dark mode"
-  title="Toggle dark mode"
+  aria-label="Dark mode"
+  title="Dark mode"
 >
   <svg class="icon icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
     <circle cx="12" cy="12" r="4" fill="currentColor" />
@@ -33,10 +30,14 @@
 </button>
 
 <script>
-  const btn = document.getElementById('theme-toggle');
-  btn?.addEventListener('click', () => {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
+  const btn = document.getElementById('theme-toggle')!;
+  const root = document.documentElement;
+  const sync = () => btn.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  sync();
+  btn.addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    sync();
     try { localStorage.setItem('theme', next); } catch {}
   });
 </script>

@@ -135,7 +135,7 @@
   }
   .token-label { display: flex; flex-direction: column; min-width: 0; }
   .token-name { font-size: 0.9rem; }
-  .token-hint { font-size: 0.72rem; color: var(--site-fg-muted); }
+  .token-hint { font-size: 0.75rem; color: var(--site-fg-muted); }
   .token-inputs { display: flex; gap: 0.4rem; align-items: center; }
   .token-inputs input[type='color'] {
     width: 2rem;

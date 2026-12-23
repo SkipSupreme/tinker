@@ -1,29 +1,69 @@
 :root {
-  --site-bg: #fdfdfc;
+  /* Page. Every value here is explained in DESIGN.md. */
+  --site-bg: #fcfdfd;
   --site-fg: #17181a;
-  --site-fg-muted: #585a60;
-  --site-border: #e4e4e0;
-  --site-surface: #f5f5f2;
-  /* Link/accent ink: sea-blue from the palette, deepened toward body ink so
-     body links clear 4.5:1 on light surfaces (raw --ink-sea is ~2.9:1).
-     Replaces the off-palette template blue #2f6fed (DESIGN.md open item). */
-  --site-accent: color-mix(in srgb, var(--ink-sea) 70%, var(--site-fg));
-  --site-accent-fg: #ffffff;
-  --site-code-bg: #f5f5f2;
+  --site-fg-muted: #56636a;
+  --site-border: #dce5e7;
+  --site-surface: #f1f6f6;
+  --site-accent: var(--river);
+  --site-accent-fg: var(--river-fg);
+  --site-code-bg: #f1f6f6;
   --site-code-fg: #17181a;
-  /* Focus ring rides the sea-blue ink so keyboard focus stays on-palette
-     (the old #2f6fed/#8aa7f6 pair read template-blue in light and lavender
-     in dark — purple is banned). */
   --site-focus: var(--ink-sea);
   --site-error: #b91c1c;
-  /* Mascot accessory ink (sunglasses, grad caps). Theme-independent: the
-     mascot's palette is constant; only the canvas adapts (DESIGN.md). */
-  --mascot-ink: #1a1a1a;
   --site-error-bg: #fef2f2;
 
-  /* Shadow scale. Token-based so dark mode can swap to deeper inks without
-     hunting through every demo + drawer. Use color-mix where a tinted shadow
-     is still required (e.g., glow under the apple mascot). */
+  /* River: the brand color. Links, active nav, progress, section accents. */
+  --river: #0b6b7a;
+  --river-fg: #ffffff;
+  --river-deep: #084f5b;
+  --river-foam: #8cc5cd;
+  --water: #0b6b7a;
+
+  /* The otter's own colors. They never change with the theme. */
+  --otter-fur: #c8640f;
+  --mascot-ink: #1a1a1a;
+
+  /* Green means go, or right. Nothing else is green. */
+  --cta: #22c55e;
+  --cta-hover: #16a34a;
+  --cta-fg: #0a1a10;
+  --cta-edge: #15803d;
+  --ok: #16a34a;
+  --ok-text: #11773a;
+
+  /* Chart inks. Every pair stays distinct with red-green color blindness.
+     Orange marks what the learner controls. Use -text for words: the plain
+     inks are for lines, dots and fills, and are too light to read. */
+  --ink-red: #b81a47;
+  --ink-orange: #ee6c0f;
+  --ink-sun: #f4bb2a;
+  --ink-teal: #1d9e8e;
+  --ink-sea: #1268ad;
+  --ink-red-text: #b81a47;
+  --ink-orange-text: #a44408;
+  --ink-sun-text: #7d5a00;
+  --ink-teal-text: #0b7067;
+  --ink-sea-text: #1268ad;
+  /* Words on a solid -text fill, such as an active button. */
+  --on-ink: #ffffff;
+  /* Words on a color that stays dark in both themes. */
+  --on-color-fg: #fdfdfc;
+
+  /* Full-width page sections. */
+  --band-white: #fcfdfd;
+  --band-river: #e0f0f2;
+  --band-sand: #f8f3e8;
+  --band-mint: #e6f3e8;
+  --band-butter: #fbf2dc;
+
+  /* Widgets and inputs. */
+  --demo-card: #ffffff;
+  --demo-card-border: #e6eeef;
+  --demo-stage: var(--band-white);
+  --input-bg: #ffffff;
+  --input-border: #b9c8cc;
+
   --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.04);
   --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.06);
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.06);
@@ -31,68 +71,15 @@
   --shadow-lg: 0 18px 36px -20px rgba(0, 0, 0, 0.18);
   --shadow-xl: 0 24px 48px -28px rgba(0, 0, 0, 0.25);
   --shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.04), 0 20px 40px -28px rgba(8, 79, 91, 0.32);
 
-  /* Pastel full-bleed section bands (Brilliant-inspired). */
-  --band-white: #fdfdfc;
-  --band-cream: #faf6ef;
-  --band-mint: #e6f3e8;
-  --band-sky: #e6eff8;
-  --band-butter: #fbf2dc;
-  /* `--band-dark` and `--band-dark-fg`/`-muted` are theme-aware now: in
-     light mode they read as a warm pink-cream "premium" surface so the
-     hero and closing-CTA bands obey the toggle. In dark mode they fall
-     back to near-black with light text. */
-  --band-dark: #fff4ec;
-  --band-dark-fg: #17181a;
-  --band-dark-muted: #585a60;
+  /* astro.config.mjs downloads these at build time and defines --font-inter,
+     --font-fraunces and --font-nunito, each with its own fallbacks. */
+  --font-body: var(--font-inter);
+  --font-display: var(--font-fraunces);
+  --font-wordmark: var(--font-nunito);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* CTA: kelly green pill. --cta-edge is the darker "shelf" under pressable
-     buttons (Duolingo-style physical depth): resting buttons sit on it via
-     box-shadow 0 4px 0, and :active collapses it as the button travels down. */
-  --cta: #22c55e;
-  --cta-hover: #16a34a;
-  --cta-fg: #0a1a10;
-  --cta-edge: #15803d;
-
-  /* Always-cream foreground for white text on saturated colored backgrounds
-     (chip badges, active mode buttons, etc). Stays cream in BOTH themes,
-     never inverts to dark in dark mode, because the saturated background
-     stays saturated. Use this instead of hex literals in components. */
-  --on-color-fg: #fdfdfc;
-
-  /* Saturated "ink" accents for decorative math inside headlines.
-     --ink-red is the primary brand color (apple). Replaces the old --ink-violet
-     after the 2026-04-24 owl→apple pivot; purple is the AI slop color. */
-  --ink-red:    #e6396a;
-  --ink-coral:  #ff6a4d;
-  --ink-sun:    #f2b400;
-  --ink-sea:    #2a9fd6;
-  /* Confetti palette (from the mascot logo). Used on celebration surfaces. */
-  --ink-teal:   #4ecdc4;
-  --ink-pink:   #ff4f9e;
-  --ink-orange: #ff9f43;
-
-  /* "Onyx" hero surface, theme-aware so the hero + closing CTA follow the
-     light/dark toggle. Light mode: warm pink-cream that pairs with the
-     red mascot. Dark mode: near-black (overridden below). */
-  --band-onyx:  #fff4ec;
-
-  /* Surfaces for widgets + inputs that sit on top of band backgrounds. */
-  --demo-card: #ffffff;
-  --demo-card-border: transparent;
-  --demo-stage: var(--band-white);
-  --input-bg: #ffffff;
-  --input-border: var(--site-border);
-
-  --font-body:     "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-sans:     var(--font-body);
-  --font-mono:     ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --font-display:  "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
-  --font-wordmark: "Nunito", "Fraunces", ui-sans-serif, system-ui, sans-serif;
-  --font-game:     "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
-
-  /* Spacing scale (DESIGN.md §Spacing, base unit 4px). Use these instead of
-     bespoke rem values for padding/margin/gap in components. */
   --space-2xs: 2px;
   --space-xs: 4px;
   --space-sm: 8px;
@@ -102,49 +89,71 @@
   --space-2xl: 48px;
   --space-3xl: 64px;
 
+  --motion-fast: 120ms;
+  --motion-normal: 240ms;
+  --motion-slow: 480ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   --max-prose: 68ch;
   --max-shell: 1120px;
   --max-hero: 1200px;
 
   /* Height of the sticky site header (Nav.astro). Used as scroll-padding so
      scrollIntoView({block:'start'}) and anchor jumps don't tuck the target
-     under the nav. Set to the taller desktop nav (44px mark + 0.65rem×2 pad +
-     1px border ≈ 66px); the mobile nav is shorter, so this safely clears both. */
+     under the nav. */
   --nav-height: 66px;
 
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-card: 20px;
   --radius-pill: 999px;
 }
 
 :root[data-theme="dark"] {
-  --site-bg: #0e0f10;
-  --site-fg: #ededec;
-  --site-fg-muted: #9a9a98;
-  --site-border: #27272a;
-  --site-surface: #18181a;
-  /* Dark links ride raw --ink-sea (#5db4e0, ~8:1 on the near-black bg);
-     the old #8aa7f6 read lavender, and purple is banned. */
-  --site-accent: var(--ink-sea);
-  --site-accent-fg: #0e0f10;
-  --site-code-bg: #16171a;
-  --site-code-fg: #ededec;
-  --site-focus: var(--ink-sea);
+  --site-bg: #0b1418;
+  --site-fg: #eaf0f1;
+  --site-fg-muted: #9fb0b6;
+  --site-border: #22333a;
+  --site-surface: #121e23;
+  --site-code-bg: #121e23;
+  --site-code-fg: #eaf0f1;
+  --site-error: #f87171;
+  --site-error-bg: #241315;
 
-  /* Pastel bands in dark mode: hold onto a hint of each hue so the sections
-     still read as distinct, but sit on a near-black base for long reads. */
-  --band-white:    #0f1012;
-  --band-cream:    #171410;
-  --band-mint:     #0f1a13;
-  --band-sky:      #0e1620;
-  --band-butter:   #1a1610;
+  --river: #63cddb;
+  --river-fg: #0b1418;
+  --river-deep: #0f3a44;
+  --river-foam: #2c7c8a;
+  --water: #0e3d48;
 
-  /* Brighter error red in dark for AA contrast. */
-  --site-error:    #f87171;
-  --site-error-bg: #1a0e0e;
+  --ok: #4ade80;
+  --ok-text: #5fe08e;
 
-  /* Deeper shadows under dark surfaces. */
+  --ink-red: #f7577c;
+  --ink-orange: #fb8f33;
+  --ink-sun: #ffd84f;
+  --ink-teal: #74dccc;
+  --ink-sea: #47a0ea;
+  --ink-red-text: #ff86a5;
+  --ink-orange-text: #ffa45e;
+  --ink-sun-text: #ffd84f;
+  --ink-teal-text: #74dccc;
+  --ink-sea-text: #74bbf2;
+  --on-ink: #0b1418;
+
+  --band-white: #0b1418;
+  --band-river: #0a2027;
+  --band-sand: #14191a;
+  --band-mint: #0f2019;
+  --band-butter: #201c10;
+
+  --demo-card: #17242a;
+  --demo-card-border: #26363d;
+  --demo-stage: #0f1b20;
+  --input-bg: #0f1b20;
+  --input-border: #3d525a;
+
   --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.32);
   --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.45);
@@ -152,29 +161,91 @@
   --shadow-lg: 0 18px 36px -20px rgba(0, 0, 0, 0.55);
   --shadow-xl: 0 24px 48px -28px rgba(0, 0, 0, 0.65);
   --shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.55);
-  --band-dark:     #08090b;
-  --band-dark-fg:    #f2f2ef;
-  --band-dark-muted: #9ea0a6;
-
-  /* Ink accents bump toward higher lightness for AA contrast on dark. */
-  --ink-red:    #ff7095;
-  --ink-coral:  #ff8a74;
-  --ink-sun:    #f5c745;
-  --ink-sea:    #5db4e0;
-  --ink-teal:   #6de0d7;
-  --ink-pink:   #ff7bbd;
-  --ink-orange: #ffb873;
-
-  --band-onyx:  #08090b;
-
-  /* Widget + input surfaces lift above the band to feel "lit". */
-  --demo-card: #1d1e22;
-  --demo-card-border: #2a2b30;
-  --demo-stage: #141519;
-  --input-bg: #1d1e22;
-  --input-border: #2a2b30;
+  --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.32), 0 20px 40px -28px rgba(0, 0, 0, 0.7);
 
   color-scheme: dark;
+}
+
+/* Charts take their colors from the page. The extra :root outranks the
+   defaults the chart library ships with. */
+:root [data-mafs-root],
+:root .mafs-labels {
+  --mafs-fg: var(--site-fg);
+  --mafs-bg: transparent;
+  --mafs-line-color: color-mix(in srgb, var(--site-fg) 62%, transparent);
+  --mafs-grid-color: color-mix(in srgb, var(--site-fg) 11%, transparent);
+  --mafs-halo: var(--demo-stage);
+  --mafs-handle-halo: var(--ink-orange);
+  --mafs-handle-ring: var(--demo-card);
+  --mafs-focus: var(--site-focus);
+  --mafs-font: var(--font-body);
+  --mafs-blue: var(--ink-sea);
+  --mafs-red: var(--ink-red);
+  --mafs-green: var(--ink-teal);
+  --mafs-yellow: var(--ink-sun);
+  --mafs-orange: var(--ink-orange);
+  --mafs-pink: var(--ink-orange);
+  --mafs-purple: var(--ink-sea);
+}
+
+/* One slider for the whole site. The thumb is drawn like the handles in charts:
+   an orange dot with a pale ring, so anything that moves looks the same. */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 28px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: pan-y;
+}
+input[type="range"]:active { cursor: grabbing; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--site-fg) 20%, transparent);
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--site-fg) 20%, transparent);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 2px solid var(--demo-card);
+  border-radius: 50%;
+  background: var(--ink-orange);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ink-orange) 22%, transparent);
+  transition: box-shadow var(--motion-fast) var(--ease-out);
+}
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--demo-card);
+  border-radius: 50%;
+  background: var(--ink-orange);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--ink-orange) 22%, transparent);
+}
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--ink-orange) 40%, transparent);
+}
+input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Thumb-sized controls on touch screens. :where() keeps this easy for a widget
+   to override, for example when its buttons are the cells of a grid. */
+@media (pointer: coarse) {
+  :where(.widget) :where(button, select, summary) {
+    min-height: 44px;
+  }
+  input[type="range"] { height: 44px; }
 }
 
 :root[data-theme="light"] {
@@ -186,6 +257,9 @@
 *::after {
   box-sizing: border-box;
 }
+
+/* Outranks the display value a class sets. */
+[hidden] { display: none !important; }
 
 html {
   background: var(--site-bg);
@@ -253,15 +327,6 @@ main.full-width {
   padding: 0;
   background: var(--band-white);
   color: var(--site-fg);
-}
-main.full-width .band-dark {
-  /* `--band-dark*` are theme-aware (light: warm cream + dark text, dark:
-     near-black + light text), so the closing-CTA band follows the user's
-     theme toggle. We still scope the fg overrides locally so any nested
-     prose inherits the band-correct text color. */
-  color: var(--band-dark-fg);
-  --site-fg: var(--band-dark-fg);
-  --site-fg-muted: var(--band-dark-muted);
 }
 
 /* Widget lab audit pages are intentionally broad: every demo owns its
@@ -399,6 +464,45 @@ pre code { background: transparent; border: 0; padding: 0; }
   text-decoration: var(--shiki-dark-text-decoration) !important;
 }
 
+/* Buttons sit on a shelf and press down onto it. A page has one .go button. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: 48px;
+  padding: 0.5rem 1.4rem;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--radius-pill);
+  background: var(--face);
+  color: var(--words);
+  box-shadow: 0 var(--shelf, 4px) 0 var(--edge);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+}
+.button.go { --face: var(--cta); --words: var(--cta-fg); --edge: var(--cta-edge); }
+.button.plain { --face: var(--demo-card); --words: var(--site-fg); --edge: var(--input-border); }
+.button:hover { transform: translateY(-1px); --shelf: 5px; text-decoration: none; }
+.button:active { transform: translateY(3px); --shelf: 1px; }
+.button:disabled { opacity: 0.55; cursor: not-allowed; transform: none; --shelf: 4px; }
+.button.quiet {
+  --words: var(--river);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.button.quiet:hover { transform: none; text-decoration-thickness: 2px; }
+
 hr {
   border: 0;
   border-top: 1px solid var(--site-border);
@@ -444,47 +548,22 @@ li + li { margin-top: 0.25rem; }
   outline-offset: 0 !important;
 }
 
-/* ─────────────────────────────────────────────────────────
-   Alive layer: keyframes
-   Each pairs with an animation declaration consumed by celebrate.ts or
-   a Svelte component. There is no global reduced-motion gate here:
-   ambient consumers (sparkle-flicker, drift-y/x, tinker-z-rise) gate
-   themselves at use site via a scoped @media rule or the
-   prefersReducedMotion rune. Deliberate user-response keyframes
-   (halo-pulse, sweep-green, wrong-shake, flame-flicker) intentionally
-   keep firing under reduced-motion per DESIGN.md §Mascot Interactivity.
-   ───────────────────────────────────────────────────────── */
-
-@keyframes sparkle-flicker {
-  0%, 100% { opacity: 0; }
-  50%      { opacity: 1; }
-}
-
-@keyframes tinker-z-rise {
-  0%   { transform: translateY(0)    scale(1);   opacity: 0; }
-  20%  {                                          opacity: 1; }
-  100% { transform: translateY(-28px) scale(0.9); opacity: 0; }
-}
-
-@keyframes flame-flicker {
-  0%, 100% { filter: brightness(1)   ; transform: scale(1); }
-  30%      { filter: brightness(1.35); transform: scale(1.08); }
-  60%      { filter: brightness(1.1) ; transform: scale(1.02); }
-}
-
-@keyframes sweep-green {
-  0%   { background-position: -100% 0; }
-  100% { background-position:  200% 0; }
-}
-
+/* Used by lib/celebrate.ts. Both answer something the learner did, so they stay
+   on with reduced motion, as a fade and a color change instead of movement. */
+.halo-pulse { animation: halo-pulse 320ms var(--ease-out); }
+.wrong-shake { animation: wrong-shake 240ms linear; }
 @keyframes halo-pulse {
-  0%   { transform: scale(0.9); opacity: 0; }
-  40%  { transform: scale(1.0); opacity: 0.85; }
-  100% { transform: scale(1.4); opacity: 0; }
+  from { outline: 0 solid color-mix(in srgb, var(--ok) 70%, transparent); }
+  to { outline: 14px solid transparent; }
 }
-
 @keyframes wrong-shake {
-  0%, 100%       { transform: translateX(0); }
-  16%, 50%, 83%  { transform: translateX(-6px); }
-  33%, 66%       { transform: translateX(6px); }
+  0%, 100% { transform: none; }
+  25%, 75% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrong-shake { animation-name: wrong-flash; }
+  @keyframes wrong-flash {
+    from { border-color: var(--ink-red); }
+  }
 }

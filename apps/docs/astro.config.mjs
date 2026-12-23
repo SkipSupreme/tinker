@@ -1,5 +1,5 @@
 // @ts-check
-import { defineConfig } from 'astro/config';
+import { defineConfig, fontProviders } from 'astro/config';
 
 import svelte from '@astrojs/svelte';
 import cloudflare from '@astrojs/cloudflare';
@@ -21,6 +21,37 @@ const mathProcessor = () =>
 // https://astro.build/config
 export default defineConfig({
   site: 'https://learntinker.com',
+  // Downloaded once at build time and served from our own domain, so reading a
+  // lesson sends nothing to Google and text does not jump when a font arrives.
+  fonts: [
+    {
+      provider: fontProviders.google(),
+      name: 'Inter',
+      cssVariable: '--font-inter',
+      weights: ['400 700'],
+      styles: ['normal'],
+      subsets: ['latin', 'latin-ext', 'greek'],
+      fallbacks: ['ui-sans-serif', 'system-ui', 'sans-serif'],
+    },
+    {
+      provider: fontProviders.google(),
+      name: 'Fraunces',
+      cssVariable: '--font-fraunces',
+      weights: ['500 800'],
+      styles: ['normal', 'italic'],
+      subsets: ['latin', 'latin-ext'],
+      fallbacks: ['ui-serif', 'Georgia', 'serif'],
+    },
+    {
+      provider: fontProviders.google(),
+      name: 'Nunito',
+      cssVariable: '--font-nunito',
+      weights: [800],
+      styles: ['normal'],
+      subsets: ['latin'],
+      fallbacks: ['ui-sans-serif', 'system-ui', 'sans-serif'],
+    },
+  ],
   integrations: [
     svelte(),
     // Keep the MDX processor explicit so LaTeX is handled before MDX parses

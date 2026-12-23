@@ -1,18 +1,13 @@
 ---
-// Sound mute toggle. Sits beside ThemeToggle in the nav and is the only
-// UI surface for the mute API in lib/sound.ts. State persists to
-// localStorage (tinker:sound-muted) and, with no explicit choice yet,
-// follows prefers-reduced-motion per DESIGN.md §Sound rules. The icon
-// swaps on a data-muted attribute set by the inline script after read,
-// so it can't flash the wrong glyph before hydration.
+// Starts muted for people who ask for less motion. lib/sound.ts remembers the choice.
 ---
 <button
   id="sound-toggle"
   class="sound-toggle"
   type="button"
-  aria-label="Mute sound"
-  aria-pressed="false"
-  title="Mute sound"
+  aria-label="Sound"
+  aria-pressed="true"
+  title="Sound"
   data-muted="false"
 >
   <svg class="icon icon-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -38,10 +33,8 @@
   if (btn) {
     const sync = (muted: boolean) => {
       btn.dataset.muted = muted ? 'true' : 'false';
-      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-      const label = muted ? 'Unmute sound' : 'Mute sound';
-      btn.setAttribute('aria-label', label);
-      btn.setAttribute('title', label);
+      btn.setAttribute('aria-pressed', String(!muted));
+      btn.title = muted ? 'Turn sound on' : 'Turn sound off';
     };
     sync(isMuted());
     btn.addEventListener('click', () => sync(toggleMuted()));

@@ -1,4 +1,5 @@
 ---
+import { Font } from 'astro:assets';
 import Nav from '../components/Nav.astro';
 import '../styles/global.css';
 // svelte-mafs core.css wires --mafs-fg / --mafs-grid-color / axis palette to
@@ -23,7 +24,7 @@ const title = Astro.props.title ?? fm.title ?? 'Tinker';
 const description =
   Astro.props.description ??
   fm.description ??
-  'Rigorous, visual, spaced-repetition-backed learning for everyone.';
+  'Learn the math behind machine learning by playing with it. 92 interactive lessons, from the number line to a small GPT you train in your own browser.';
 const prose = Astro.props.prose ?? fm.prose ?? false;
 const fullWidth = Astro.props.fullWidth ?? fm.fullWidth ?? false;
 // Keep the internal /dev/ audit surface (widget lab, engine smokes, harnesses)
@@ -56,14 +57,20 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
     <meta property="og:title" content={titleWithSuffix} />
     <meta property="og:description" content={description} />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" type="image/png" href="/logo-mark.png" />
-    <link rel="apple-touch-icon" href="/logo-mark.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,800;1,9..144,700;1,9..144,800&family=Inter:wght@400;500;600;700&family=Nunito:ital,wght@0,700;0,800;0,900;1,800&family=Space+Grotesk:wght@500;600;700&display=swap"
-    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:image" content={new URL('/og.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An otter in black glasses surfing a wave. The board is the tangent line." />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/favicon-96.png" sizes="96x96" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <Font cssVariable="--font-inter" preload={[{ subset: 'latin' }]} />
+    <Font cssVariable="--font-fraunces" preload={[{ subset: 'latin', style: 'normal' }]} />
+    <Font cssVariable="--font-nunito" />
     <title>{titleWithSuffix}</title>
 
     {/* FOUC-free theme init + browser-chrome sync. Runs before first paint, so
@@ -77,10 +84,13 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
         the page but leaves the toolbar at its load-time color. nudgeChrome() is
         a best-effort re-sample trigger; the reliable path is a reload/navigation,
         which re-runs initial render with the persisted theme. THEME_COLORS
-        mirror --site-bg in global.css — keep them in sync. */}
+        mirror --site-bg in global.css, and tokens.test.ts checks that. */}
     <script is:inline>
+      document.documentElement.classList.add('js');
+      // Set by lib/auth-state.ts, so "Sign in" does not flash on every page.
+      try { if (localStorage.getItem('tinker:signed-in')) document.documentElement.classList.add('signed-in'); } catch (_) {}
       (function () {
-        var THEME_COLORS = { light: '#fdfdfc', dark: '#0e0f10' };
+        var THEME_COLORS = { light: '#fcfdfd', dark: '#0b1418' };
         function currentTheme() {
           return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
         }
@@ -137,13 +147,14 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to main content</a>
-    <Nav />
+    <Nav><slot name="under-nav" slot="under" /></Nav>
     <main id="main" class={mainClass}>
       <slot />
     </main>
     <footer class="site-footer">
       <div class="shell">
-        <p class="copy">© 2026 Tinker · Online learning for everyone. <em>Play. Learn. Grow.</em></p>
+        <p>Play. Learn. Grow.</p>
+        <p>© {new Date().getFullYear()} Tinker</p>
       </div>
     </footer>
   </body>
@@ -157,15 +168,13 @@ const titleWithSuffix = title === 'Tinker' ? title : `${title} · Tinker`;
     padding: 2rem 0 2.5rem;
   }
   .site-footer .shell {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 2rem;
     max-width: var(--max-shell);
     margin: 0 auto;
     padding: 0 1.25rem;
   }
   .site-footer p { margin: 0; }
-  .site-footer .copy em {
-    font-style: italic;
-    color: var(--ink-red);
-    font-family: var(--font-display);
-    font-weight: 600;
-  }
 </style>

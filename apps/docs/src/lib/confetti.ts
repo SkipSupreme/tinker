@@ -3,10 +3,7 @@
  * the celebration is the alphabet of math itself plus a few stars for
  * pure delight: π ∫ ∂ ∇ ∞ ∑ √ Δ x + = ★ ✦ ✧ …
  *
- * The five-color palette pulls every confetti hue defined in DESIGN.md
- * (teal / pink / orange / sun / red) so a single burst already feels
- * like a fistful of joy. Sizes range from a small 16px to a chunky 42px
- * so the spread reads as varied, not uniform.
+ * Sizes range from 16px to 42px so a burst looks thrown, not printed.
  *
  * Usage:
  *   import { burst } from '../lib/confetti';
@@ -18,13 +15,7 @@
  * and self-clean after their animation. No-op under prefers-reduced-motion.
  */
 
-const COLORS = [
-  'var(--ink-teal)',
-  'var(--ink-pink)',
-  'var(--ink-orange)',
-  'var(--ink-sun)',
-  'var(--ink-red)',
-];
+const COLORS = ['var(--ink-orange)', 'var(--ink-teal)', 'var(--ink-sun)', 'var(--ink-sea)', 'var(--ink-red)'];
 
 // Math symbols + stars/sparkles. Stars get drawn via Fraunces too; they
 // render fine as Unicode geometric glyphs in any serif fallback.

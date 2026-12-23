@@ -1,54 +1,43 @@
-/**
- * easterEggs: global keyboard listener + state for mascot easter eggs.
- * DESIGN.md §Mascot easter eggs.
- */
+/** Things the otter does if you know to ask. DESIGN.md lists them. */
 
-const KONAMI = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
-const TINKER = ['t','i','n','k','e','r'];
+const KONAMI = 'ArrowUp ArrowUp ArrowDown ArrowDown ArrowLeft ArrowRight ArrowLeft ArrowRight b a';
+const NAME = 't i n k e r';
+const SHADES_MS = 10_000;
+
+const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'));
 
 class Eggs {
   sunglasses = $state(false);
-  bouncePulse = $state(0);
+  #pokes = 0;
 
-  #keys: string[] = [];
-  #cleanup: (() => void) | null = null;
+  /** Counts a poke, and says whether it earned the big burst. */
+  countPoke(): boolean {
+    this.#pokes += 1;
+    return this.#pokes % 10 === 0;
+  }
 
-  init() {
-    if (typeof window === 'undefined') return;
-    if (this.#cleanup) return; // idempotent
+  /** Watches the keyboard. `onName` runs when someone types "tinker". Returns the undo. */
+  listen(onName: () => void): () => void {
+    let recent: string[] = [];
+    let shades = 0;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-
-      const k = e.key.startsWith('Arrow') ? e.key : e.key.toLowerCase();
-      this.#keys.push(k);
-      if (this.#keys.length > 12) this.#keys.shift();
-
-      if (this.#match(KONAMI)) {
+      if (isTyping(e.target)) return;
+      recent = [...recent, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-10);
+      const typed = recent.join(' ');
+      if (typed === KONAMI) {
         this.sunglasses = true;
-        setTimeout(() => (this.sunglasses = false), 10_000);
-        this.#keys = [];
-      }
-      if (this.#match(TINKER)) {
-        this.bouncePulse += 1;
-        this.#keys = [];
+        clearTimeout(shades);
+        shades = window.setTimeout(() => (this.sunglasses = false), SHADES_MS);
+      } else if (typed.endsWith(NAME)) {
+        recent = [];
+        onName();
       }
     };
     window.addEventListener('keydown', onKey);
-    this.#cleanup = () => window.removeEventListener('keydown', onKey);
-  }
-
-  destroy() {
-    if (this.#cleanup) {
-      this.#cleanup();
-      this.#cleanup = null;
-    }
-  }
-
-  #match(seq: string[]): boolean {
-    if (this.#keys.length < seq.length) return false;
-    const tail = this.#keys.slice(-seq.length);
-    return tail.every((k, i) => k === seq[i]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      clearTimeout(shades);
+    };
   }
 }
 
