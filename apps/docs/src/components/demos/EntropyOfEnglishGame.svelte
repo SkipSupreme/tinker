@@ -168,7 +168,6 @@
         autocomplete="off"
         spellcheck="false"
         aria-label="Type your guess for the next character"
-        autofocus
       />
       <button type="button" class="btn primary" onclick={submit}>Submit</button>
       <button type="button" class="btn ghost" onclick={skipChar}>Give up on this char</button>

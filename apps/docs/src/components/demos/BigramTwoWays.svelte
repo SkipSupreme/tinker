@@ -273,7 +273,7 @@
       </div>
       <div class="grid" role="figure" aria-label="Counts panel: smoothed bigram probabilities.">
         <div class="row col-headers" aria-hidden="true">
-          <div class="corner" />
+          <div class="corner"></div>
           {#each VOCAB as c}
             <div class="col-label">{display(c)}</div>
           {/each}
@@ -300,7 +300,7 @@
       </div>
       <div class="grid" role="figure" aria-label="SGD panel: softmax of trained weight matrix.">
         <div class="row col-headers" aria-hidden="true">
-          <div class="corner" />
+          <div class="corner"></div>
           {#each VOCAB as c}
             <div class="col-label">{display(c)}</div>
           {/each}

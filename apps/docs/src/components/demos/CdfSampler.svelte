@@ -168,6 +168,28 @@
     }
     dragging = null;
   }
+  function setProbability(i: number, target: number) {
+    target = Math.max(0.005, Math.min(Y_CEIL, target));
+    // Hold the ratio of the other entries fixed; rescale them to keep Σp = 1.
+    const others = p.reduce((acc, value, k) => acc + (k === i ? 0 : value), 0);
+    const remaining = 1 - target;
+    p = normalize(
+      p.map((value, k) => {
+        if (k === i) return target;
+        return others > 0 ? (value / others) * remaining : remaining / (V - 1);
+      }),
+    );
+  }
+  function onBarKeyDown(e: KeyboardEvent, i: number) {
+    const direction = e.key === 'ArrowUp' || e.key === 'ArrowRight'
+      ? 1
+      : e.key === 'ArrowDown' || e.key === 'ArrowLeft'
+        ? -1
+        : 0;
+    if (!direction) return;
+    e.preventDefault();
+    setProbability(i, p[i] + direction * 0.01);
+  }
   function pointerDrag(e: PointerEvent, i: number) {
     const svg = (e.currentTarget as Element).ownerSVGElement;
     if (!svg) return;
@@ -175,15 +197,7 @@
     const yClient = e.clientY - rect.top;
     const yLocal = (yClient / rect.height) * H;
     const yInPlot = Math.max(0, Math.min(innerH, yLocal - padT));
-    const target = Math.max(0.005, Math.min(Y_CEIL, (1 - yInPlot / innerH) * Y_CEIL));
-    // Hold the *ratio* of the other entries fixed; rescale them so the vector sums to 1.
-    const others = p.reduce((acc, v, k) => acc + (k === i ? 0 : v), 0);
-    const remaining = 1 - target;
-    const next = p.map((v, k) => {
-      if (k === i) return target;
-      return others > 0 ? (v / others) * remaining : remaining / (V - 1);
-    });
-    p = normalize(next);
+    setProbability(i, (1 - yInPlot / innerH) * Y_CEIL);
   }
 
   const fmt = (n: number) => n.toFixed(3);
@@ -224,6 +238,13 @@
           onpointermove={(e) => pointerMove(e, i)}
           onpointerup={(e) => pointerUp(e, i)}
           onpointercancel={(e) => pointerUp(e, i)}
+          onkeydown={(e) => onBarKeyDown(e, i)}
+          role="slider"
+          tabindex="0"
+          aria-label={`Probability of ${labels[i] ?? `outcome ${i + 1}`}`}
+          aria-valuemin="0.005"
+          aria-valuemax={Y_CEIL}
+          aria-valuenow={prob}
         />
         <text x={x + pmfBarW / 2} y={padT + innerH + 14} class="tick-label">{labels[i] ?? `x_${i}`}</text>
         <text x={x + pmfBarW / 2} y={padT + innerH + 30} class="tick-num">{fmt(prob)}</text>

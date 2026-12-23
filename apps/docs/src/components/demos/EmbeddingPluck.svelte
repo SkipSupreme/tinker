@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { Mafs, Coordinates, MovablePoint, Point } from 'svelte-mafs';
 
   import { TINKER_HERO_EVENT, emitHeroEvent } from '../../lib/events';
@@ -67,7 +67,7 @@
   }
 
   let positions: Record<string, [number, number]> = $state(makeInitialEmbeddings());
-  let selected: string = $state(initialPick);
+  let selected: string = $state(untrack(() => initialPick));
 
   function loss(): number {
     let s = 0;
@@ -231,6 +231,8 @@
   <div
     class="stage"
     class:stage-hero={hero}
+    role="group"
+    aria-label="Letter embedding map"
     bind:this={stageEl}
     onpointerdown={clearTextSelection}
     onpointermove={onStagePointerMove}

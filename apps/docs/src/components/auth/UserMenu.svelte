@@ -74,7 +74,7 @@
         {#if user.role === 'admin'}
           <li role="none"><a role="menuitem" href="/admin">Admin</a></li>
         {/if}
-        <li role="none" class="divider" aria-hidden="true"></li>
+        <li role="none" class="divider"></li>
         <li role="none"><button role="menuitem" type="button" onclick={signOut}>Sign out</button></li>
       </ul>
     {/if}
@@ -164,16 +164,4 @@
     font: inherit;
   }
   .menu a:hover, .menu button:hover { background: var(--site-surface); }
-  a.muted { color: var(--site-fg-muted); padding: 0.4rem 0.65rem; font-size: 0.95rem; }
-  a.muted:hover { color: var(--site-fg); }
-  a.cta {
-    background: var(--site-fg);
-    color: var(--site-bg);
-    padding: 0.45rem 0.85rem;
-    border-radius: var(--radius-md);
-    font-weight: 600;
-    font-size: 0.9rem;
-    text-decoration: none;
-  }
-  a.cta:hover { transform: translateY(-1px); }
 </style>

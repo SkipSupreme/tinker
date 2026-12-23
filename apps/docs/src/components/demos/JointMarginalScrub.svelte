@@ -131,6 +131,13 @@
     if (conditionOn && conditionOn.axis === 'col' && conditionOn.idx === j) conditionOn = null;
     else conditionOn = { axis: 'col', idx: j };
   }
+
+  function activateWithKeyboard(e: KeyboardEvent, action: () => void) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      action();
+    }
+  }
   function clearCondition() { conditionOn = null; }
   function reset() { joint = normalizeMatrix(initialCounts); conditionOn = null; }
 
@@ -233,6 +240,7 @@
         class:active={isColSelected(j)}
         style="cursor: pointer"
         onclick={() => pickCol(j)}
+        onkeydown={(e) => activateWithKeyboard(e, () => pickCol(j))}
         role="button"
         tabindex={0}
       >{label}</text>
@@ -248,6 +256,7 @@
         class:active={isRowSelected(i)}
         style="cursor: pointer"
         onclick={() => pickRow(i)}
+        onkeydown={(e) => activateWithKeyboard(e, () => pickRow(i))}
         role="button"
         tabindex={0}
       >{label}</text>
@@ -267,7 +276,10 @@
           onpointerup={(e) => onCellUp(e, i, j)}
           onpointercancel={(e) => onCellUp(e, i, j)}
           oncontextmenu={(e) => e.preventDefault()}
-          role="gridcell"
+          onkeydown={(e) => activateWithKeyboard(e, () => paint(i, j, e.shiftKey ? 'down' : 'up'))}
+          role="button"
+          tabindex="0"
+          aria-label={`Adjust probability for ${yLabels[i]}, ${xLabels[j]}`}
         >
           <rect
             x={x + 1}

@@ -70,7 +70,6 @@
         class="row-cells"
         onmouseenter={() => (hoveredRow = i)}
         onmouseleave={() => (hoveredRow = null)}
-        role="row"
       >
         {#each row as alpha, j}
           {@const dim = mask && j > i}

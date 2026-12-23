@@ -175,6 +175,22 @@
     }
     dragging = null;
   }
+  function setLogit(i: number, value: number) {
+    const next = [...logits];
+    next[i] = Math.max(-6, Math.min(6, value));
+    logits = next;
+    resetSamples();
+  }
+  function handleLogitKeyDown(e: KeyboardEvent, i: number) {
+    const direction = e.key === 'ArrowUp' || e.key === 'ArrowRight'
+      ? 1
+      : e.key === 'ArrowDown' || e.key === 'ArrowLeft'
+        ? -1
+        : 0;
+    if (!direction) return;
+    e.preventDefault();
+    setLogit(i, logits[i] + direction * 0.25);
+  }
   function handleDrag(e: PointerEvent, i: number) {
     const svg = (e.currentTarget as Element).ownerSVGElement;
     if (!svg) return;
@@ -196,10 +212,7 @@
     // → exp(L_i/T - m) = p · sumOther / (1 - p)
     const ratio = (targetProb * sumOther) / (1 - targetProb);
     const newLogit = (Math.log(ratio) + m) * temperature;
-    const next = [...logits];
-    next[i] = Math.max(-6, Math.min(6, newLogit));
-    logits = next;
-    resetSamples();
+    setLogit(i, newLogit);
   }
 
   const fmt3 = (n: number) => (n < 0.001 ? n.toExponential(1) : n.toFixed(3));
@@ -287,7 +300,13 @@
             onpointermove={(e) => handlePointerMove(e, i)}
             onpointerup={(e) => handlePointerUp(e, i)}
             onpointercancel={(e) => handlePointerUp(e, i)}
-            aria-label={`Drag to set probability of ${display(char)}`}
+            onkeydown={(e) => handleLogitKeyDown(e, i)}
+            role="slider"
+            tabindex="0"
+            aria-label={`Logit for ${display(char)}`}
+            aria-valuemin="-6"
+            aria-valuemax="6"
+            aria-valuenow={logits[i]}
           />
           <!-- handle dot at top of bar -->
           <circle

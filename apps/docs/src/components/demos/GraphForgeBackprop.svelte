@@ -422,6 +422,15 @@
           opacity={isEdgeActive(e) || isEdgeSelected(e) ? 1 : 0.45}
           style="cursor: pointer"
           onclick={() => (selectedEdge = e)}
+          onkeydown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              selectedEdge = e;
+            }
+          }}
+          role="button"
+          tabindex="0"
+          aria-label={`Inspect edge from ${e.from} to ${e.to}`}
         />
       {/each}
 

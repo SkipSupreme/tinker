@@ -383,7 +383,7 @@ print('d.data', d.data)`,
     </div>
   </header>
 
-  <nav class="tabs" role="tablist">
+  <div class="tabs" role="tablist" aria-label="Value class exercises">
     {#each EXERCISES as e (e.id)}
       <button
         type="button"
@@ -399,7 +399,7 @@ print('d.data', d.data)`,
         <code>{e.label}</code>
       </button>
     {/each}
-  </nav>
+  </div>
 
   <p class="prompt">{exercise.prompt}</p>
 

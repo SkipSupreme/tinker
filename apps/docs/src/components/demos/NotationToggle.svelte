@@ -270,6 +270,7 @@
         fill="transparent"
         style="cursor:{dragging ? 'grabbing' : 'grab'}"
         onpointerdown={onPointerDown}
+        role="presentation"
       />
 
       <!-- filled track -->

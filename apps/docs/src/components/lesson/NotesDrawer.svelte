@@ -107,7 +107,7 @@
 {/if}
 
 {#if open}
-  <aside class="notes-drawer" role="complementary" aria-label="Notes">
+  <aside class="notes-drawer" aria-label="Notes">
     <header>
       <h3>Notes for this lesson</h3>
       <button type="button" onclick={() => (open = false)} aria-label="Close notes">×</button>

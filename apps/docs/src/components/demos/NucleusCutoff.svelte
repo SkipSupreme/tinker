@@ -229,7 +229,7 @@
         onpointermove={moveP}
         onpointerup={endDragP}
         onpointercancel={endDragP}
-        aria-label="Drag vertically to set p" />
+        role="presentation" />
 
       <!-- legend -->
       <g transform={`translate(${padL + 4}, ${padT + 8})`} font-family="var(--font-mono)" font-size="9">

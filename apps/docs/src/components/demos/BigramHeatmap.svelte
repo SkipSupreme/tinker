@@ -168,7 +168,7 @@
   <div class="grid-wrap" role="figure" aria-label="Bigram count matrix; rows are first character, columns are second character.">
     <!-- column header: second character -->
     <div class="col-headers" aria-hidden="true">
-      <div class="corner" />
+      <div class="corner"></div>
       {#each VOCAB as c, j}
         <div
           class="col-label"

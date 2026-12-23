@@ -109,6 +109,27 @@
     }
     dragging = null;
   }
+  function setLogit(i: number, value: number) {
+    const next = [...logits];
+    next[i] = Math.max(-Z_RANGE, Math.min(Z_RANGE, value));
+    logits = next;
+  }
+  function onLogitKeyDown(e: KeyboardEvent, i: number) {
+    const direction = e.key === 'ArrowUp' || e.key === 'ArrowRight'
+      ? 1
+      : e.key === 'ArrowDown' || e.key === 'ArrowLeft'
+        ? -1
+        : 0;
+    if (!direction) return;
+    e.preventDefault();
+    setLogit(i, logits[i] + direction * 0.25);
+  }
+  function selectTargetWithKeyboard(e: KeyboardEvent, i: number) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      target = i;
+    }
+  }
   function pointerDrag(e: PointerEvent, i: number) {
     const svg = (e.currentTarget as Element).ownerSVGElement;
     if (!svg) return;
@@ -119,9 +140,7 @@
     const half = plotH * 0.42;
     const center = padT + half;
     const z = -((yLocal - center) / half) * Z_RANGE;
-    const next = [...logits];
-    next[i] = Math.max(-Z_RANGE, Math.min(Z_RANGE, z));
-    logits = next;
+    setLogit(i, z);
   }
 </script>
 
@@ -175,6 +194,7 @@
         onpointermove={(e) => pointerMove(e, i)}
         onpointerup={(e) => pointerUp(e, i)}
         onpointercancel={(e) => pointerUp(e, i)}
+        onkeydown={(e) => onLogitKeyDown(e, i)}
         role="slider"
         tabindex={0}
         aria-label={`Logit for class ${i}`}
@@ -224,6 +244,7 @@
         class:target={isTarget}
         style="cursor: pointer"
         onclick={() => (target = i)}
+        onkeydown={(e) => selectTargetWithKeyboard(e, i)}
         role="button"
         tabindex={0}
       >{i}</text>

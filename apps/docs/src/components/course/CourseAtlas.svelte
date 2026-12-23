@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { isAuthed } from '../../lib/auth-state';
 
   /**
@@ -60,24 +60,26 @@
   let { arcs, totals }: { arcs: AtlasArc[]; totals: Totals } = $props();
 
   // --- Static lookups built once from props (props are build-time constant). ---
-  const flatSlugs: string[] = arcs.flatMap((a) =>
+  const initialArcs = untrack(() => arcs);
+  const initialTotals = untrack(() => totals);
+  const flatSlugs: string[] = initialArcs.flatMap((a) =>
     a.modules.flatMap((m) => m.lessons.map((l) => l.slug)),
   );
   const lessonIndex = new Map<string, { title: string; anchor: string }>();
-  for (const a of arcs)
+  for (const a of initialArcs)
     for (const m of a.modules)
       for (const l of m.lessons) lessonIndex.set(l.slug, { title: l.title, anchor: m.anchor });
 
-  const totalHours = Math.max(1, Math.round(totals.minutes / 60));
+  const totalHours = Math.max(1, Math.round(initialTotals.minutes / 60));
 
   // --- Expand / collapse. Keystone opens by default so the expand affordance
   // is obvious; an authed learner's current module is opened after load. ---
   let open = $state<Record<string, boolean>>(
     Object.fromEntries(
-      arcs.flatMap((a) => a.modules).filter((m) => m.keystone).map((m) => [m.id, true]),
+      initialArcs.flatMap((a) => a.modules).filter((m) => m.keystone).map((m) => [m.id, true]),
     ),
   );
-  const anyExpandable = arcs.some((a) => a.modules.some((m) => m.lessons.length > 0));
+  const anyExpandable = initialArcs.some((a) => a.modules.some((m) => m.lessons.length > 0));
   let allOpen = $state(false);
 
   function toggle(id: string) {
@@ -122,7 +124,7 @@
   });
 
   // --- Sticky arc rail: track the arc currently in view. ---
-  let activeArc = $state(arcs[0]?.id ?? '');
+  let activeArc = $state(initialArcs[0]?.id ?? '');
   let prefersReduced = false;
 
   function scrollToArc(id: string) {
@@ -133,7 +135,12 @@
 
   // --- Count-up. SSR/initial render shows the real totals; after mount we drop
   // to 0 and animate up, but only when motion is allowed and the strip is seen. ---
-  let shown = $state({ arcs: totals.arcs, modules: totals.modules, lessons: totals.lessons, hours: totalHours });
+  let shown = $state({
+    arcs: initialTotals.arcs,
+    modules: initialTotals.modules,
+    lessons: initialTotals.lessons,
+    hours: totalHours,
+  });
   let statsEl: HTMLElement | undefined = $state();
 
   function countUp() {
@@ -316,7 +323,12 @@
                     <span class="mod-toggle" aria-hidden="true">{open[m.id] ? '−' : '+'}</span>
                   </button>
 
-                  <div class="lessons-wrap" class:open={open[m.id]}>
+                  <div
+                    class="lessons-wrap"
+                    class:open={open[m.id]}
+                    aria-hidden={!open[m.id]}
+                    inert={!open[m.id]}
+                  >
                     <ol class="lessons">
                       {#each m.lessons as l (l.slug)}
                         <li>
