@@ -126,6 +126,10 @@
     cursor: pointer;
   }
   .pill:hover { border-color: var(--river); }
+  /* A phone is too narrow for this and the otter's offer side by side. */
+  @media (max-width: 460px) {
+    :global(body:has([data-hint-offer])) .pill { bottom: 5.5rem; }
+  }
   aside {
     display: flex;
     flex-direction: column;

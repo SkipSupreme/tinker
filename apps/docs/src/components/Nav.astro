@@ -73,7 +73,7 @@ const signIn = '/auth?mode=signin' + (comeBack ? '&callbackURL=' + encodeURIComp
     color: var(--site-fg);
     text-decoration: none;
   }
-  /* He looks over the bottom edge of the bar, so nothing goes under him. */
+  /* The otter looks over the bottom edge of the bar, so nothing goes under it. */
   .brand-mark {
     align-self: flex-end;
     height: 52px;
@@ -116,6 +116,7 @@ const signIn = '/auth?mode=signin' + (comeBack ? '&callbackURL=' + encodeURIComp
     font-size: 0.95rem;
     font-weight: 700;
     line-height: 1;
+    white-space: nowrap;
     border-radius: var(--radius-pill);
     border: 1.5px solid color-mix(in srgb, var(--site-fg) 25%, transparent);
   }

@@ -20,7 +20,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (showHint = null)} />
 
 {#if showHint}
-  <div class="offer" transition:fly={{ y: 90, duration: prefersReducedMotion.current ? 0 : 320 }}>
+  <div class="offer" data-hint-offer transition:fly={{ y: 90, duration: prefersReducedMotion.current ? 0 : 320 }}>
     <img src="/otter/peek.webp" alt="" />
     <button type="button" class="button plain" onclick={() => showHint?.()}>Want a hint?</button>
     <button type="button" class="no" aria-label="No thanks" onclick={() => (showHint = null)}>
