@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Widget bench</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500..800;1,9..144,500..800&family=Inter:wght@400..700&family=Nunito:wght@800&display=swap" />
+    <style>
+      /* The site gets these from astro.config.mjs. */
+      :root { --font-inter: Inter, sans-serif; --font-fraunces: Fraunces, serif; --font-nunito: Nunito, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <main class="full-width">
+      <div class="lesson-shell">
+        <div class="step"><div class="step-body"><div id="app" data-qa-root></div></div></div>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

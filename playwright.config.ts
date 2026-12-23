@@ -7,8 +7,8 @@ import { defineConfig, devices } from "@playwright/test";
  * is shared:
  *   - `svelte-mafs` runs the primitive harness specs in
  *     packages/svelte-mafs/tests/e2e/
- *   - `docs` runs the apps/docs E2E specs (homepage hero, widget-lab,
- *     reactive-apple integration) in apps/docs/tests/e2e/
+ *   - `docs` runs the apps/docs E2E specs in apps/docs/tests/e2e/. Set BASE_URL
+ *     to run them against a site that is already up, the real one included.
  *
  * Both projects share the same webServer — `pnpm -F docs dev` serves both
  * package surfaces (svelte-mafs primitives are imported into docs pages).
@@ -18,7 +18,7 @@ import { defineConfig, devices } from "@playwright/test";
  * config is preferred for new work.
  */
 const PORT = 4321;
-const BASE_URL = `http://localhost:${PORT}`;
+const BASE_URL = process.env.BASE_URL ?? `http://localhost:${PORT}`;
 
 export default defineConfig({
   // Don't set a top-level testDir — let each project specify its own.
@@ -77,7 +77,7 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
+  webServer: process.env.BASE_URL ? undefined : {
     command: "pnpm -F docs dev --port 4321 --host 127.0.0.1",
     // Astro 7 automatically backgrounds `astro dev` when it detects an agentic
     // environment. Playwright must own a foreground process so it can reliably

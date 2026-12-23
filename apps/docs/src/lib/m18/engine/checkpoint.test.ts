@@ -31,6 +31,10 @@ function makeMeta(overrides: Partial<CheckpointMeta> = {}): CheckpointMeta {
   };
 }
 
+/** Bit-for-bit, and far faster than toEqual over 200k floats. */
+const sameBytes = (a: Float32Array, b: Float32Array) =>
+  Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
+
 describe('paramElementCount', () => {
   it('matches the brief: ~209k for the locked m18 config', () => {
     const n = paramElementCount(M18_CONFIG);
@@ -46,21 +50,21 @@ describe('flatten / unflatten round-trip', () => {
     const flat = flattenParams(a, M18_CONFIG);
     const b = unflattenParams(flat, M18_CONFIG);
 
-    expect(b.wte).toEqual(a.wte);
-    expect(b.wpe).toEqual(a.wpe);
-    expect(b.lnFGamma).toEqual(a.lnFGamma);
-    expect(b.lnFBeta).toEqual(a.lnFBeta);
+    expect(sameBytes(b.wte, a.wte)).toBe(true);
+    expect(sameBytes(b.wpe, a.wpe)).toBe(true);
+    expect(sameBytes(b.lnFGamma, a.lnFGamma)).toBe(true);
+    expect(sameBytes(b.lnFBeta, a.lnFBeta)).toBe(true);
     expect(b.blocks).toHaveLength(a.blocks.length);
     for (let i = 0; i < a.blocks.length; i++) {
       const x = a.blocks[i], y = b.blocks[i];
-      expect(y.ln1Gamma).toEqual(x.ln1Gamma);
-      expect(y.ln1Beta).toEqual(x.ln1Beta);
-      expect(y.wQKV).toEqual(x.wQKV);
-      expect(y.wAttnOut).toEqual(x.wAttnOut);
-      expect(y.ln2Gamma).toEqual(x.ln2Gamma);
-      expect(y.ln2Beta).toEqual(x.ln2Beta);
-      expect(y.wFFN1).toEqual(x.wFFN1);
-      expect(y.wFFN2).toEqual(x.wFFN2);
+      expect(sameBytes(y.ln1Gamma, x.ln1Gamma)).toBe(true);
+      expect(sameBytes(y.ln1Beta, x.ln1Beta)).toBe(true);
+      expect(sameBytes(y.wQKV, x.wQKV)).toBe(true);
+      expect(sameBytes(y.wAttnOut, x.wAttnOut)).toBe(true);
+      expect(sameBytes(y.ln2Gamma, x.ln2Gamma)).toBe(true);
+      expect(sameBytes(y.ln2Beta, x.ln2Beta)).toBe(true);
+      expect(sameBytes(y.wFFN1, x.wFFN1)).toBe(true);
+      expect(sameBytes(y.wFFN2, x.wFFN2)).toBe(true);
     }
   });
 

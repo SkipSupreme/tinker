@@ -154,24 +154,16 @@ jobs:
     name: e2e + visual (chromium)
     needs: [detect, test]
     if: needs.detect.outputs.has-docs == 'true' && needs.detect.outputs.has-e2e-specs == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Not `latest`: Playwright only supports the versions it knows, and the
+    # screenshots under __screenshots__ were taken with this one's fonts.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # createAuth() throws when BETTER_AUTH_SECRET or PUBLIC_SITE_URL is
-      # missing. Nav.astro catches the throw, but its console.error trips
-      # Vite's dev overlay, which intercepts pointer events and breaks
-      # every hover-based docs e2e (apple-reacts-to-widget-hover).
-      # Nav.astro reads env from `cloudflare:workers`, which sources from
-      # .dev.vars in dev mode — shell env vars don't reach it. Write a
-      # gitignored .dev.vars with throwaway values so the dev server
-      # boots cleanly. The secret is never used for real signing here.
-      #
-      # PUBLIC_SITE_URL must match Playwright's BASE_URL exactly — `localhost`
-      # and `127.0.0.1` are different origins to the browser and to Better
-      # Auth's trustedOrigins / requireSameOrigin check, so any mismatch
-      # would 403 every state-changing auth/progress POST in CI.
+      # The dev server reads .dev.vars and not the shell. PUBLIC_SITE_URL has to
+      # match Playwright's BASE_URL letter for letter, or every post is refused as
+      # coming from another site.
       - name: Seed dev env for Cloudflare Workers
         run: |
           cat > apps/docs/.dev.vars <<'DEVVARS'
@@ -202,10 +194,6 @@ jobs:
       - name: Build svelte-mafs (required by apps/docs dev server)
         run: pnpm -F svelte-mafs build
 
-      # The Cloudflare dev D1 starts empty. Every page hits the Better Auth
-      # session middleware, which selects from `rate_limit`; without the
-      # schema, every request 500s and the vite overlay intercepts pointer
-      # events on hover-based e2e specs.
       - name: Apply D1 migrations to local dev DB
         run: pnpm -F docs exec wrangler d1 migrations apply tinker --local
 
@@ -226,6 +214,20 @@ jobs:
 
       - name: Run e2e and visual tests
         run: pnpm test:e2e
+
+      # Every widget in every lesson, every question, and an account from
+      # sign-up to deletion, on the build that would be deployed.
+      - name: Build the site
+        if: always()
+        run: pnpm -F docs build
+
+      - name: Walk every lesson and one account
+        if: always()
+        run: |
+          node scripts/qa/serve.mjs --port 4330 &
+          curl --retry 60 --retry-connrefused --retry-delay 1 -sf -o /dev/null http://localhost:4330/
+          node scripts/qa/account.mjs --base http://localhost:4330
+          node scripts/qa/lessons.mjs --base http://localhost:4330 --workers 3
 
       - name: Upload Playwright report
         if: always()
