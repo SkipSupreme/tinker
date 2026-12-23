@@ -2,8 +2,8 @@
 course: ml-math
 arc: arc-3-transformers
 order: 15
-title: Attention
-summary: Build attention from a soft dictionary lookup. Scaled dot-product. Q, K, V as projections of the same X. Causal masking. Permutation-equivariance and three flavors of positional encoding. Multi-head as parallel subspaces. The T² cost and the KV-cache that tames it.
+title: "Attention"
+summary: "Every letter gets to look back at the ones before it and decide which of them matter. This is the idea that made modern language models possible."
 status: shipped
 estimatedMinutes: 77
 prereqs: [m13-training-dynamics, m14-sequence-models]

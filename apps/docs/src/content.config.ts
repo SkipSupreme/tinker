@@ -66,6 +66,10 @@ const lessons = defineCollection({
     estimatedMinutes: z.number().int().positive(),
     /** Ordering within the module (1-based). */
     order: z.number().int().default(0),
+    /** Where this lesson's idea shows up in the transformer the learner trains
+       at the end of the course. One or two sentences, shown when they finish.
+       Can use `code` and $math$. */
+    transformer: z.string().optional(),
     prereqs: z.array(z.string()).default([]),
     conceptsCovered: z.array(z.string()).default([]),
     draft: z.boolean().default(false),

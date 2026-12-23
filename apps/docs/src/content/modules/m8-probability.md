@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-1-prereq-math
 order: 8
-title: Probability & Statistics
-summary: Sample spaces, conditional probability, Bayes, random variables, PMF/PDF/CDF, expectation, the Gaussian, the CLT, sampling.
-status: drafting
+title: "Probability"
+summary: "Chance as an area you can see, how a new fact changes the odds, and how to draw a random sample from any shape you like."
+status: shipped
 estimatedMinutes: 210
 prereqs: [m4-precalc, m7-linear-algebra]
 conceptsCovered: [sample-space, conditional-probability, bayes, random-variable, gaussian, clt, sampling]

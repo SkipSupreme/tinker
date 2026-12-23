@@ -1,77 +1,46 @@
 /**
- * The M0 placement diagnostic item bank.
+ * The placement quiz: its questions, and where each level sends you.
  *
- * Items probe five ordered competency LEVELS (1 = arithmetic ... 5 =
- * probability). The adaptive engine (engine.ts) binary-searches the levels for
- * the learner's frontier; the entry module is the module teaching the lowest
- * level they did NOT demonstrate. See docs/plans/2026-05-29-m0-diagnostic-
- * placement-design.md.
+ * Six levels, from arithmetic to probability. engine.ts searches them for the
+ * lowest one the learner has not shown they know, and that level's module is
+ * where they start.
  *
- * Design notes that matter for editing:
- * - Each item is single-answer: EXACTLY ONE choice has `correct: true`.
- * - Distractors carry a `misconception` string where they diagnose a specific
- *   error (false distributivity, gambler's fallacy, reciprocal-vs-inverse, ...).
- *   These are not user-facing yet; they're here so a later pass can turn the
- *   result screen into "here's the mistake you made" feedback and so analytics
- *   can cluster errors. Keep them honest.
- * - Math is written in plain Unicode (x², √, ½, π, ≈) on purpose: the engine is
- *   a runtime Svelte component with no KaTeX, and these items are short enough
- *   not to need it. Do NOT introduce $latex$ here.
- * - Voice: engineer-to-engineer, no contrived word problems, no time pressure.
+ * Each question has exactly one right option. A wrong option with a
+ * `misconception` is there because it is the answer that mistake gives. The
+ * learner never sees that note, so keep it honest for whoever edits this next.
+ * Math is plain Unicode (x², √, π), because these are too short to need KaTeX.
  */
 
-/** A competency rung. 1 is the floor (arithmetic), 5 the ceiling (probability). */
-export type Level = 1 | 2 | 3 | 4 | 5;
+export type Level = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface Choice {
   text: string;
-  /** The single correct option. Exactly one per item. */
   correct?: boolean;
-  /** If this distractor encodes a specific known error, name it. */
+  /** The mistake that leads to this option. */
   misconception?: string;
 }
 
 export interface DiagnosticItem {
   id: string;
   level: Level;
-  /** First-probe ordering hint within a level. The engine opens a level with a
-   *  `core` item and keeps `hard` items in reserve for tie-breaks. */
+  /** A level opens with a `core` question and keeps `hard` ones for a tie-break. */
   difficulty: 'easy' | 'core' | 'hard';
   prompt: string;
   choices: Choice[];
 }
 
-/**
- * Level metadata: the single source of truth for the strand label shown in the
- * result readout and the module a level routes to. `entryModule` is the module
- * that TEACHES this level — i.e. where a learner who fails it should start.
- */
-export interface LevelMeta {
-  level: Level;
-  /** Short label for the per-strand result readout. */
-  strand: string;
-  /** Module that teaches this level; the entry point if this is the lowest gap. */
-  entryModule: string;
-  /** First lesson slug of that module, for the result deep-link. */
-  entryLessonSlug: string;
-}
-
-export const LEVELS: Record<Level, LevelMeta> = {
-  1: { level: 1, strand: 'Arithmetic', entryModule: 'm1-pre-algebra', entryLessonSlug: 'quantities-live-on-a-line' },
-  2: { level: 2, strand: 'Algebra', entryModule: 'm2-algebra', entryLessonSlug: 'same-value-different-shape' },
-  3: { level: 3, strand: 'Functions & precalc', entryModule: 'm3-trigonometry', entryLessonSlug: 'what-a-radian-actually-is' },
-  4: { level: 4, strand: 'Calculus intuition', entryModule: 'm5-calculus', entryLessonSlug: 'what-is-a-derivative' },
-  5: { level: 5, strand: 'Probability', entryModule: 'm8-probability', entryLessonSlug: 'what-does-probability-measure' },
+/** What each level is called, and the module that teaches it. */
+export const LEVELS: Record<Level, { strand: string; entryModule: string }> = {
+  1: { strand: 'Arithmetic', entryModule: 'm1-pre-algebra' },
+  2: { strand: 'Algebra', entryModule: 'm2-algebra' },
+  3: { strand: 'Functions and angles', entryModule: 'm3-trigonometry' },
+  4: { strand: 'Calculus', entryModule: 'm5-calculus' },
+  5: { strand: 'Vectors and gradients', entryModule: 'm6-multivariable' },
+  6: { strand: 'Probability', entryModule: 'm8-probability' },
 };
 
-/**
- * Where a learner who demonstrated ALL five levels starts: the first module of
- * the ML arc. "The math is review for you — start where the ML begins."
- */
-export const CLEARED_ALL = {
-  entryModule: 'm10-optimization',
-  entryLessonSlug: 'minimize-a-function',
-};
+/** For someone who knows all six. The quiz does not ask about information theory, so they start there. */
+export const CLEARED_ALL = 'm9-information-theory';
 
 export const ITEMS: DiagnosticItem[] = [
   // ---------------------------------------------------------------- Level 1
@@ -79,7 +48,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l1-frac-add',
     level: 1,
     difficulty: 'core',
-    prompt: 'What is  1/2 + 1/3 ?',
+    prompt: 'What is 1/2 + 1/3?',
     choices: [
       { text: '5/6', correct: true },
       { text: '2/5', misconception: 'adds numerators and denominators straight across' },
@@ -91,7 +60,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l1-order-ops',
     level: 1,
     difficulty: 'easy',
-    prompt: 'Evaluate  2 + 3 × 4.',
+    prompt: 'Evaluate 2 + 3 × 4.',
     choices: [
       { text: '14', correct: true },
       { text: '20', misconception: 'left-to-right, ignores operator precedence' },
@@ -103,7 +72,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l1-neg',
     level: 1,
     difficulty: 'core',
-    prompt: 'Evaluate  −3 − (−7).',
+    prompt: 'Evaluate −3 − (−7).',
     choices: [
       { text: '4', correct: true },
       { text: '−10', misconception: 'treats minus-a-negative as more negative' },
@@ -127,7 +96,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l1-frac-div',
     level: 1,
     difficulty: 'hard',
-    prompt: 'What is  (3/4) ÷ (1/2) ?',
+    prompt: 'What is (3/4) ÷ (1/2)?',
     choices: [
       { text: '3/2', correct: true },
       { text: '3/8', misconception: 'multiplies instead of inverting the divisor' },
@@ -139,7 +108,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l1-exp',
     level: 1,
     difficulty: 'easy',
-    prompt: 'What is  2³ ?',
+    prompt: 'What is 2³?',
     choices: [
       { text: '8', correct: true },
       { text: '6', misconception: 'multiplies base by exponent' },
@@ -153,7 +122,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-solve-linear',
     level: 2,
     difficulty: 'easy',
-    prompt: 'Solve for x:  3x − 7 = 11.',
+    prompt: 'Solve for x: 3x − 7 = 11.',
     choices: [
       { text: '6', correct: true },
       { text: '4/3', misconception: 'subtracts 7 instead of adding it (sign error)' },
@@ -165,7 +134,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-expand',
     level: 2,
     difficulty: 'core',
-    prompt: 'Expand  (a + b)².',
+    prompt: 'Expand (a + b)².',
     choices: [
       { text: 'a² + 2ab + b²', correct: true },
       { text: 'a² + b²', misconception: 'false distributivity: squares each term' },
@@ -177,7 +146,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-factor',
     level: 2,
     difficulty: 'core',
-    prompt: 'Which is a factor of  x² + 5x + 6 ?',
+    prompt: 'Which is a factor of x² + 5x + 6?',
     choices: [
       { text: '(x + 2)', correct: true },
       { text: '(x − 2)', misconception: 'sign error in factoring a positive constant term' },
@@ -189,7 +158,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-exp-laws',
     level: 2,
     difficulty: 'core',
-    prompt: 'Simplify  x⁵ / x²   (x ≠ 0).',
+    prompt: 'Simplify x⁵ / x², for x ≠ 0.',
     choices: [
       { text: 'x³', correct: true },
       { text: 'x²·⁵', misconception: 'divides the exponents' },
@@ -201,7 +170,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-log',
     level: 2,
     difficulty: 'hard',
-    prompt: 'What is  log₂(8) ?',
+    prompt: 'What is log₂(8)?',
     choices: [
       { text: '3', correct: true },
       { text: '4', misconception: 'computes 8 ÷ 2' },
@@ -213,7 +182,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l2-log-product',
     level: 2,
     difficulty: 'hard',
-    prompt: 'Which expression equals  log(a) + log(b) ?',
+    prompt: 'Which expression equals log(a) + log(b)?',
     choices: [
       { text: 'log(ab)', correct: true },
       { text: 'log(a + b)', misconception: 'confuses log of a product with log of a sum' },
@@ -227,7 +196,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l3-fn-eval',
     level: 3,
     difficulty: 'easy',
-    prompt: 'If  f(x) = x² − 3,  what is  f(4) ?',
+    prompt: 'If f(x) = x² − 3, what is f(4)?',
     choices: [
       { text: '13', correct: true },
       { text: '5', misconception: 'reads x² as 2x' },
@@ -239,7 +208,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l3-composition',
     level: 3,
     difficulty: 'core',
-    prompt: 'If  f(x) = 2x  and  g(x) = x + 1,  what is  f(g(3)) ?',
+    prompt: 'If f(x) = 2x and g(x) = x + 1, what is f(g(3))?',
     choices: [
       { text: '8', correct: true },
       { text: '7', misconception: 'applies f then g (composition order reversed)' },
@@ -251,7 +220,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l3-inverse',
     level: 3,
     difficulty: 'hard',
-    prompt: 'If  f(x) = 3x + 6,  what is the inverse  f⁻¹(x) ?',
+    prompt: 'If f(x) = 3x + 6, what is the inverse f⁻¹(x)?',
     choices: [
       { text: '(x − 6) / 3', correct: true },
       { text: '1 / (3x + 6)', misconception: 'confuses inverse function with reciprocal' },
@@ -263,7 +232,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l3-fxh',
     level: 3,
     difficulty: 'hard',
-    prompt: 'For  f(x) = x²,  what is  f(x + h) ?',
+    prompt: 'For f(x) = x², what is f(x + h)?',
     choices: [
       { text: 'x² + 2xh + h²', correct: true },
       { text: 'x² + h', misconception: 'treats f(x + h) as f(x) + h' },
@@ -287,7 +256,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l3-sin',
     level: 3,
     difficulty: 'core',
-    prompt: 'What is  sin(π/2) ?',
+    prompt: 'What is sin(π/2)?',
     choices: [
       { text: '1', correct: true },
       { text: '0', misconception: 'confuses sin(π/2) with sin(0) or sin(π)' },
@@ -313,10 +282,10 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l4-limit',
     level: 4,
     difficulty: 'hard',
-    prompt: 'As x gets closer and closer to 2, the value of  (x² − 4)/(x − 2)  approaches ___.',
+    prompt: 'As x gets closer and closer to 2, the value of (x² − 4)/(x − 2) approaches ___.',
     choices: [
       { text: '4', correct: true },
-      { text: 'undefined — it is 0/0', misconception: 'reads the indeterminate form as no limit' },
+      { text: 'nothing, because it is 0/0', misconception: 'reads the indeterminate form as no limit' },
       { text: '0' },
       { text: '2' },
     ],
@@ -349,7 +318,7 @@ export const ITEMS: DiagnosticItem[] = [
     id: 'l4-tangent',
     level: 4,
     difficulty: 'core',
-    prompt: 'The slope of the line just touching  y = x²  at  x = 0  is ___.',
+    prompt: 'The slope of the line just touching y = x² at x = 0 is ___.',
     choices: [
       { text: '0', correct: true },
       { text: '1', misconception: 'guesses a unit slope at the origin' },
@@ -372,8 +341,82 @@ export const ITEMS: DiagnosticItem[] = [
 
   // ---------------------------------------------------------------- Level 5
   {
-    id: 'l5-two-coins',
+    id: 'l5-dot',
     level: 5,
+    difficulty: 'core',
+    prompt: 'What is the dot product of (1, 2) and (3, 4)?',
+    choices: [
+      { text: '11', correct: true },
+      { text: '(3, 8)', misconception: 'multiplies the entries and forgets to add them up' },
+      { text: '10', misconception: 'adds all four numbers' },
+      { text: '24', misconception: 'multiplies all four numbers' },
+    ],
+  },
+  {
+    id: 'l5-length',
+    level: 5,
+    difficulty: 'easy',
+    prompt: 'How long is the vector (3, 4)?',
+    choices: [
+      { text: '5', correct: true },
+      { text: '7', misconception: 'adds the entries' },
+      { text: '25', misconception: 'forgets the square root' },
+      { text: '12' },
+    ],
+  },
+  {
+    id: 'l5-partial',
+    level: 5,
+    difficulty: 'core',
+    prompt: 'If f(x, y) = x²y, what is its partial derivative with respect to x?',
+    choices: [
+      { text: '2xy', correct: true },
+      { text: 'x²', misconception: 'takes the derivative with respect to y' },
+      { text: '2x', misconception: 'drops the y, as if its derivative were being taken too' },
+      { text: '2xy + x²', misconception: 'adds both partial derivatives' },
+    ],
+  },
+  {
+    id: 'l5-shape',
+    level: 5,
+    difficulty: 'core',
+    prompt: 'A has 2 rows and 3 columns. B has 3 rows and 4 columns. What size is the matrix product AB?',
+    choices: [
+      { text: '2 rows, 4 columns', correct: true },
+      { text: '3 rows, 3 columns', misconception: 'keeps the inner sizes instead of the outer ones' },
+      { text: '6 rows, 12 columns', misconception: 'multiplies the sizes' },
+      { text: "They can't be multiplied" },
+    ],
+  },
+  {
+    id: 'l5-right-angle',
+    level: 5,
+    difficulty: 'easy',
+    prompt: 'Two arrows, neither of length zero, have a dot product of 0. What does that tell you?',
+    choices: [
+      { text: 'They are at a right angle', correct: true },
+      { text: 'They point the same way', misconception: 'reads zero as "no difference"' },
+      { text: 'They are the same length' },
+      { text: 'One is twice as long as the other' },
+    ],
+  },
+  {
+    id: 'l5-gradient',
+    level: 5,
+    difficulty: 'hard',
+    prompt: 'You are standing on a hillside. The gradient of the height points ___.',
+    choices: [
+      { text: 'the steepest way up from where you stand', correct: true },
+      { text: 'straight at the top of the hill', misconception: 'confuses the steepest local direction with the direction of the peak' },
+      { text: 'the way water would run', misconception: 'sign error: that is minus the gradient' },
+      { text: 'along the level path' },
+    ],
+  },
+
+  // ---------------------------------------------------------------- Level 6
+  {
+    id: 'l6-two-coins',
+    level: 6,
     difficulty: 'core',
     prompt: 'You flip two fair coins. What is the probability of getting two heads?',
     choices: [
@@ -384,20 +427,20 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-gambler',
-    level: 5,
+    id: 'l6-gambler',
+    level: 6,
     difficulty: 'core',
     prompt: 'A fair coin lands heads 5 times in a row. The probability the next flip is heads is ___.',
     choices: [
       { text: '1/2', correct: true },
-      { text: 'less than 1/2 — tails is "due"', misconception: 'gambler’s fallacy' },
-      { text: 'more than 1/2 — heads is "hot"', misconception: 'hot-hand fallacy' },
+      { text: 'less than 1/2, because tails is due', misconception: "the gambler's fallacy" },
+      { text: 'more than 1/2, because heads is on a run', misconception: 'hot-hand fallacy' },
       { text: '1/32' },
     ],
   },
   {
-    id: 'l5-ev',
-    level: 5,
+    id: 'l6-ev',
+    level: 6,
     difficulty: 'hard',
     prompt: 'You roll one fair six-sided die and win its face value in dollars. The expected payout is ___.',
     choices: [
@@ -408,8 +451,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-cond',
-    level: 5,
+    id: 'l6-cond',
+    level: 6,
     difficulty: 'hard',
     prompt: 'Draw one card from a standard deck. Given that it is a face card (J, Q, K), the probability it is a King is ___.',
     choices: [
@@ -420,8 +463,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-dist',
-    level: 5,
+    id: 'l6-dist',
+    level: 6,
     difficulty: 'easy',
     prompt: 'On a bell-shaped (normal) distribution, most of the data lies ___.',
     choices: [
@@ -432,8 +475,8 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
   {
-    id: 'l5-range',
-    level: 5,
+    id: 'l6-range',
+    level: 6,
     difficulty: 'easy',
     prompt: 'Which of these can NOT be a probability?',
     choices: [
@@ -444,8 +487,3 @@ export const ITEMS: DiagnosticItem[] = [
     ],
   },
 ];
-
-/** All items at a given level, in author order. */
-export function itemsForLevel(level: Level): DiagnosticItem[] {
-  return ITEMS.filter((it) => it.level === level);
-}

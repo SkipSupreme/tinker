@@ -8,137 +8,62 @@ export interface ViewInput {
   lessonSlug: string;
 }
 
-/** Upsert a view record. Idempotent; safe under concurrent calls. */
-export async function recordView(db: DB, userId: string, input: ViewInput): Promise<void> {
+/** Counts a visit. */
+export async function recordView(db: DB, userId: string, { courseSlug, moduleSlug, lessonSlug }: ViewInput): Promise<void> {
   const now = new Date();
   await db
     .insert(lessonView)
-    .values({
-      userId,
-      courseSlug: input.courseSlug,
-      moduleSlug: input.moduleSlug,
-      lessonSlug: input.lessonSlug,
-      firstSeenAt: now,
-      lastSeenAt: now,
-      viewCount: 1,
-    })
+    .values({ userId, courseSlug, moduleSlug, lessonSlug, firstSeenAt: now, lastSeenAt: now, viewCount: 1 })
     .onConflictDoUpdate({
       target: [lessonView.userId, lessonView.lessonSlug],
-      set: {
-        lastSeenAt: now,
-        viewCount: sql`${lessonView.viewCount} + 1`,
-      },
+      // Rows written before December 2026 can have a blank course.
+      set: { courseSlug, moduleSlug, lastSeenAt: now, viewCount: sql`${lessonView.viewCount} + 1` },
     });
 }
 
-/** Mark a lesson complete. Only sets completedAt if currently null (monotonic). */
-export async function recordCompletion(
-  db: DB,
-  userId: string,
-  lessonSlug: string,
-): Promise<void> {
+/** Marks a lesson finished. Finishing it again keeps the first date. */
+export async function recordCompletion(db: DB, userId: string, { courseSlug, moduleSlug, lessonSlug }: ViewInput): Promise<void> {
   const now = new Date();
-  const existing = await db
-    .select()
-    .from(lessonView)
-    .where(and(eq(lessonView.userId, userId), eq(lessonView.lessonSlug, lessonSlug)))
-    .get();
-
-  if (!existing) {
-    // Mark complete on a lesson with no prior view record. Synthesize
-    // course/module slugs as empty strings; the next view event from the
-    // page will fill them in.
-    await db.insert(lessonView).values({
-      userId,
-      courseSlug: '',
-      moduleSlug: '',
-      lessonSlug,
-      firstSeenAt: now,
-      lastSeenAt: now,
-      viewCount: 0,
-      completedAt: now,
-    });
-    return;
-  }
-
-  if (existing.completedAt) return;
-
   await db
-    .update(lessonView)
-    .set({ completedAt: now, lastSeenAt: now })
-    .where(and(eq(lessonView.userId, userId), eq(lessonView.lessonSlug, lessonSlug)));
+    .insert(lessonView)
+    .values({ userId, courseSlug, moduleSlug, lessonSlug, firstSeenAt: now, lastSeenAt: now, viewCount: 0, completedAt: now })
+    .onConflictDoUpdate({
+      target: [lessonView.userId, lessonView.lessonSlug],
+      set: { courseSlug, moduleSlug, lastSeenAt: now, completedAt: sql`coalesce(${lessonView.completedAt}, excluded.completed_at)` },
+    });
 }
 
-export interface AnonProgressEntry {
-  course_slug: string;
-  module_slug: string;
-  lesson_slug: string;
-  first_seen_at: string;
-  last_seen_at: string;
-  view_count?: number;
-  completed_at?: string | null;
+export interface AnonProgressEntry extends ViewInput {
+  firstSeenAt: Date;
+  lastSeenAt: Date;
+  viewCount: number;
+  completedAt: Date | null;
 }
+
+// D1 allows 100 bound values in a statement, and each row uses 8.
+const ROWS_PER_STATEMENT = 12;
 
 /**
- * Merge anonymous (localStorage) progress into a user's account.
- * Idempotent: never overwrites an existing completedAt; takes the
- * earlier firstSeenAt and the later lastSeenAt; sums viewCount.
+ * Moves progress made before signing in into the account. Keeps the earliest
+ * first visit, the latest visit, and the first finish.
  */
-export async function mergeAnonProgress(
-  db: DB,
-  userId: string,
-  entries: AnonProgressEntry[],
-): Promise<{ merged: number }> {
-  let merged = 0;
-  for (const e of entries) {
-    if (!e.lesson_slug) continue;
-    const existing = await db
-      .select()
-      .from(lessonView)
-      .where(and(eq(lessonView.userId, userId), eq(lessonView.lessonSlug, e.lesson_slug)))
-      .get();
-
-    const firstSeen = parseDate(e.first_seen_at);
-    const lastSeen = parseDate(e.last_seen_at);
-    if (!firstSeen || !lastSeen) continue;
-
-    if (!existing) {
-      await db.insert(lessonView).values({
-        userId,
-        courseSlug: e.course_slug,
-        moduleSlug: e.module_slug,
-        lessonSlug: e.lesson_slug,
-        firstSeenAt: firstSeen,
-        lastSeenAt: lastSeen,
-        viewCount: e.view_count ?? 1,
-        completedAt: parseDate(e.completed_at) ?? null,
+export async function mergeAnonProgress(db: DB, userId: string, entries: AnonProgressEntry[]): Promise<void> {
+  for (let i = 0; i < entries.length; i += ROWS_PER_STATEMENT) {
+    await db
+      .insert(lessonView)
+      .values(entries.slice(i, i + ROWS_PER_STATEMENT).map((e) => ({ userId, ...e })))
+      .onConflictDoUpdate({
+        target: [lessonView.userId, lessonView.lessonSlug],
+        set: {
+          courseSlug: sql`excluded.course_slug`,
+          moduleSlug: sql`excluded.module_slug`,
+          firstSeenAt: sql`min(${lessonView.firstSeenAt}, excluded.first_seen_at)`,
+          lastSeenAt: sql`max(${lessonView.lastSeenAt}, excluded.last_seen_at)`,
+          viewCount: sql`${lessonView.viewCount} + excluded.view_count`,
+          completedAt: sql`coalesce(${lessonView.completedAt}, excluded.completed_at)`,
+        },
       });
-    } else {
-      const newer = lastSeen.getTime() > existing.lastSeenAt.getTime() ? lastSeen : existing.lastSeenAt;
-      const older =
-        firstSeen.getTime() < existing.firstSeenAt.getTime() ? firstSeen : existing.firstSeenAt;
-      const incomingCompletion = parseDate(e.completed_at);
-      // Existing completedAt wins (never overwrite); else fall back to incoming.
-      const completedAt = existing.completedAt ?? incomingCompletion ?? null;
-      await db
-        .update(lessonView)
-        .set({
-          firstSeenAt: older,
-          lastSeenAt: newer,
-          viewCount: existing.viewCount + (e.view_count ?? 1),
-          completedAt,
-        })
-        .where(and(eq(lessonView.userId, userId), eq(lessonView.lessonSlug, e.lesson_slug)));
-    }
-    merged++;
   }
-  return { merged };
-}
-
-function parseDate(s: string | null | undefined): Date | null {
-  if (!s) return null;
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? null : d;
 }
 
 export interface ContinueLesson {

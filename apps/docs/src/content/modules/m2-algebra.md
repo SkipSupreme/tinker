@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-0-foundations
 order: 2
-title: Algebra I & II
-summary: Linear equations & graphing, slope, systems, quadratics, functions as machines, function composition, polynomials, exponents, logarithms.
-status: drafting
+title: "Algebra"
+summary: "Lines, parabolas, and feeding one function into another. The logarithm rule in the last lesson is the one you will use most for the rest of the course."
+status: shipped
 estimatedMinutes: 240
 prereqs: [m1-pre-algebra]
 conceptsCovered: [linear-equations, slope, quadratics, function-composition, exponentials, logarithms]

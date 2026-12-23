@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-1-prereq-math
 order: 4
-title: 'Pre-calculus: the limit intuition'
-summary: The ten parent functions and one grammar that bends them all, sequences and the first infinite process, informal limits by table and zoom, continuity, and the number e two ways.
-status: drafting
+title: "Limits and the number e"
+summary: "What it means to get closer and closer to something without arriving, and why the number e keeps turning up."
+status: shipped
 estimatedMinutes: 120
 prereqs: [m2-algebra, m3-trigonometry]
 conceptsCovered: [function-transformations, sequences-series, limits, continuity, number-e, natural-log, local-linearity]

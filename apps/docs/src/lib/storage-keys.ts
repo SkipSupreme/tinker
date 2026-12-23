@@ -6,11 +6,13 @@
  * shipping a migration that copies the old key forward.
  */
 export const LS_KEY = {
-  xp: 'tinker:xp',
   soundMuted: 'tinker:sound-muted',
-  stuckLastShown: 'tinker:stuck-last-shown',
-  /** Placement result for a logged-out learner; merged to the account on
-   *  sign-in/up by AuthForm, then cleared. Stores the /api/placement payload. */
+  /** Lessons seen and finished in this browser. See local-progress.ts. */
+  progress: 'tinker:progress:v1',
+  /** Set while someone is signed in here. See auth-state.ts. */
+  signedIn: 'tinker:signed-in',
+  /** Where the quiz placed someone without an account. sync.ts moves it into
+   *  the account later. Holds what /api/placement takes. */
   placement: 'tinker:placement',
 } as const;
 

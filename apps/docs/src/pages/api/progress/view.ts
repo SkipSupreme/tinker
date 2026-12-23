@@ -4,14 +4,12 @@ import { requireSession, requireCsrf, jsonError } from '../../../server/middlewa
 import { checkRateLimit } from '../../../server/ratelimit';
 import { recordView } from '../../../server/progress';
 import { getEnv } from '../../../server/env';
-import { isKnownLesson, withApiErrors } from '../../../server/lesson-slugs';
+import { lessonPlace, withApiErrors } from '../../../server/lesson-slugs';
 
 export const prerender = false;
 
 const Body = z.object({
   lesson_slug: z.string().min(1).max(200),
-  course_slug: z.string().min(1).max(100),
-  module_slug: z.string().min(1).max(100),
 });
 
 export const POST: APIRoute = async ({ request }) => {
@@ -42,16 +40,12 @@ export const POST: APIRoute = async ({ request }) => {
   const parsed = Body.safeParse(body);
   if (!parsed.success) return jsonError(400, 'bad_request', 'Invalid payload');
 
-  if (!(await isKnownLesson(parsed.data.lesson_slug))) {
-    return jsonError(404, 'unknown_lesson', 'Unknown lesson slug');
-  }
+  const lessonSlug = parsed.data.lesson_slug;
+  const place = await lessonPlace(lessonSlug);
+  if (!place) return jsonError(404, 'unknown_lesson', 'Unknown lesson slug');
 
   return withApiErrors('progress/view', ctx.session.user.id, async () => {
-    await recordView(ctx.db, ctx.session.user.id, {
-      courseSlug: parsed.data.course_slug,
-      moduleSlug: parsed.data.module_slug,
-      lessonSlug: parsed.data.lesson_slug,
-    });
+    await recordView(ctx.db, ctx.session.user.id, { ...place, lessonSlug });
     return new Response(null, { status: 204 });
   });
 };

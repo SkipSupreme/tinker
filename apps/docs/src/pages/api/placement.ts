@@ -10,7 +10,7 @@ import { withApiErrors } from '../../server/lesson-slugs';
 export const prerender = false;
 
 const StrandSchema = z.object({
-  level: z.number().int().min(1).max(5),
+  level: z.number().int().min(1).max(6),
   strand: z.string().min(1).max(60),
   status: z.enum(['passed', 'start', 'ahead']),
 });
@@ -18,7 +18,7 @@ const StrandSchema = z.object({
 const Body = z.object({
   course_slug: z.string().min(1).max(100),
   entry_module: z.string().min(1).max(100),
-  // '1'..'5' or 'cleared'; accept a number and coerce so the client can send
+  // '1'..'6' or 'cleared'; accept a number and coerce so the client can send
   // the engine's `entryLevel` verbatim.
   entry_level: z.union([z.number().int(), z.string().min(1).max(20)]).transform(String),
   items_answered: z.number().int().min(0).max(100),

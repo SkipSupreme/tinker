@@ -1,212 +1,65 @@
+<script lang="ts" module>
+  export type Modules = Record<string, { title: string; href: string; first: { title: string; href: string } }>;
+</script>
+
 <script lang="ts">
   import type { PlacementResult } from '../../lib/diagnostic/engine';
 
-  interface ModuleEntry {
-    id: string;
-    /** Module number, e.g. 5 for m5. */
-    num: number;
-    title: string;
-    firstLessonSlug: string;
-    firstLessonTitle: string;
-    /** Short anchor on the Course Atlas, e.g. "m5". */
-    anchor: string;
-  }
-
-  let {
-    result,
-    modules,
-    authed,
-    onretake,
-  }: {
+  interface Props {
     result: PlacementResult;
-    modules: Record<string, ModuleEntry>;
-    authed: boolean;
+    modules: Modules;
     onretake: () => void;
-  } = $props();
+    heading?: HTMLHeadingElement;
+  }
+  let { result, modules, onretake, heading = $bindable() }: Props = $props();
+
+  const WHY: Record<PlacementResult['entryLevel'], string> = {
+    1: 'Some of the arithmetic has gone, which is normal when it has been a while. This module builds it back up from the number line, and everything after it gets easier.',
+    2: 'Your arithmetic is fine. Algebra is the next thing everything else leans on.',
+    3: 'You have the algebra. Angles and waves come next, then limits, and then calculus.',
+    4: 'You know your functions, so you can go straight to calculus. That is where the course gets going.',
+    5: 'You know what a slope is. Next is the same idea with many variables at once, and then vectors and matrices.',
+    6: 'Calculus and vectors are fine. Probability is the piece to add.',
+    cleared:
+      'You know this math already. The one thing we did not ask about is information theory, which most people never meet and which the loss function comes from. It is a short module, and the machine learning starts right after it.',
+  };
+  const SAYS = { passed: 'you know this', start: 'start here', ahead: 'still to come' } as const;
 
   const entry = $derived(modules[result.entryModule]);
-  const firstModule = $derived(modules['m1-pre-algebra']);
-
-  // One-line reason, keyed to where the frontier landed.
-  const REASONS: Record<string, string> = {
-    '1': "Let's rebuild the fundamentals — arithmetic and the number line — before anything leans on them.",
-    '2': 'Your arithmetic is solid. Algebra is the next rung.',
-    '3': "Algebra's there. The prerequisite-math arc opens with trigonometry.",
-    '4': 'Functions and precalc are review for you — calculus is where the new material starts.',
-    '5': 'Your calculus intuition holds up. Probability is the piece to shore up before the ML.',
-    cleared: 'The math is review for you. Start where the machine learning begins.',
-  };
-  const reason = $derived(REASONS[String(result.entryLevel)] ?? '');
-
-  const STATUS_LABEL = { passed: 'solid', start: 'start here', ahead: 'ahead' } as const;
+  const beginning = $derived(modules['m1-pre-algebra']);
 </script>
 
-<div class="result">
-  <p class="eyebrow">Your starting point</p>
-
-  <div class="entry-card">
-    <span class="entry-num">M{entry?.num}</span>
-    <div class="entry-body">
-      <h2 class="entry-title">{entry?.title}</h2>
-      <p class="entry-reason">{reason}</p>
-      <a class="start-btn" href={`/lessons/${entry?.firstLessonSlug}`}>
-        Start: {entry?.firstLessonTitle} <span aria-hidden="true">→</span>
-      </a>
-    </div>
-  </div>
-
-  <div class="readout" aria-label="What the diagnostic found across the strands">
-    {#each result.strands as s (s.level)}
-      <span class="strand strand--{s.status}">
-        <span class="strand-dot" aria-hidden="true"></span>
-        <span class="strand-name">{s.strand}</span>
-        <span class="strand-status">{STATUS_LABEL[s.status]}</span>
-      </span>
-    {/each}
-  </div>
-
-  <p class="answered">Settled in {result.itemsAnswered} question{result.itemsAnswered === 1 ? '' : 's'}.</p>
-
-  <div class="secondary">
-    <a class="link" href={`/lessons#${entry?.anchor ?? ''}`}>See the full map</a>
-    {#if result.entryModule !== 'm1-pre-algebra' && firstModule}
-      <a class="link" href={`/lessons/${firstModule.firstLessonSlug}`}>Start from the beginning instead</a>
-    {/if}
-    <button type="button" class="link link-btn" onclick={onretake}>Retake</button>
-  </div>
-
-  {#if !authed}
-    <p class="save-note">
-      <a href="/auth?mode=signup">Sign up</a> to save where you start and track your progress.
-    </p>
-  {/if}
+<h1 tabindex="-1" bind:this={heading}>Start with {entry.title}.</h1>
+<p class="why">{WHY[result.entryLevel]}</p>
+<div class="go-on">
+  <a class="button go" href={entry.first.href}>Start the first lesson</a>
+  <a class="button plain" href={entry.href}>See it in the course</a>
 </div>
 
+<h2>What you showed us</h2>
+<ul>
+  {#each result.strands as s (s.level)}
+    <li data-status={s.status}><span class="stone" aria-hidden="true"></span>{s.strand}<span class="says">{SAYS[s.status]}</span></li>
+  {/each}
+</ul>
+
+<p class="other">
+  Doesn't look right? <button type="button" class="button quiet" onclick={onretake}>Take it again</button>
+  {#if entry !== beginning}or <a href={beginning.first.href}>start from the very beginning</a>{/if}
+</p>
+
 <style>
-  .result {
-    max-width: 640px;
-    margin: 0 auto;
-  }
-  .eyebrow {
-    font-family: var(--font-display);
-    font-size: 0.8rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--site-fg-muted);
-    margin: 0 0 0.75rem;
-  }
-
-  .entry-card {
-    display: flex;
-    gap: 1.1rem;
-    align-items: flex-start;
-    padding: 1.5rem;
-    border: 1.5px solid color-mix(in srgb, var(--cta) 40%, var(--site-border));
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--cta) 7%, var(--site-surface));
-  }
-  .entry-num {
-    flex-shrink: 0;
-    font-family: var(--font-display);
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: var(--cta-hover);
-    padding: 0.35rem 0.6rem;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--cta) 16%, transparent);
-  }
-  .entry-body { min-width: 0; }
-  .entry-title {
-    font-family: var(--font-display);
-    font-size: 1.5rem;
-    margin: 0.1rem 0 0.4rem;
-    color: var(--site-fg);
-  }
-  .entry-reason {
-    margin: 0 0 1.1rem;
-    color: var(--site-fg-muted);
-    line-height: 1.5;
-  }
-  .start-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.7rem 1.3rem;
-    background: var(--cta);
-    color: var(--cta-fg);
-    border-radius: var(--radius-md);
-    font-weight: 600;
-    text-decoration: none;
-    transition: transform 140ms ease, background-color 140ms ease;
-  }
-  .start-btn:hover { background: var(--cta-hover); transform: translateY(-1px); }
-
-  .readout {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 1.5rem 0 0.5rem;
-  }
-  .strand {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.4rem 0.75rem;
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-pill);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-    background: var(--site-surface);
-  }
-  .strand-dot {
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 50%;
-    background: var(--site-border);
-  }
-  .strand--passed { color: var(--site-fg); border-color: color-mix(in srgb, var(--cta) 45%, var(--site-border)); }
-  .strand--passed .strand-dot { background: var(--cta); }
-  .strand--start { color: var(--site-fg); border-color: color-mix(in srgb, var(--ink-sea) 55%, var(--site-border)); }
-  .strand--start .strand-dot { background: var(--ink-sea); }
-  .strand--start .strand-status { color: var(--ink-sea); font-weight: 600; }
-  .strand-status { opacity: 0.85; }
-
-  .answered {
-    margin: 0.75rem 0 0;
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-  }
-
-  .secondary {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1.2rem;
-    margin-top: 1.75rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--site-border);
-  }
-  .link {
-    color: var(--site-fg-muted);
-    text-decoration: none;
-    font-size: 0.92rem;
-    border-bottom: 1px solid transparent;
-    transition: color 140ms ease, border-color 140ms ease;
-  }
-  .link:hover { color: var(--site-fg); border-bottom-color: var(--site-fg); }
-  .link-btn {
-    background: none;
-    border: none;
-    border-bottom: 1px solid transparent;
-    padding: 0;
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.92rem;
-  }
-
-  .save-note {
-    margin-top: 1.5rem;
-    font-size: 0.9rem;
-    color: var(--site-fg-muted);
-  }
-  .save-note a { color: var(--cta-hover); font-weight: 600; }
+  h1 { font-weight: 700; outline: none; }
+  h2 { margin: 3rem 0 0.75rem; font-size: 1.35rem; }
+  .why { max-width: 56ch; font-size: 1.125rem; }
+  .go-on { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+  ul { max-width: 26rem; margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 0.75rem; margin: 0; padding: 0.45rem 0; }
+  .stone { width: 14px; height: 14px; border: 2px solid var(--river-foam); border-radius: 50%; }
+  [data-status='passed'] .stone { border-color: var(--river); background: var(--river); }
+  [data-status='start'] .stone { border-color: var(--river); }
+  [data-status='start'] { font-weight: 700; }
+  .says { margin-left: auto; color: var(--site-fg-muted); font-weight: 400; }
+  [data-status='start'] .says { color: var(--river); font-weight: 700; }
+  .other { margin-top: 2rem; line-height: 2; color: var(--site-fg-muted); }
 </style>

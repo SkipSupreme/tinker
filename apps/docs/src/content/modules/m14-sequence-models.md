@@ -2,8 +2,8 @@
 course: ml-math
 arc: arc-3-transformers
 order: 14
-title: 'Sequence Modeling: Bigrams to RNNs'
-summary: From a bigram count table to an RNN. Tokens, the chain rule of probability, perplexity, sampling, fixed-context MLPs, and the recurrent hidden state, built so that attention next module lands as a fix to a specific, named failure mode.
+title: "Predicting the next letter"
+summary: "You start by counting which letter follows which, and keep improving the guess until you hit a problem only attention can solve."
 status: shipped
 estimatedMinutes: 390
 prereqs: [m12-backpropagation, m13-training-dynamics]

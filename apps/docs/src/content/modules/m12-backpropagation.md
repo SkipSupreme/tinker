@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-2-ml-foundations
 order: 12
-title: Backpropagation from Scratch
-summary: The keystone module of the course. Build micrograd node by node. Computational graph editor. Watch gradients flow backward through a tanh.
-status: drafting
+title: "Backpropagation"
+summary: "You write a small version of `loss.backward()` yourself, then catch it making the mistakes everyone makes. The rest of the course stands on this module."
+status: shipped
 estimatedMinutes: 96
 prereqs:
   - m5-calculus

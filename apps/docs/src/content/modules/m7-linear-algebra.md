@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-1-prereq-math
 order: 7
-title: Linear Algebra
-summary: Vectors, matrices as linear transformations, dot products, matrix multiplication as composition, determinants, eigenvalues, SVD intuition.
-status: drafting
+title: "Linear algebra"
+summary: "Arrows, dot products, and matrices as machines that turn and stretch space. Most of what a neural network does all day is in here."
+status: shipped
 estimatedMinutes: 240
 prereqs: [m2-algebra]
 conceptsCovered: [vectors, dot-product, matrix-as-transformation, matrix-multiplication, determinant, eigenvectors, svd]

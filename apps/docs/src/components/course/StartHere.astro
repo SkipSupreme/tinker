@@ -1,0 +1,76 @@
+---
+/**
+ * The way into the course. A new visitor gets the first lesson, and someone who
+ * has been here before gets the lesson they were on.
+ */
+import type { Course } from '../../lib/course';
+
+interface Props {
+  course: Course;
+  /** What a new visitor reads under the buttons. */
+  note: string;
+}
+const { course, note } = Astro.props;
+const [first] = course.lessons;
+const order = course.lessons.map((l) => [l.slug, l.title]);
+---
+
+<div class="start" data-start data-order={JSON.stringify(order)}>
+  <div class="row">
+    <a class="button go" href={first.href} data-start-go>Start learning for free</a>
+    <a class="button plain" href="/diagnostic" data-start-other>Find your level</a>
+  </div>
+  <p class="note" data-start-note>{note}</p>
+</div>
+
+<script>
+  import { nextLesson, showProgress } from '../../lib/my-progress';
+
+  const all = [...document.querySelectorAll<HTMLElement>('[data-start]')];
+  void showProgress((progress) => {
+    for (const el of all) {
+      const order = JSON.parse(el.dataset.order!) as [string, string][];
+      const next = nextLesson(order.map(([slug]) => slug), progress);
+      const finished = order.filter(([slug]) => progress.get(slug)?.finished).length;
+      if (!next && finished === 0) continue;
+      const go = el.querySelector<HTMLAnchorElement>('[data-start-go]')!;
+      const other = el.querySelector<HTMLAnchorElement>('[data-start-other]')!;
+      const note = el.querySelector('[data-start-note]')!;
+      if (next) {
+        go.href = `/lessons/${next}/`;
+        go.textContent = progress.has(next) ? 'Continue' : 'Next lesson';
+        note.textContent = `${order.find(([slug]) => slug === next)![1]}. ${finished} of ${order.length} lessons finished.`;
+      } else {
+        go.href = '/review';
+        go.textContent = 'Review what you know';
+        note.textContent = `All ${order.length} lessons finished.`;
+      }
+      if (location.pathname.startsWith('/lessons')) other.hidden = true;
+      else {
+        other.href = '/lessons';
+        other.textContent = 'See the course';
+      }
+    }
+  });
+</script>
+
+<style>
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-md);
+  }
+  .row .button {
+    min-height: 52px;
+    padding-inline: 1.6rem;
+    font-size: 1.05rem;
+  }
+  .note {
+    margin: 1rem 0 0;
+    color: var(--site-fg-muted);
+  }
+  @media (max-width: 640px) {
+    .row { gap: 0.75rem; }
+    .row .button { flex: 1 1 100%; }
+  }
+</style>

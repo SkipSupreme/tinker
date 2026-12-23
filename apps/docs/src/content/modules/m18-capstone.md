@@ -2,8 +2,8 @@
 course: ml-math
 arc: arc-4-capstone
 order: 18
-title: 'Capstone: Train a Tiny Transformer in Your Browser'
-summary: 4 layers, 4 heads, 64-embed, 64-context. ~209k parameters. Trains in roughly 5 minutes on WebGPU. Produces Shakespeare-flavored nonsense. Yours to keep.
+title: "Train your own GPT"
+summary: "A model with 206,016 parameters learns Shakespeare in your browser, on your own graphics chip. You keep the result."
 status: shipped
 estimatedMinutes: 103
 prereqs: [m17-tokenization-sampling]

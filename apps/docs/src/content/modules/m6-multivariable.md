@@ -2,9 +2,9 @@
 course: ml-math
 arc: arc-1-prereq-math
 order: 6
-title: 'Multivariable Calculus: Partial Derivatives, Gradients, Jacobians'
-summary: Functions of many variables. The gradient as a vector pointing uphill. The Jacobian as a gradient for vector-valued functions.
-status: drafting
+title: "Calculus with many variables"
+summary: "Which way is uphill when there are a million directions to choose from? You leave with the gradient and your first backward pass."
+status: shipped
 estimatedMinutes: 150
 prereqs:
   - m5-calculus
