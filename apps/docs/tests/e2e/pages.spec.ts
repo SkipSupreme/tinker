@@ -25,13 +25,13 @@ test.describe('home', () => {
 
   test('dragging the training run turns noise into a play', async ({ page }) => {
     await page.goto('/');
-    const run = page.locator('input[type="range"]').first();
+    const run = page.getByRole('slider', { name: 'Drag to train it' });
     await run.scrollIntoViewIfNeeded();
-    await expect(page.getByText('loss 4.17')).toBeVisible();
-    await page.waitForTimeout(500);
+    await expect(page.locator('astro-island[ssr]', { has: run })).toHaveCount(0);
     await run.focus();
     await page.keyboard.press('End');
-    await expect(page.getByText(/loss 2\.[0-9]+/)).toBeVisible();
+    await expect(page.getByText('After 2,000 steps')).toBeVisible();
+    await expect(page.getByText('CORIOLANUS:')).toBeVisible();
   });
 
   test('the green button leads to the first lesson, and later to wherever you were', async ({ page }) => {
@@ -79,6 +79,6 @@ test.describe('quiz', () => {
       await page.getByRole('button', { name: 'Next' }).click();
     }
     await expect(page.getByRole('heading', { name: 'Start with Information theory.' })).toBeVisible();
-    await expect(page.getByText('you know this')).toHaveCount(6);
+    await expect(page.getByText('you know this', { exact: true })).toHaveCount(6);
   });
 });
