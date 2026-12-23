@@ -5,8 +5,20 @@
  * Token-definition files (apps/docs/src/styles/*.css) are exempted —
  * named CSS variables MUST be defined somewhere typed.
  *
- * Run: `pnpm lint:css` (workspace-wide) or `pnpm -F docs lint:css` (per-package).
+ * Run: `pnpm lint:css`.
  */
+const html = require("postcss-html")();
+
+// Chart parts take style="dashed", which is a prop of ours and not CSS. The
+// parser gets to see it under another name of the same length, so positions
+// stay right, and `--fix` writes the real name back.
+const hide = (source) => source.replace(/(\s)style="(dashed|solid)"/g, '$1xtyle="$2"');
+const restore = (source) => source.replace(/(\s)xtyle="(dashed|solid)"/g, '$1style="$2"');
+const components = {
+  parse: (source, opts) => html.parse(hide(String(source)), opts),
+  stringify: (node, write) => html.stringify(node, (text, ...rest) => write(restore(text), ...rest)),
+};
+
 module.exports = {
   extends: ["stylelint-config-standard"],
   rules: {
@@ -74,7 +86,7 @@ module.exports = {
     // Astro and Svelte components: lint <style> blocks the same way.
     {
       files: ["**/*.astro", "**/*.svelte"],
-      customSyntax: "postcss-html",
+      customSyntax: components,
     },
   ],
 };

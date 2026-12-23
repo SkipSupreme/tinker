@@ -52,6 +52,13 @@ window.__qa = (() => {
     return right - left > 1 && bottom - top > 1 ? new DOMRect(left, top, right - left, bottom - top) : null;
   }
 
+  /** Text for screen readers is shrunk to a dot. The class name alone proves nothing. */
+  const isHidden = (el) => !!el && el.getBoundingClientRect().width <= 1;
+  const leaked = (root) =>
+    [...root.querySelectorAll('.sr-only')]
+      .filter((el) => el.textContent.trim() && el.getClientRects().length > 0 && !isHidden(el))
+      .map((el) => ({ type: 'visible-hidden-text', detail: `"${el.textContent.trim().slice(0, 40)}" is only for screen readers, and it shows` }));
+
   function textBoxes(root) {
     const out = [];
     const seen = new Set();
@@ -60,7 +67,7 @@ window.__qa = (() => {
       const node = walker.currentNode;
       const text = node.nodeValue.trim();
       const parent = node.parentElement;
-      if (!text || !parent || parent.closest('script,style,title,desc,select,textarea,.katex-mathml,.sr-only,.visually-hidden')) continue;
+      if (!text || !parent || parent.closest('script,style,title,desc,select,textarea,.katex-mathml') || isHidden(parent.closest('.sr-only'))) continue;
       const katex = parent.closest('.katex');
       const svgText = parent.closest('text');
       const owner = katex ?? svgText ?? parent;
@@ -129,21 +136,32 @@ window.__qa = (() => {
     return !!m && !(el instanceof SVGLineElement) && el.isPointInFill(new DOMPoint(x, y).matrixTransform(m));
   }
 
+  const over = (top, alpha, under) => [0, 1, 2].map((i) => top[i] * alpha + under[i] * (1 - alpha));
+  /** How much of an element is left after every see-through box around it. */
+  const opacityOf = (el) => {
+    let left = 1;
+    for (let at = el; at; at = at.parentElement) left *= parseFloat(getComputedStyle(at).opacity);
+    return left;
+  };
+
+  /** The color behind some text, with see-through layers mixed in. Null over a gradient or a picture. */
   function backdrop(owner, r) {
-    const stack = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    for (const el of stack) {
+    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+    const layers = [];
+    let base = rgba(getComputedStyle(document.body).backgroundColor);
+    for (const el of document.elementsFromPoint(x, y)) {
       // A button's own fill is its text's backdrop. An svg label has no fill behind it.
       if ((owner instanceof SVGElement && el === owner) || (el !== owner && owner.contains(el)) || el.closest('text')) continue;
       const s = getComputedStyle(el);
       const isShape = el instanceof SVGGeometryElement;
-      if (isShape && !paintsFillAt(el, r.left + r.width / 2, r.top + r.height / 2)) continue;
+      if (isShape && !paintsFillAt(el, x, y)) continue;
+      if (!isShape && s.backgroundImage !== 'none') return null;
       const c = rgba(isShape ? (s.fill === 'none' ? 'transparent' : s.fill) : s.backgroundColor);
-      const alpha = (c[3] / 255) * (isShape ? parseFloat(s.fillOpacity) * parseFloat(s.opacity) : 1);
-      if (alpha > 0.85) return c;
-      if (alpha > 0.1) return null;
-      if (s.backgroundImage !== 'none') return null;
+      const alpha = (c[3] / 255) * (isShape ? parseFloat(s.fillOpacity) : 1) * opacityOf(el);
+      if (alpha > 0.99) { base = c; break; }
+      if (alpha > 0) layers.push([c, alpha]);
     }
-    return rgba(getComputedStyle(document.body).backgroundColor);
+    return layers.reduceRight((under, [c, alpha]) => over(c, alpha, under), base);
   }
 
   function lowContrast(boxes) {
@@ -153,12 +171,31 @@ window.__qa = (() => {
       if (!r || done.has(owner) || r.top + r.height / 2 < 0 || r.top + r.height / 2 >= innerHeight || owner.closest('[disabled],[aria-disabled=true]')) continue;
       done.add(owner);
       const s = getComputedStyle(owner);
-      const fg = rgba(owner instanceof SVGElement ? s.fill : s.color);
+      const ink = rgba(owner instanceof SVGElement ? s.fill : s.color);
       const bg = backdrop(owner, r);
-      if (!bg || fg[3] < 200) continue;
-      const ratio = contrast(fg, bg);
+      if (!bg) continue;
+      const alpha = (ink[3] / 255) * (owner instanceof SVGElement ? parseFloat(s.fillOpacity) : 1) * opacityOf(owner);
+      const ratio = contrast(over(ink, alpha, bg), bg);
       const large = fontPx >= 24 || (fontPx >= 18.6 && parseInt(s.fontWeight, 10) >= 700);
       if (ratio < (large ? 3 : 4.5)) out.push({ type: 'low-contrast', ratio: +ratio.toFixed(2), detail: `"${label}" has contrast ${ratio.toFixed(2)}` });
+    }
+    return out;
+  }
+
+  // Measured in Playwright's WebKit in December 2026. Past 25,600 px to a unit it draws
+  // nothing in the chart, not even a dot. A path with a point a billion device
+  // pixels away disappears too, and a phone has three of those to a px.
+  const SAFARI = { zoom: 25_600, reach: 3e8 };
+  function blankInSafari(root) {
+    const out = [];
+    for (const el of root.querySelectorAll('svg path, svg line, svg circle, svg ellipse, svg rect, svg polygon, svg polyline')) {
+      const m = el.getScreenCTM();
+      if (!m || !shown(el)) continue;
+      const zoom = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+      if (zoom > SAFARI.zoom) return [{ type: 'blank-in-safari', detail: `a chart puts ${Math.round(zoom).toLocaleString('en-US')} px on one unit, and Safari stops drawing at 25,600. Scale the function and keep the viewBox near 1` }];
+      const b = el.getBBox();
+      const reach = Math.max(Math.abs(b.x), Math.abs(b.y), Math.abs(b.x + b.width), Math.abs(b.y + b.height)) * zoom;
+      if (reach > SAFARI.reach) out.push({ type: 'blank-in-safari', detail: `<${el.tagName} ${el.getAttribute('class') ?? ''}> reaches ${reach.toExponential(0)} px away, and Safari drops the whole shape` });
     }
     return out;
   }
@@ -166,7 +203,9 @@ window.__qa = (() => {
   function brokenValues(root) {
     const out = [];
     const text = root.innerText ?? root.textContent;
-    const m = text.split('\n').find((line) => BROKEN_TEXT.test(line));
+    // A lesson can say "undefined" and mean it. A widget or an answer can't.
+    const prose = [...document.querySelectorAll('[data-step] :is(p, li)')].filter((p) => !p.closest('astro-island, form')).map((p) => p.innerText);
+    const m = text.split('\n').find((line) => BROKEN_TEXT.test(line) && !prose.some((p) => p.includes(line.trim())));
     if (m) out.push({ type: 'broken-value', detail: `shows "${m.trim().slice(0, 80)}"` });
     for (const el of root.querySelectorAll('svg *')) {
       for (const a of GEOMETRY) {
@@ -235,16 +274,18 @@ window.__qa = (() => {
       const wide = document.documentElement.scrollWidth - innerWidth;
       return unique([
         ...(wide > 1 ? [{ type: 'page-overflow', detail: `page is ${wide}px wider than the screen` }] : []),
-        ...collisions(boxes), ...clipped(boxes), ...boxes.flatMap(tooSmall), ...rawMath(boxes), ...brokenValues(root),
+        ...collisions(boxes), ...clipped(boxes), ...boxes.flatMap(tooSmall), ...rawMath(boxes), ...brokenValues(root), ...blankInSafari(root), ...leaked(root),
       ]);
     },
     names: (root) => unique(unlabeled(root)),
     touch: (root) => unique(touch(root)),
     contrast: (root) => unique(lowContrast(textBoxes(root))),
-    fingerprint: (root) => {
+    /** Changes when anything in `root` does. With a slider, leaves out the slider and the number in its own label. */
+    fingerprint: (root, slider) => {
       let s = root.innerHTML;
+      for (const own of slider ? [slider, ...slider.labels] : []) s = s.replace(own.outerHTML, '');
       for (const c of root.querySelectorAll('canvas')) s += c.toDataURL();
-      for (const i of root.querySelectorAll('input,select,textarea')) s += `|${i.value}${i.checked ?? ''}`;
+      for (const i of root.querySelectorAll('input,select,textarea')) if (i !== slider) s += `|${i.value}${i.checked ?? ''}`;
       let h = 5381;
       for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
       return h;

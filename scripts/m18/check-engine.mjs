@@ -75,22 +75,35 @@ try {
     const twins = [];
     for (let i = 0; i < 2; i++) {
       const fresh = await E.Engine.create(cfg);
-      let steps = 0;
-      for await (const event of train(fresh, corpus, { ...RECIPE, steps: 30, warmup: 3 })) {
-        if (event.kind === 'step') counting = i === 0 && ++steps === 5;
-      }
+      for await (const _ of train(fresh, corpus, { ...RECIPE, steps: 30, warmup: 3 }));
       twins.push(await fresh.readWeights());
       fresh.destroy();
     }
+    // One step with a gradient that is too long, and one where nothing is.
+    const counts = [];
+    const counted = await E.Engine.create(cfg);
+    counted.loadParameters(trained);
+    counted.initTraining(4);
+    for (const clipNorm of [1e-6, 1e6]) {
+      for (const k in runs) delete runs[k];
+      counting = true;
+      await counted.trainStep(x, y, 1e-3, 1, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm });
+      counting = false;
+      counts.push({ ...runs });
+    }
+    counted.destroy();
     engine.destroy();
-    const wrong = Object.keys({ ...RUNS, ...runs }).filter((k) => RUNS[k] !== runs[k]).map((k) => `${k} ${runs[k]}, not ${RUNS[k]}`);
-    return { forward, gradient, finite, twins: twins[0].every((v, i) => Object.is(v, twins[1][i])), wrong, total: Object.values(runs).reduce((a, b) => a + b, 0) };
+    const wrong = counts.flatMap((seen, i) => {
+      const expected = i === 0 ? RUNS : { ...RUNS, scaleInPlace: undefined };
+      return Object.keys({ ...expected, ...seen }).filter((k) => expected[k] !== seen[k]).map((k) => `${k} ${seen[k]}, not ${expected[k]}`);
+    });
+    return { forward, gradient, finite, twins: twins[0].every((v, i) => Object.is(v, twins[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
   });
   check('GPU and CPU agree on the scores', r.forward < 1e-3, `biggest difference ${r.forward.toExponential(1)}`);
   check('gradients match the slope of the loss', r.gradient < 0.01, `worst table is off by ${(100 * r.gradient).toFixed(2)}%`);
   check('huge numbers survive GELU', r.finite, r.finite ? 'no NaN' : 'NaN');
   check('same seed, same bytes', r.twins, r.twins ? 'all weights match after 30 steps' : 'weights differ');
-  check('the credits count right', r.wrong.length === 0, r.wrong.join(', ') || `${r.total} runs in one step`);
+  check('the credits count right', r.wrong.length === 0, r.wrong.join(', ') || `${r.totals[1]} runs in a step, ${r.totals[0]} with a gradient that is too long`);
 } finally {
   await lab.close();
 }

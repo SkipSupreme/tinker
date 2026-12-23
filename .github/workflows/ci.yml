@@ -100,6 +100,10 @@ jobs:
         if: needs.detect.outputs.has-eslint == 'true'
         run: pnpm -r lint
 
+      - name: Lint CSS
+        if: matrix.node-version == '22'
+        run: pnpm lint
+
       - name: Typecheck (svelte-mafs)
         run: pnpm -F svelte-mafs typecheck
 
@@ -115,7 +119,7 @@ jobs:
         if: needs.detect.outputs.has-docs == 'true' && matrix.node-version == '22'
         run: pnpm -F docs generate-types
 
-      # apps/docs requires Node >=22.12 (Astro 6 minimum). Skip docs steps
+      # apps/docs requires Node >=22.22 (see its package.json). Skip docs steps
       # on the Node 20 matrix entry — that entry exists to verify the
       # svelte-mafs library still works on the older runtime.
       - name: Typecheck (docs)
@@ -170,7 +174,6 @@ jobs:
           BETTER_AUTH_SECRET=ci_e2e_dummy_secret_not_used_for_real_signing_x_x_x_x
           PUBLIC_SITE_URL=http://localhost:4321
           UNSUBSCRIBE_HMAC_SECRET=ci_e2e_dummy_unsub_hmac_x_x_x_x_x_x_x_x_x_x_x_x_x
-          RESEND_API_KEY=ci_e2e_dummy_resend_key
           DEVVARS
 
       - name: Install pnpm

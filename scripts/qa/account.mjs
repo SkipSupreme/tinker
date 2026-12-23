@@ -13,6 +13,8 @@ import { finishLesson } from './learner.mjs';
 const str = { type: 'string' };
 const { values: args } = parseArgs({ options: { base: str, browser: str, shots: str } });
 const BASE = args.base ?? 'https://learntinker.com';
+// Safari's Tab only stops at boxes to type in. With Option it stops at links and buttons too.
+const TAB = args.browser === 'webkit' ? 'Alt+Tab' : 'Tab';
 const probe = { path: fileURLToPath(new URL('./probe.js', import.meta.url)) };
 const who = { email: `tinker-check-${Date.now().toString(36)}@example.com`, old: 'correct horse battery', fresh: 'staple the other horse' };
 if (args.shots) mkdirSync(args.shots, { recursive: true });
@@ -125,14 +127,14 @@ const checks = {
     const { page } = laptop;
     await laptop.go(FIRST);
     await page.getByRole('button', { name: 'Notes' }).click();
-    await page.locator('aside textarea').fill('Distance is never negative.\nThe sign says which way.');
+    await page.locator('[role="dialog"] textarea').fill('Distance is never negative.\nThe sign says which way.');
     await page.getByText('Saved', { exact: true }).waitFor();
-    await laptop.look('notes', 'aside');
+    await laptop.look('notes', '[role="dialog"]');
     await page.keyboard.press('Escape');
     expect(await page.getByRole('button', { name: 'Notes' }).evaluate((b) => b === document.activeElement), 'closing the notes loses the focus');
     const save = page.locator('[data-save-lesson]');
     await save.click();
-    await page.locator('[data-save-lesson][aria-pressed="true"]').waitFor();
+    await page.locator('[data-save-lesson]', { hasText: 'Remove it?' }).waitFor();
     await phone.go('/me/bookmarks');
     expect(await phone.page.getByText('Distance is never negative.').count() === 1, 'the note is not on the phone');
     expect(await phone.page.locator('[data-remove]').count() === 1, 'the saved lesson is not on the phone');
@@ -149,7 +151,7 @@ const checks = {
     await face.focus();
     await page.keyboard.press('Enter');
     await page.locator('#user-menu').waitFor();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(TAB);
     expect(await page.evaluate(() => document.activeElement?.getAttribute('href')) === '/review', 'Tab does not go into the menu');
     await laptop.look('menu');
     await page.keyboard.press('Escape');
@@ -199,7 +201,7 @@ const checks = {
     await phone.look('account');
   },
   async 'only be sent to pages on this site'() {
-    for (const evil of ['https://example.com/', '//example.com', '/\\example.com', 'javascript:alert(1)']) {
+    for (const evil of ['https://example.com/', '//example.com', '/\\example.com', '/.//example.com', '/a/..//example.com', '/%2e//example.com', 'javascript:alert(1)']) {
       await phone.go(`/auth?mode=signin&callbackURL=${encodeURIComponent(evil)}`);
       expect(phone.page.url().startsWith(BASE) && phone.at() === '/lessons', `${evil} led to ${phone.page.url()}`);
     }
@@ -211,6 +213,8 @@ const checks = {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.waitForURL(`${BASE}/`);
     expect(await page.locator('.sign-in').isVisible(), '"Sign in" is not back');
+    const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => /^tinker:(lesson|placement|progress)/.test(k)));
+    expect(left.length === 0, `the next person here would inherit ${left.join(', ')}`);
     await phone.go('/me/bookmarks');
     expect(phone.at() === '/auth', 'the saved page still opens');
   },
