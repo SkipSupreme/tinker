@@ -79,6 +79,10 @@ export default defineConfig({
 
   webServer: {
     command: "pnpm -F docs dev --port 4321 --host 127.0.0.1",
+    // Astro 7 automatically backgrounds `astro dev` when it detects an agentic
+    // environment. Playwright must own a foreground process so it can reliably
+    // wait for startup and stop the server after the suite.
+    env: { ASTRO_DEV_BACKGROUND: "0" },
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

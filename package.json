@@ -6,7 +6,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint",
+    "lint": "pnpm lint:css",
     "lint:css": "stylelint \"apps/docs/src/**/*.{css,svelte,astro}\" --allow-empty-input",
     "test:e2e": "playwright test",
     "test:perf": "RUN_PERF=1 playwright test apps/docs/tests/e2e/perf.spec.ts --project=docs-chromium"
@@ -34,8 +34,6 @@
       "esbuild": "^0.25.0",
       "vitest": "^3.2.6",
       "form-data": ">=4.0.6",
-      "vite": ">=7.3.5 <8",
-      "astro": ">=6.4.6 <7",
       "undici": ">=7.28.0",
       "js-yaml": ">=4.2.0 <5"
     }

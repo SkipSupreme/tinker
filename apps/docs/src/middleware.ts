@@ -51,6 +51,23 @@ const PERMISSIONS = [
 ].join(', ');
 
 export const onRequest = defineMiddleware(async (_context, next) => {
+  // Audit labs and visual fixtures are useful locally and in CI, but must not
+  // become public product routes. The production build removes their static
+  // artifacts; this guard also prevents any dynamic or fallback route from
+  // exposing them through the Worker.
+  if (
+    import.meta.env.PROD &&
+    (_context.url.pathname === '/dev' ||
+      _context.url.pathname.startsWith('/dev/') ||
+      _context.url.pathname === '/examples' ||
+      _context.url.pathname.startsWith('/examples/'))
+  ) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
+  }
+
   const response = await next();
 
   // Don't clobber asset caching/etag responses, but everything else gets the
