@@ -1,274 +1,162 @@
 <script lang="ts">
-  import { LS_KEY } from '../../lib/storage-keys';
+  import { onMount } from 'svelte';
+  import { authRequest, type AuthResult } from '../../lib/auth-request';
+  import { syncToAccount } from '../../lib/sync';
+  import PasswordField from './PasswordField.svelte';
 
-  type Mode = 'signin' | 'signup';
+  export type Mode = 'signin' | 'signup' | 'forgot' | 'reset';
+  interface Props {
+    mode: Mode;
+    /** Where to go afterwards. The page has checked that it is on this site. */
+    next: string;
+    /** Whether `next` came from the link that brought them here. */
+    returning: boolean;
+    /** From the link in a reset email. */
+    token?: string;
+    /** Reset emails can be sent. */
+    canReset: boolean;
+    /** They have just picked a new password. */
+    justReset?: boolean;
+  }
+  const { mode, next, returning, token = '', canReset, justReset = false }: Props = $props();
 
-  let {
-    mode = 'signin' as Mode,
-    error = '',
-    callbackURL = '/welcome',
-  } = $props<{ mode?: Mode; error?: string; callbackURL?: string }>();
+  const WORDS: Record<Mode, { title: string; lede: string; button: string; busy: string }> = {
+    signin: { title: 'Welcome back', lede: 'Sign in to pick up where you left off.', button: 'Sign in', busy: 'Signing in' },
+    signup: {
+      title: 'Make an account',
+      lede: 'It is free. Your progress follows you to every device, and questions come back before you forget the answers.',
+      button: 'Make my account',
+      busy: 'Making your account',
+    },
+    forgot: { title: 'Reset your password', lede: "Tell us your email and we'll send you a link.", button: 'Send the link', busy: 'Sending' },
+    reset: { title: 'Pick a new password', lede: 'This signs you out everywhere else.', button: 'Save it', busy: 'Saving' },
+  };
+  const words = $derived(WORDS[mode]);
 
   let email = $state('');
   let password = $state('');
   let name = $state('');
-  let status = $state<'idle' | 'sending' | 'error'>(error ? 'error' : 'idle');
-  let errorMsg = $state(error);
+  /** Until this script runs, the browser would submit the form by itself. */
+  let ready = $state(false);
+  let busy = $state(false);
+  let sent = $state(false);
+  let problem = $state<Exclude<AuthResult, { ok: true }> | null>(null);
 
-  function toggleMode(ev: Event) {
-    ev.preventDefault();
-    const next = mode === 'signin' ? '/auth?mode=signup' : '/auth?mode=signin';
-    window.location.assign(next);
-  }
+  const link = (to: Mode) => `/auth?mode=${to}${returning ? `&callbackURL=${encodeURIComponent(next)}` : ''}`;
 
-  /**
-   * Carry pre-signup browsing into the new session. ProgressBeacon records
-   * lesson views to localStorage `tinker:progress:v1` for logged-out visitors;
-   * on the first successful sign-in/sign-up we POST them to /api/progress/merge
-   * (the session cookie from the auth response is already set, and the
-   * same-origin fetch satisfies the CSRF Origin check) so the account reflects
-   * what they read before signing up. Non-fatal: a failure never blocks login.
-   */
-  async function mergeAnonProgress(): Promise<void> {
-    try {
-      const raw = localStorage.getItem('tinker:progress:v1');
-      if (!raw) return;
-      const parsedEntries = JSON.parse(raw) as Array<{ last_seen_at?: string }>;
-      if (!Array.isArray(parsedEntries) || parsedEntries.length === 0) return;
-      // Endpoint caps the batch at 200; send the most recently seen first.
-      const entries = [...parsedEntries]
-        .sort((a, b) => Date.parse(b.last_seen_at ?? '') - Date.parse(a.last_seen_at ?? ''))
-        .slice(0, 200);
-      const res = await fetch('/api/progress/merge', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ entries }),
-      });
-      if (res.ok) localStorage.removeItem('tinker:progress:v1');
-    } catch {
-      // Keep the entries for a later sign-in; never block the redirect.
+  onMount(() => {
+    ready = true;
+    // Keeps the reset token out of the history and off a shared screen.
+    if (token) history.replaceState(null, '', '/auth?mode=reset');
+  });
+
+  const ask = (): Promise<AuthResult> => {
+    if (mode === 'signin') return authRequest('/sign-in/email', { email, password });
+    if (mode === 'signup') return authRequest('/sign-up/email', { email, password, name: name.trim() || email.split('@')[0] });
+    if (mode === 'forgot') return authRequest('/request-password-reset', { email });
+    return authRequest('/reset-password', { newPassword: password, token });
+  };
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    problem = null;
+    const result = await ask();
+    if (!result.ok) {
+      problem = result;
+      busy = false;
+    } else if (mode === 'forgot') {
+      sent = true;
+      busy = false;
+    } else if (mode === 'reset') {
+      location.assign('/auth?mode=signin&reset=done');
+    } else {
+      // What they did before signing in goes with them.
+      await syncToAccount();
+      location.assign(next);
     }
   }
-
-  /**
-   * Carry a pre-signup placement result into the new account. A logged-out
-   * learner who takes the diagnostic gets their result stashed in localStorage
-   * (LS_KEY.placement, already in the /api/placement payload shape); on the
-   * first sign-in/up we POST it so the account remembers where they should
-   * start. Non-fatal: a failure never blocks login, and the key is kept for a
-   * later attempt.
-   */
-  async function mergeAnonPlacement(): Promise<void> {
-    try {
-      const raw = localStorage.getItem(LS_KEY.placement);
-      if (!raw) return;
-      const res = await fetch('/api/placement', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: raw,
-      });
-      if (res.ok) localStorage.removeItem(LS_KEY.placement);
-    } catch {
-      // Keep it for a later sign-in; never block the redirect.
-    }
-  }
-
-  async function submit(ev: SubmitEvent) {
-    ev.preventDefault();
-    status = 'sending';
-    errorMsg = '';
-    const endpoint = mode === 'signup' ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email';
-    const body =
-      mode === 'signup'
-        ? { email, password, name: name.trim() || email.split('@')[0], callbackURL }
-        : { email, password, callbackURL };
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        // For signin AND signup we collapse 401/403/409 into one message so
-        // the response doesn't reveal whether an email is already registered.
-        // Validation errors (422/400) stay distinct because the field hint
-        // is the legitimate help the user needs.
-        if (res.status === 401 || res.status === 403 || res.status === 409) {
-          throw new Error(
-            mode === 'signup'
-              ? "Couldn't create your account. If you already signed up, try signing in instead."
-              : "That email and password combination didn't match.",
-          );
-        }
-        if (res.status === 422 || res.status === 400) {
-          throw new Error(
-            mode === 'signup'
-              ? 'Check your email and pick a password with at least 8 characters.'
-              : 'Check your email and password and try again.',
-          );
-        }
-        if (res.status === 429) {
-          throw new Error('Too many tries. Wait a minute and try again.');
-        }
-        // Non-401/422/429 = server-side bug we'd otherwise never know about.
-        console.error('[auth] unexpected status', res.status, await res.text().catch(() => ''));
-        throw new Error('Something went wrong. Try again.');
-      }
-      // Sync any pre-signup anonymous progress before leaving the page.
-      await mergeAnonProgress();
-      await mergeAnonPlacement();
-      window.location.assign(callbackURL);
-    } catch (e) {
-      status = 'error';
-      errorMsg = e instanceof Error ? e.message : 'Something went wrong';
-    }
-  }
-
-  const isSignup = $derived(mode === 'signup');
 </script>
 
-<section class="auth-card">
-  <h1>{isSignup ? 'Sign up for Tinker' : 'Welcome back'}</h1>
-  <p class="lede">
-    {isSignup
-      ? 'Tinker is in alpha. One course is live; new modules every week. Free.'
-      : 'Sign in to pick up where you left off.'}
-  </p>
+<section class="card">
+  {#if sent}
+    <h1>Check your email</h1>
+    <p class="lede" role="status">If there is an account for <strong>{email}</strong>, a link is on its way. It works for an hour.</p>
+    <p class="other">Nothing there? Look in spam, or <button type="button" class="button quiet" onclick={() => (sent = false)}>try again</button>.</p>
+  {:else}
+    <h1>{words.title}</h1>
+    <p class="lede">{justReset ? 'Your new password is saved. Sign in with it.' : words.lede}</p>
 
-  <form onsubmit={submit} novalidate>
-    <label for="auth-email" class="field-label">Email</label>
-    <input
-      id="auth-email"
-      type="email"
-      autocomplete="email"
-      required
-      bind:value={email}
-      disabled={status === 'sending'}
-    />
-    <label for="auth-password" class="field-label">Password</label>
-    <input
-      id="auth-password"
-      type="password"
-      autocomplete={isSignup ? 'new-password' : 'current-password'}
-      required
-      minlength={8}
-      bind:value={password}
-      disabled={status === 'sending'}
-    />
-    {#if isSignup}
-      <label for="auth-name" class="field-label">Display name (optional)</label>
-      <input
-        id="auth-name"
-        type="text"
-        autocomplete="nickname"
-        bind:value={name}
-        disabled={status === 'sending'}
-      />
-    {/if}
-    <button type="submit" disabled={status === 'sending' || !email || !password}>
-      {#if status === 'sending'}
-        {isSignup ? 'Creating account…' : 'Signing in…'}
-      {:else if isSignup}
-        Create account
-      {:else}
-        Sign in
+    <!-- `post`, so that no browser ever puts a password in the address. -->
+    <form method="post" onsubmit={submit}>
+      {#if mode !== 'reset'}
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false" required bind:value={email} />
+        </div>
       {/if}
-    </button>
-    {#if status === 'error' && errorMsg}
-      <p class="err" role="alert">{errorMsg}</p>
-    {/if}
-  </form>
+      {#if mode !== 'forgot'}
+        <PasswordField
+          id="password"
+          label={mode === 'reset' ? 'New password' : 'Password'}
+          autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
+          bind:value={password}
+        />
+      {/if}
+      {#if mode === 'signup'}
+        <div class="field">
+          <label for="name">Name <span>(optional, goes on your certificates)</span></label>
+          <input id="name" type="text" name="name" autocomplete="name" maxlength="80" bind:value={name} />
+        </div>
+      {/if}
+      <div role="alert">
+        {#if problem}
+          <p class="problem">
+            {problem.says}
+            {#if problem.code.startsWith('USER_ALREADY_EXISTS')}<a href={link('signin')}>Sign in instead</a>{/if}
+            {#if problem.code === 'INVALID_TOKEN' && canReset}<a href="/auth?mode=forgot">Ask for a new one</a>{/if}
+          </p>
+        {/if}
+      </div>
+      <button class="button go" disabled={!ready} aria-disabled={busy}>{busy ? words.busy : words.button}</button>
+    </form>
 
-  <p class="alt">
-    {#if isSignup}
-      Already have an account? <a href="/auth?mode=signin" onclick={toggleMode}>Sign in</a>
-    {:else}
-      New to Tinker? <a href="/auth?mode=signup" onclick={toggleMode}>Sign up</a>
-    {/if}
-  </p>
+    <p class="other">
+      {#if mode === 'signin'}
+        New here? <a href={link('signup')}>Make an account</a>
+        {#if canReset}<br /><a href="/auth?mode=forgot">Forgot your password?</a>{/if}
+      {:else if mode === 'signup'}
+        Already have one? <a href={link('signin')}>Sign in</a>
+      {:else}
+        <a href="/auth?mode=signin">Back to sign in</a>
+      {/if}
+    </p>
+  {/if}
 </section>
 
 <style>
-  .auth-card {
-    max-width: 420px;
-    margin: 4rem auto;
-    padding: 2rem 1.5rem;
-    background: var(--site-bg);
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-lg);
+  .card {
+    max-width: 26rem;
+    margin: clamp(0rem, 6vh, 4rem) auto;
   }
-  h1 {
-    font-family: var(--font-display);
-    font-size: 1.75rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    margin: 0 0 0.5rem;
-  }
-  .lede {
-    color: var(--site-fg-muted);
-    margin: 0 0 1.5rem;
-    font-size: 0.95rem;
-  }
-  form { display: flex; flex-direction: column; gap: 0.5rem; }
-  /* Visible labels: placeholders vanish on input, labels don't. */
-  .field-label {
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: var(--site-fg-muted);
-    margin: 0.35rem 0 -0.15rem;
-  }
-  .field-label:first-of-type { margin-top: 0; }
+  h1 { margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.3rem); font-weight: 700; }
+  .lede { margin: 0 0 1.75rem; color: var(--site-fg-muted); overflow-wrap: anywhere; }
+  .lede strong { color: var(--site-fg); }
+  form { display: grid; gap: 1.1rem; }
+  .field { display: grid; gap: 0.35rem; }
+  .button:disabled { opacity: 1; cursor: default; }
+  label { font-weight: 600; }
+  label span { font-weight: 400; color: var(--site-fg-muted); }
   input {
     width: 100%;
-    padding: 0.7rem 0.85rem;
-    border: 1px solid var(--site-border);
+    min-height: 48px;
+    padding: 0 0.9rem;
+    border: 1.5px solid var(--input-border);
     border-radius: var(--radius-md);
-    background: var(--site-bg);
+    background: var(--input-bg);
     color: var(--site-fg);
-    font-size: 1rem;
-    font-family: inherit;
   }
-  input:focus { outline: 2px solid var(--site-focus); outline-offset: 2px; }
-  /* Primary CTA recipe from DESIGN.md: green is the only button color that
-     promises action; pressable shelf gives physical depth. */
-  button[type="submit"] {
-    padding: 0.7rem 1rem;
-    border: none;
-    border-radius: var(--radius-pill, 999px);
-    background: var(--cta);
-    color: var(--cta-fg);
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 4px 0 var(--cta-edge);
-    transition: opacity 120ms ease, transform 120ms ease,
-      background-color 120ms ease, box-shadow 120ms ease;
-  }
-  button[type="submit"]:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-    box-shadow: none;
-  }
-  button[type="submit"]:not(:disabled):hover {
-    transform: translateY(-1px);
-    background: var(--cta-hover);
-    box-shadow: 0 5px 0 var(--cta-edge);
-  }
-  button[type="submit"]:not(:disabled):active {
-    transform: translateY(4px);
-    box-shadow: 0 0 0 var(--cta-edge);
-  }
-  .err {
-    color: var(--site-error);
-    font-size: 0.9rem;
-    margin: 0;
-  }
-  .alt {
-    color: var(--site-fg-muted);
-    font-size: 0.9rem;
-    margin: 1.5rem 0 0;
-    text-align: center;
-  }
-  .alt a { color: var(--site-fg); }
+  .problem { margin: 0; color: var(--site-error); }
+  .other { margin: 1.75rem 0 0; line-height: 2; color: var(--site-fg-muted); }
 </style>

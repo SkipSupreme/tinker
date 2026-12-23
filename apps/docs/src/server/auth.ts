@@ -1,20 +1,24 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getDb } from './db';
+import { sendPasswordReset } from './email';
 import * as schema from './schema';
 
 export interface AuthEnv {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   PUBLIC_SITE_URL: string;
+  RESEND_API_KEY?: string;
 }
+
+/** How long a reset link works. */
+const RESET_LINK_SECONDS = 60 * 60;
 
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Better Auth instance: email + password only.
- * No magic link, no OAuth, no email transport.
- * 30-day sessions with daily refresh; secure cookies in production.
+ * Email and password, and nothing else. The only email it ever sends is the one
+ * with a password reset link in it. Sessions last 30 days from the last visit.
  */
 export function createAuth(env: AuthEnv) {
   if (!env.BETTER_AUTH_SECRET) {
@@ -36,7 +40,24 @@ export function createAuth(env: AuthEnv) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.PUBLIC_SITE_URL,
     trustedOrigins: [env.PUBLIC_SITE_URL],
-    emailAndPassword: { enabled: true, autoSignIn: true },
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
+      minPasswordLength: 8,
+      resetPasswordTokenExpiresIn: RESET_LINK_SECONDS,
+      // Whoever knew the old password is signed out too.
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, token }) => {
+        const link = new URL('/auth', env.PUBLIC_SITE_URL);
+        link.search = new URLSearchParams({ mode: 'reset', token }).toString();
+        try {
+          await sendPasswordReset(env.RESEND_API_KEY ?? '', user.email, link.href);
+        } catch (e) {
+          // Failing here would tell the person asking that the account exists.
+          console.error('[auth] reset email failed:', e instanceof Error ? e.message : e);
+        }
+      },
+    },
     advanced: {
       // Just 'tinker': Better Auth auto-prepends '__Secure-' when
       // useSecureCookies is on (HTTPS), so a '__Secure-' here would double it
@@ -65,11 +86,7 @@ export function createAuth(env: AuthEnv) {
         role: { type: 'string', defaultValue: 'user', input: false },
       },
     },
-    // D1-backed rate limit so counters are shared across Cloudflare edge
-    // isolates. The rate_limit table was realigned to Better Auth's
-    // {key, count, last_request} shape in migration 0002 — without that,
-    // the drizzle adapter throws on every increment and `/api/auth/*`
-    // returns 500.
+    // Counted in D1, because each Cloudflare isolate has its own memory.
     rateLimit: {
       enabled: true,
       storage: 'database',
@@ -78,8 +95,12 @@ export function createAuth(env: AuthEnv) {
       customRules: {
         '/sign-in/email': { window: 60, max: 5 },
         '/sign-up/email': { window: 60, max: 3 },
-        '/forget-password': { window: 60, max: 3 },
+        '/request-password-reset': { window: 60, max: 3 },
         '/reset-password': { window: 60, max: 5 },
+        '/change-password': { window: 60, max: 5 },
+        // Every page asks this. Counting it signed whole classrooms out at once,
+        // because everyone there shares one address.
+        '/get-session': false,
       },
     },
   });

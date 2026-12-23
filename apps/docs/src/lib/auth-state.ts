@@ -16,6 +16,8 @@
  * This is a hint for suppressing pointless requests, not a security boundary:
  * every endpoint still enforces its own session check server-side.
  */
+import { LS_KEY } from './storage-keys';
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -26,18 +28,34 @@ export interface SessionUser {
 
 let cached: Promise<SessionUser | null> | null = null;
 
+/**
+ * Remembers in this browser that someone is signed in. Base.astro reads it
+ * before the first paint, so "Sign in" does not flash up on every page.
+ */
+function remember(signedIn: boolean): void {
+  try {
+    if (signedIn) localStorage.setItem(LS_KEY.signedIn, '1');
+    else localStorage.removeItem(LS_KEY.signedIn);
+  } catch {
+    /* storage is blocked: it flashes */
+  }
+  document.documentElement.classList.toggle('signed-in', signedIn);
+}
+export const forgetSignedIn = (): void => remember(false);
+
 /** The signed-in user, or null. Memoized for the lifetime of the page. */
 export function getSessionUser(): Promise<SessionUser | null> {
   if (cached) return cached;
   cached = (async () => {
     try {
       const res = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
-      if (!res.ok) return null;
+      if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { user?: SessionUser } | null;
+      remember(!!data?.user);
       return data?.user ?? null;
     } catch {
-      // Network failure: treat as anonymous. The worst case is a skipped
-      // authed fetch, never a wrongly-shown signed-in UI.
+      // Nobody can say, so show "Sign in" for now and remember nothing.
+      document.documentElement.classList.remove('signed-in');
       return null;
     }
   })();

@@ -1,82 +1,111 @@
 ---
 export const prerender = false;
+import { and, eq, ne } from 'drizzle-orm';
 import Base from '../../layouts/Base.astro';
-import { createAuth, getSession } from '../../server/auth';
-import { getDb } from '../../server/db';
+import Tinker from '../../components/brand/Tinker.svelte';
+import { loadCourse } from '../../lib/course';
 import { listBookmarks } from '../../server/bookmarks';
-import { getEnv } from '../../server/env';
+import { openPage } from '../../server/page';
+import { note } from '../../server/schema';
 
-const env = getEnv();
-const auth = createAuth({
-  DB: env.DB,
-  BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-  PUBLIC_SITE_URL: env.PUBLIC_SITE_URL,
-});
+const page = await openPage(Astro);
+if ('signIn' in page) return page.signIn;
+const { db, user } = page;
 
-const session = await getSession(auth, Astro.request.headers);
-if (!session) return Astro.redirect('/auth?mode=signin&callbackURL=/me/bookmarks');
-
-const db = getDb(env.DB);
-const bookmarks = await listBookmarks(db, session.user.id);
+const [course, bookmarks, notes] = await Promise.all([
+  loadCourse(),
+  listBookmarks(db, user.id),
+  db.select().from(note).where(and(eq(note.userId, user.id), ne(note.body, ''))),
+]);
+// In course order, and without lessons that have since been removed.
+const saved = course.lessons.flatMap((l) => bookmarks.filter((b) => b.lessonSlug === l.slug).slice(0, 1).map((b) => ({ ...l, id: b.id })));
+const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug === l.slug).map((n) => ({ ...l, body: n.body })));
 ---
 
-<Base title="Bookmarks">
-  <section class="bookmarks">
-    <h1>Bookmarks</h1>
-    {bookmarks.length === 0 ? (
-      <p class="empty">No bookmarks yet. Tap the bookmark icon on any lesson to save it here.</p>
-    ) : (
-      <ul>
-        {bookmarks.map((b) => (
-          <li data-id={b.id}>
-            <a href={`/lessons/${b.lessonSlug}${b.anchor ?? ''}`}>{b.lessonSlug}{b.anchor ? <span class="anchor">{b.anchor}</span> : null}</a>
-            <button class="remove" type="button" data-id={b.id}>Remove</button>
-          </li>
-        ))}
-      </ul>
-    )}
-  </section>
+<Base title="Saved lessons and notes">
+  <div class="saved">
+    <h1>Saved lessons and notes</h1>
+    {
+      saved.length + written.length === 0 && (
+        <div class="empty">
+          <Tinker client:visible height="220px" />
+          <p>Nothing here yet. Every lesson has a “Save this lesson” button at the bottom and a Notes button in the corner.</p>
+        </div>
+      )
+    }
+    {
+      saved.length > 0 && (
+        <section>
+          <h2>Lessons</h2>
+          <ul>
+            {saved.map((l) => (
+              <li>
+                <a href={l.href}>{l.title}</a>
+                <button type="button" class="button quiet" data-remove={l.id} aria-label={`Remove ${l.title}`}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p class="failed" role="alert" data-failed />
+        </section>
+      )
+    }
+    {
+      written.length > 0 && (
+        <section>
+          <h2>Notes</h2>
+          {written.map((l) => (
+            <article>
+              <h3>
+                <a href={l.href}>{l.title}</a>
+              </h3>
+              <p class="note">{l.body}</p>
+            </article>
+          ))}
+        </section>
+      )
+    }
+  </div>
 </Base>
 
-<script is:inline>
-  document.querySelectorAll('button.remove').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-id');
-      if (!id) return;
-      const res = await fetch('/api/bookmarks/' + encodeURIComponent(id), {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      });
-      if (res.ok) {
-        btn.closest('li')?.remove();
+<script>
+  const failed = document.querySelector('[data-failed]');
+  document.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      failed!.textContent = '';
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(button.dataset.remove!)}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
+      // Already gone is as good as removed.
+      if (res?.ok || res?.status === 404) button.closest('li')!.remove();
+      else {
+        button.disabled = false;
+        failed!.textContent = "That didn't work. Try again in a moment.";
       }
     });
   });
 </script>
 
 <style>
-  .bookmarks { max-width: 640px; margin: 3rem auto; padding: 0 1.5rem; }
-  h1 { font-family: var(--font-display); font-size: 2rem; margin: 0 0 1.5rem; }
-  ul { list-style: none; padding: 0; margin: 0; }
+  .saved { max-width: 46rem; }
+  h1 { font-weight: 700; }
+  h2 { margin: 2.5rem 0 0.5rem; font-size: 1.35rem; }
+  ul { margin: 0; padding: 0; list-style: none; }
   li {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.85rem 0;
+    gap: 1rem;
+    margin: 0;
+    padding: 0.4rem 0;
     border-bottom: 1px solid var(--site-border);
   }
-  li a { color: var(--site-fg); text-decoration: none; }
-  li a:hover { text-decoration: underline; }
-  .anchor { color: var(--site-fg-muted); font-family: var(--font-mono); font-size: 0.85em; margin-left: 0.5rem; }
-  .empty { color: var(--site-fg-muted); }
-  button.remove {
-    padding: 0.35rem 0.75rem;
-    background: transparent;
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-sm);
-    color: var(--site-fg-muted);
-    cursor: pointer;
-    font-size: 0.85rem;
-  }
-  button.remove:hover { color: var(--site-error); border-color: var(--site-error); }
+  li a { font-weight: 600; }
+  article { padding: 0.5rem 0 1.25rem; border-bottom: 1px solid var(--site-border); }
+  h3 { margin: 0.75rem 0 0.35rem; }
+  .note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .empty { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 2.5rem; }
+  .empty p { flex: 1 1 16rem; max-width: 44ch; font-size: 1.125rem; }
+  .failed { margin: 0.75rem 0 0; color: var(--site-error); }
+  .failed:empty { display: none; }
 </style>

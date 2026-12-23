@@ -1,167 +1,105 @@
 <script lang="ts">
-  import { getSessionUser, type SessionUser as User } from '../../lib/auth-state';
+  /** The signed-in learner's menu. "Sign in" is in Nav.astro, which shows until this knows better. */
+  import { onMount } from 'svelte';
+  import { authRequest } from '../../lib/auth-request';
+  import { forgetSignedIn, getSessionUser, type SessionUser } from '../../lib/auth-state';
 
-  let user = $state<User | null>(null);
+  let user = $state<SessionUser | null>(null);
   let open = $state(false);
+  let failed = $state(false);
+  let root: HTMLDivElement | undefined = $state();
+  let button: HTMLButtonElement | undefined = $state();
 
-  async function loadSession() {
-    // Shared, memoized get-session check (also used to gate authed-only
-    // fetches elsewhere), so the whole page makes one session request.
-    user = await getSessionUser();
-  }
+  onMount(() => void getSessionUser().then((u) => (user = u)));
 
   async function signOut() {
-    try {
-      const res = await fetch('/api/auth/sign-out', {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-      if (!res.ok) {
-        console.error('[usermenu] sign-out returned', res.status);
-        alert("Couldn't sign you out. Try again.");
-        return;
-      }
-    } catch (e) {
-      console.error('[usermenu] sign-out failed', e);
-      alert("Couldn't sign you out. Try again.");
-      return;
-    }
-    location.href = '/';
+    const result = await authRequest('/sign-out');
+    failed = !result.ok;
+    if (!result.ok) return;
+    forgetSignedIn();
+    location.assign('/');
   }
-
-  function handleDocumentClick(ev: MouseEvent) {
-    if (!(ev.target instanceof Node)) return;
-    const root = document.querySelector('.usermenu-root');
-    if (root && !root.contains(ev.target)) open = false;
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !open) return;
+    open = false;
+    button?.focus();
   }
-
-  $effect(() => {
-    loadSession();
-    document.addEventListener('click', handleDocumentClick);
-    return () => document.removeEventListener('click', handleDocumentClick);
-  });
-
-  function initial(u: User) {
-    return (u.name ?? u.email)[0]?.toUpperCase() ?? '?';
-  }
+  const outside = (target: EventTarget | null) => !(target instanceof Node && root?.contains(target));
 </script>
 
-<div class="usermenu-root">
-  <!-- No loading placeholder: an anonymous visitor (the common case, and the
-       SSR default) would otherwise see a gray circle paint then vanish on
-       hydration. Render nothing until a real user is confirmed; the avatar
-       pops in for signed-in users. Anon "Sign in" lives in Nav's .auth-slot. -->
+<svelte:window onpointerdown={(e) => open && outside(e.target) && (open = false)} />
+
+<div class="user" bind:this={root} {onkeydown} onfocusout={(e) => e.relatedTarget && outside(e.relatedTarget) && (open = false)} role="presentation">
   {#if user}
-    <button
-      class="avatar-btn"
-      type="button"
-      aria-label="Account menu"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      onclick={() => (open = !open)}
-    >
-      {#if user.image}
-        <img src={user.image} alt="" />
-      {:else}
-        <span class="initial">{initial(user)}</span>
-      {/if}
+    <button type="button" class="face" bind:this={button} aria-label="Your account" aria-expanded={open} aria-controls="user-menu" onclick={() => (open = !open)}>
+      <span>{(user.name || user.email).charAt(0).toUpperCase()}</span>
     </button>
     {#if open}
-      <ul class="menu" role="menu">
-        <li role="none" class="email"><span>{user.email}</span></li>
-        <li role="none"><a role="menuitem" href="/me">Account</a></li>
-        <li role="none"><a role="menuitem" href="/me/bookmarks">Bookmarks</a></li>
-        {#if user.role === 'admin'}
-          <li role="none"><a role="menuitem" href="/admin">Admin</a></li>
-        {/if}
-        <li role="none" class="divider"></li>
-        <li role="none"><button role="menuitem" type="button" onclick={signOut}>Sign out</button></li>
-      </ul>
+      <div class="menu" id="user-menu">
+        <p>{user.email}</p>
+        <a href="/review">Review</a>
+        <a href="/me/bookmarks">Saved lessons and notes</a>
+        <a href="/me">Account</a>
+        {#if user.role === 'admin'}<a href="/admin">Admin</a>{/if}
+        <button type="button" onclick={signOut}>Sign out</button>
+        {#if failed}<p role="alert">That didn't work. Try again.</p>{/if}
+      </div>
     {/if}
   {/if}
-  <!-- Anon state is rendered by Nav.astro's auth-slot (.auth-links): that's
-       the SSR-fast version visible before JS hydrates. UserMenu.svelte only
-       takes over once it knows there's a logged-in user. -->
-
 </div>
 
 <style>
-  .usermenu-root {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    position: relative;
-  }
-  .avatar-btn {
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg);
-    cursor: pointer;
+  .user { position: relative; }
+  .face {
     display: grid;
     place-items: center;
-    position: relative;
+    width: 44px;
+    height: 44px;
     padding: 0;
-    font-weight: 600;
-    font-size: 0.9rem;
-    transition: border-color 120ms ease;
+    border: 0;
+    background: none;
+    cursor: pointer;
   }
-  .avatar-btn:hover { border-color: var(--site-fg-muted); }
-  /* Invisible hit-area extension: 32px visual, 44px touch target.
-     (Clipping lives on the img so this pseudo-element isn't cut off.) */
-  .avatar-btn::after {
-    content: "";
-    position: absolute;
-    inset: -7px; /* padding box + 1px border: -7 yields 44px on the 32px avatar */
-  }
-  .avatar-btn img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
+  .face span {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
     border-radius: 50%;
+    background: var(--river);
+    color: var(--river-fg);
+    font-weight: 700;
   }
   .menu {
     position: absolute;
     top: calc(100% + 0.5rem);
     right: 0;
-    min-width: 12rem;
-    background: var(--site-bg);
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
-    list-style: none;
-    padding: 0.4rem;
-    margin: 0;
     z-index: 20;
+    width: max-content;
+    min-width: 13rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.5rem;
+    border: 1px solid var(--site-border);
+    border-radius: var(--radius-lg);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-md);
   }
-  .menu li { margin: 0; }
-  .menu .email {
-    padding: 0.4rem 0.6rem 0.6rem;
-    font-size: 0.8rem;
-    color: var(--site-fg-muted);
-    word-break: break-all;
-  }
-  .menu .divider {
-    height: 1px;
-    background: var(--site-border);
-    margin: 0.25rem 0;
-  }
-  .menu a, .menu button {
-    display: block;
+  .menu p { margin: 0; padding: 0.4rem 0.75rem 0.6rem; font-size: 0.9rem; color: var(--site-fg-muted); overflow-wrap: anywhere; }
+  .menu a,
+  .menu button {
+    display: flex;
+    align-items: center;
     width: 100%;
-    text-align: left;
-    padding: 0.45rem 0.6rem;
-    border-radius: var(--radius-sm);
-    color: var(--site-fg);
-    text-decoration: none;
-    font-size: 0.9rem;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: var(--radius-md);
     background: none;
-    border: none;
+    color: var(--site-fg);
+    text-align: left;
+    text-decoration: none;
     cursor: pointer;
-    font: inherit;
   }
-  .menu a:hover, .menu button:hover { background: var(--site-surface); }
+  .menu a:hover,
+  .menu button:hover { background: var(--site-surface); }
 </style>

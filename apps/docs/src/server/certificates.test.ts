@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { makeTestDb, type TestDb } from '../../tests/support/d1';
 import { user as userTbl, lessonView } from './schema';
-import { getCompletedLessonDates, certScope, type CertLesson } from './certificates';
+import { finishedOn, getCompletedLessonDates } from './certificates';
 
 let db: TestDb;
 const USER = 'u-cert';
@@ -46,39 +46,20 @@ describe('getCompletedLessonDates', () => {
   });
 });
 
-describe('certScope', () => {
-  const lessons: CertLesson[] = [
-    { slug: 'l1', title: 'One' },
-    { slug: 'l2', title: 'Two' },
-  ];
+const [a, b] = [{ slug: 'a' }, { slug: 'b' }];
+const [early, late] = [new Date('2026-01-02'), new Date('2026-03-04')];
 
-  it('returns null when the scope has no lessons', () => {
-    expect(certScope({ scope: 'm', name: 'M', lessons: [], completed: new Map() })).toBeNull();
+describe('finishedOn', () => {
+  it('is the day the last lesson was finished, whatever the order', () => {
+    expect(finishedOn([a, b], new Map([['a', late], ['b', early]]))).toEqual(late);
   });
-
-  it('returns null when any lesson is unfinished', () => {
-    const completed = new Map([['l1', new Date()]]);
-    expect(certScope({ scope: 'm', name: 'M', lessons, completed })).toBeNull();
+  it('is null while a lesson is missing', () => {
+    expect(finishedOn([a, b], new Map([['a', early]]))).toBeNull();
   });
-
-  it('returns the scope when every lesson is completed', () => {
-    const completed = new Map([
-      ['l1', new Date('2026-01-01T00:00:00Z')],
-      ['l2', new Date('2026-01-05T00:00:00Z')],
-    ]);
-    const cert = certScope({ scope: 'm5', name: 'Calculus', lessons, completed });
-    expect(cert).not.toBeNull();
-    expect(cert!.scope).toBe('m5');
-    expect(cert!.name).toBe('Calculus');
-    expect(cert!.lessons).toHaveLength(2);
+  it('is null for nothing at all, so an empty module has no certificate', () => {
+    expect(finishedOn([], new Map())).toBeNull();
   });
-
-  it('stamps completedAt with the latest lesson completion', () => {
-    const completed = new Map([
-      ['l1', new Date('2026-01-05T00:00:00Z')],
-      ['l2', new Date('2026-01-01T00:00:00Z')],
-    ]);
-    const cert = certScope({ scope: 'm', name: 'M', lessons, completed });
-    expect(cert!.completedAt.toISOString()).toBe('2026-01-05T00:00:00.000Z');
+  it('ignores lessons from elsewhere', () => {
+    expect(finishedOn([a], new Map([['a', early], ['z', late]]))).toEqual(early);
   });
 });

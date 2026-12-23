@@ -1,13 +1,15 @@
-import { dropTemplate, accountDeletedTemplate } from './email-templates';
+import { dropTemplate, resetTemplate, resetText } from './email-templates';
 
-const RESEND_URL = 'https://api.resend.com/emails';
-const FROM = 'Tinker <hello@learntinker.com>';
+const RESEND_URL = 'https://api.resend.com';
+const DOMAIN = 'learntinker.com';
+const FROM = `Tinker <hello@${DOMAIN}>`;
 
 interface ResendPayload {
   from: string;
   to: string[];
   subject: string;
   html: string;
+  text?: string;
   headers?: Record<string, string>;
 }
 
@@ -27,7 +29,7 @@ export class ResendError extends Error {
 }
 
 async function postResend(apiKey: string, payload: ResendPayload): Promise<{ id: string }> {
-  const res = await fetch(RESEND_URL, {
+  const res = await fetch(`${RESEND_URL}/emails`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -61,14 +63,33 @@ export async function sendDropEmail(
   });
 }
 
-export async function sendAccountDeletedEmail(apiKey: string, to: string) {
-  return postResend(apiKey, {
-    from: FROM,
-    to: [to],
-    subject: 'Your Tinker account has been deleted',
-    html: accountDeletedTemplate(),
-  });
+export const sendPasswordReset = (apiKey: string, to: string, link: string) =>
+  postResend(apiKey, { from: FROM, to: [to], subject: 'Reset your Tinker password', html: resetTemplate(link), text: resetText(link) });
+
+const MINUTE = 60_000;
+let known: { ready: boolean; until: number } | null = null;
+
+/**
+ * Whether Resend will send for our domain. It refuses until the domain has been
+ * added and its DNS records are in place, so "Forgot your password?" stays off
+ * the page until then and turns up by itself afterwards.
+ */
+export async function canSendEmail(apiKey: string | undefined, now = Date.now()): Promise<boolean> {
+  if (!apiKey) return false;
+  if (known && now < known.until) return known.ready;
+  let ready = false;
+  try {
+    const res = await fetch(`${RESEND_URL}/domains`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(2000) });
+    const { data = [] } = res.ok ? ((await res.json()) as { data?: { name: string; status: string }[] }) : {};
+    ready = data.some((d) => d.name === DOMAIN && d.status === 'verified');
+  } catch {
+    /* Resend is down or slow, so nothing would be sent anyway */
+  }
+  known = { ready, until: now + (ready ? 60 : 5) * MINUTE };
+  return ready;
 }
+/** For tests. */
+export const forgetCanSendEmail = () => void (known = null);
 
 // HMAC-signed unsubscribe tokens. Lets us verify "this is the same user we
 // signed for" without a DB lookup on every unsubscribe click.

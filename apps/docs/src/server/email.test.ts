@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  sendDropEmail,
-  signUnsubscribeToken,
-  verifyUnsubscribeToken,
-} from './email';
+import { canSendEmail, forgetCanSendEmail, sendDropEmail, sendPasswordReset, signUnsubscribeToken, verifyUnsubscribeToken } from './email';
 
 const fetchMock = vi.fn();
 
@@ -20,6 +16,52 @@ describe('sendDropEmail', () => {
     const body = JSON.parse(init.body as string);
     expect(body.headers['List-Unsubscribe']).toBe('<https://x/unsub?token=t>');
     expect(body.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+  });
+});
+
+describe('sendPasswordReset', () => {
+  it('sends the link as HTML and as plain text', async () => {
+    const link = 'https://learntinker.com/auth?mode=reset&token=abc';
+    await sendPasswordReset('re_test', 'a@b.co', link);
+    const [url, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init.body as string);
+    expect(url).toBe('https://api.resend.com/emails');
+    expect(body.to).toEqual(['a@b.co']);
+    expect(body.text).toContain(link);
+    expect(body.html).toContain('href="https://learntinker.com/auth?mode=reset&amp;token=abc"');
+  });
+});
+
+describe('canSendEmail', () => {
+  beforeEach(forgetCanSendEmail);
+  const domains = (data: unknown, status = 200) => fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data }), { status }));
+
+  it.each([
+    ['our domain is verified', [{ name: 'learntinker.com', status: 'verified' }], 200, true],
+    ['our domain is still waiting for DNS', [{ name: 'learntinker.com', status: 'pending' }], 200, false],
+    ['only another domain is verified', [{ name: 'example.com', status: 'verified' }], 200, false],
+    ['the key is refused', [], 401, false],
+  ])('when %s', async (_name, data, status, expected) => {
+    domains(data, status);
+    expect(await canSendEmail('re_test')).toBe(expected);
+  });
+
+  it('is false without a key, and when Resend cannot be reached', async () => {
+    expect(await canSendEmail(undefined)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockRejectedValue(new TypeError('network'));
+    expect(await canSendEmail('re_test')).toBe(false);
+  });
+
+  it('asks again after five minutes while the answer is no, and hourly once it is yes', async () => {
+    domains([]);
+    await canSendEmail('re_test', 0);
+    await canSendEmail('re_test', 4 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    domains([{ name: 'learntinker.com', status: 'verified' }]);
+    expect(await canSendEmail('re_test', 5 * 60_000)).toBe(true);
+    await canSendEmail('re_test', 64 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

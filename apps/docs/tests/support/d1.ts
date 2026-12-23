@@ -32,3 +32,33 @@ export function makeTestDb(): TestDb {
   }
   return { client, sqlite, close: () => sqlite.close() };
 }
+
+/** The parts of Cloudflare's D1 that drizzle uses, on top of the same in-memory database. */
+export function asD1({ sqlite }: TestDb): D1Database {
+  const prepare = (sql: string, args: unknown[] = []) => {
+    const statement = () => sqlite.prepare(sql);
+    const run = async () => {
+      const s = statement();
+      if (s.reader) return { success: true, results: s.all(...args), meta: {} };
+      const { changes, lastInsertRowid } = s.run(...args);
+      return { success: true, results: [], meta: { changes, last_row_id: Number(lastInsertRowid) } };
+    };
+    return {
+      bind: (...bound: unknown[]) => prepare(sql, bound.map((x) => (typeof x === 'boolean' ? Number(x) : x))),
+      run,
+      all: run,
+      first: async () => statement().get(...args) ?? null,
+      raw: async () => {
+        const s = statement();
+        if (s.reader) return s.raw().all(...args);
+        s.run(...args);
+        return [];
+      },
+    };
+  };
+  const d1 = {
+    prepare: (sql: string) => prepare(sql),
+    batch: (statements: { all: () => Promise<unknown> }[]) => Promise.all(statements.map((s) => s.all())),
+  };
+  return d1 as unknown as D1Database;
+}

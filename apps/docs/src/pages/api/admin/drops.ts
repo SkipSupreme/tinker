@@ -99,7 +99,7 @@ export const POST: APIRoute = async ({ request }) => {
   for (const recipient of audience) {
     try {
       const token = await signUnsubscribeToken(recipient.userId, env.UNSUBSCRIBE_HMAC_SECRET);
-      const unsubUrl = `${env.PUBLIC_SITE_URL}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+      const unsubUrl = `${env.PUBLIC_SITE_URL}/unsubscribe?token=${encodeURIComponent(token)}`;
       await sendDropEmail(
         env.RESEND_API_KEY,
         recipient.email,

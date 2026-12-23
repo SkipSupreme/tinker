@@ -1,31 +1,27 @@
-// Email clients don't honor CSS variables, so we keep the brand-light palette
-// inlined here. Light values are derived from `apps/docs/src/styles/global.css`
-// (--site-bg, --site-fg, --site-fg-muted, --site-border) plus a few darker
-// muted shades that read on every major email client. If the brand color
-// shifts, update this block and DESIGN.md notes the parity.
-const COLORS = {
-  fg: '#17181a', // body text: matches --site-fg
-  fgMuted: '#585a60', // disclaimers: matches --site-fg-muted
-  fgQuiet: '#888888', // footer text
-  border: '#e4e4e0', // hairline: matches --site-border
-  bg: '#fdfdfc', // body bg: matches --site-bg
-  cta: '#17181a', // dark button (high contrast on light email canvas)
-  ctaFg: '#fdfdfc',
-} as const;
+// Email programs ignore CSS variables, so these repeat the light values from
+// global.css: --site-fg, --site-fg-muted, --site-border, --cta and --cta-fg.
+const COLORS = { fg: '#17181a', muted: '#56636a', border: '#dce5e7', cta: '#22c55e', ctaFg: '#0a1a10' } as const;
 
-const BODY_STYLE =
-  `font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:auto;padding:24px;color:${COLORS.fg}`;
+const page = (body: string) => `<!doctype html>
+<html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;font-size:16px;line-height:1.6;max-width:560px;margin:auto;padding:24px;color:${COLORS.fg}">
+${body}
+</body></html>`;
 
-export const dropTemplate = ({ bodyHtml, unsubUrl }: { bodyHtml: string; unsubUrl: string }) => `<!doctype html>
-<html><body style="${BODY_STYLE}">
-${bodyHtml}
+/** `bodyHtml` must already be safe to send. */
+export const dropTemplate = ({ bodyHtml, unsubUrl }: { bodyHtml: string; unsubUrl: string }) =>
+  page(`${bodyHtml}
 <hr style="margin:32px 0;border:none;border-top:1px solid ${COLORS.border}">
-<p style="color:${COLORS.fgQuiet};font-size:12px">You're getting this because you opted into Tinker module-launch emails. <a href="${unsubUrl}" style="color:${COLORS.fgQuiet}">Unsubscribe</a>.</p>
-</body></html>`;
+<p style="color:${COLORS.muted};font-size:13px">You asked Tinker to email you about new things. <a href="${unsubUrl}" style="color:${COLORS.muted}">Unsubscribe</a></p>`);
 
-export const accountDeletedTemplate = () => `<!doctype html>
-<html><body style="${BODY_STYLE}">
-<h2 style="margin:0 0 16px">Your Tinker account has been deleted.</h2>
-<p>This is confirmation that your account, progress, bookmarks, and notes have been removed. Your email has been anonymized and will no longer receive any messages from Tinker.</p>
-<p>If this wasn't you, reply to this email immediately.</p>
-</body></html>`;
+export const resetTemplate = (link: string) =>
+  page(`<p>Someone asked to reset the password for this address on Tinker. If that was you, pick a new one here.</p>
+<p style="margin:28px 0"><a href="${link.replaceAll('&', '&amp;')}" style="display:inline-block;padding:12px 24px;border-radius:999px;background:${COLORS.cta};color:${COLORS.ctaFg};font-weight:700;text-decoration:none">Pick a new password</a></p>
+<p>The link works once, for the next hour.</p>
+<p style="color:${COLORS.muted}">If it wasn't you, you can ignore this. Your password has not changed.</p>`);
+
+export const resetText = (link: string) => `Someone asked to reset the password for this address on Tinker. If that was you, pick a new one here:
+
+${link}
+
+The link works once, for the next hour. If it wasn't you, you can ignore this. Your password has not changed.
+`;

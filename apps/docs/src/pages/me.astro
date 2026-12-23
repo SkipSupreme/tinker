@@ -1,238 +1,175 @@
 ---
 export const prerender = false;
 import { eq } from 'drizzle-orm';
-import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
-import { createAuth, getSession } from '../server/auth';
-import { getDb } from '../server/db';
-import { userProfile } from '../server/schema';
-import { getEnv } from '../server/env';
+import ChangePassword from '../components/auth/ChangePassword.svelte';
+import { loadCourse } from '../lib/course';
+import { finishedOn, getCompletedLessonDates } from '../server/certificates';
 import { requireSameOrigin } from '../server/middleware';
-import { countRetainedSkills } from '../server/steps';
-import { getCompletedLessonDates, certScope } from '../server/certificates';
+import { openPage } from '../server/page';
+import { userProfile } from '../server/schema';
+import { countRetainedSkills, getDueQuestions } from '../server/steps';
 
-const env = getEnv();
-const auth = createAuth({
-  DB: env.DB,
-  BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-  PUBLIC_SITE_URL: env.PUBLIC_SITE_URL,
-});
-
-const session = await getSession(auth, Astro.request.headers);
-if (!session) return Astro.redirect('/signin');
-
-const db = getDb(env.DB);
+const page = await openPage(Astro);
+if ('signIn' in page) return page.signIn;
+const { db, env, user } = page;
 
 if (Astro.request.method === 'POST') {
-  const csrf = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
-  if (csrf) return csrf;
+  const refused = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
+  if (refused) return refused;
   const form = await Astro.request.formData();
-  const optIn = form.get('marketing_opt_in') === 'on';
-  await db
-    .update(userProfile)
-    .set({ marketingOptIn: optIn })
-    .where(eq(userProfile.userId, session.user.id));
+  const settings = { displayName: String(form.get('name') ?? '').trim().slice(0, 80) || null, marketingOptIn: form.has('news') };
+  await db.insert(userProfile).values({ userId: user.id, ...settings }).onConflictDoUpdate({ target: userProfile.userId, set: settings });
+  // Going back to a GET means a reload does not send the form again.
+  return Astro.redirect('/me?saved=1#settings', 303);
 }
 
-const profile = await db
-  .select()
-  .from(userProfile)
-  .where(eq(userProfile.userId, session.user.id))
-  .get();
-
-// Mastery framing (Phase G): skills currently retained, FSRS retrievability
-// >= 0.9. Counts across every module, so it's the whole-course signal.
-const retained = await countRetainedSkills(db, session.user.id);
-
-// Phase K: a quiet "Print certificate" link per fully-completed module, plus
-// the whole course if every module is done. Completion is all-or-nothing,
-// derived from lesson_view.completedAt — see server/certificates.ts.
-const completedDates = await getCompletedLessonDates(db, session.user.id);
-const allLessons = await getCollection('lessons', (l) => !l.data.draft);
-const modules = (await getCollection('modules', (m) => !m.data.draft)).sort(
-  (a, b) => a.data.order - b.data.order,
-);
-const moduleCerts = modules.flatMap((m) => {
-  const lessons = allLessons
-    .filter((l) => l.data.module === m.id)
-    .map((l) => ({ slug: l.id, title: l.data.title }));
-  const cert = certScope({ scope: m.id, name: m.data.title, lessons, completed: completedDates });
-  return cert ? [{ scope: m.id, name: m.data.title }] : [];
-});
-const courseDone =
-  modules.length > 0 &&
-  certScope({
-    scope: 'all',
-    name: 'all',
-    lessons: allLessons.map((l) => ({ slug: l.id, title: l.data.title })),
-    completed: completedDates,
-  }) !== null;
+const [course, completed, retained, due, profile] = await Promise.all([
+  loadCourse(),
+  getCompletedLessonDates(db, user.id),
+  countRetainedSkills(db, user.id),
+  getDueQuestions(db, user.id),
+  db.select().from(userProfile).where(eq(userProfile.userId, user.id)).get(),
+]);
+const finished = course.lessons.filter((l) => completed.has(l.slug)).length;
+const certificates = [
+  { scope: 'all', name: 'The whole course', lessons: course.lessons },
+  ...course.modules.map((m) => ({ scope: m.id, name: m.title, lessons: m.lessons })),
+].filter((c) => finishedOn(c.lessons, completed));
 ---
 
-<Base title="Account">
-  <section class="me">
-    <h1>Account</h1>
-    <dl class="info">
-      <dt>Email</dt>
-      <dd>{session.user.email}</dd>
-      {session.user.name ? (
-        <>
-          <dt>Name</dt>
-          <dd>{session.user.name}</dd>
-        </>
-      ) : null}
-    </dl>
+<Base title="Your account">
+  <div class="me">
+    <header>
+      <h1>Your account</h1>
+      <p>{user.email}</p>
+    </header>
 
-    <section class="block">
-      <h2>Mastery</h2>
-      <p class="retained"><strong>{retained}</strong> {retained === 1 ? 'skill' : 'skills'} retained</p>
-      <p class="retained-sub">
-        {retained > 0
-          ? 'Concepts you’d recall right now with at least 90% confidence.'
-          : 'Concepts land here once you’ve reviewed them and they’ve stuck.'}
-        {' '}Keep them warm at <a href="/review">review</a>.
+    <section>
+      <h2>Progress</h2>
+      <p>
+        {finished === 0 ? 'No lessons finished yet.' : `${finished} of ${course.lessons.length} lessons finished.`}
+        {retained > 0 && ` If we asked you today, you would probably remember ${retained === 1 ? 'one answer' : `${retained} answers`}.`}
+      </p>
+      <p class="links">
+        <a class="button plain" href="/lessons">Go to the course</a>
+        {due.length > 0 && <a class="button plain" href="/review">{due.length === 1 ? 'Review one question' : `Review ${due.length} questions`}</a>}
       </p>
     </section>
 
-    {moduleCerts.length > 0 && (
-      <section class="block">
-        <h2>Certificates</h2>
-        <ul class="certs">
-          {courseDone && (
-            <li>
-              <span>The whole course</span>
-              <a href="/me/certificate/all/">Print certificate</a>
-            </li>
-          )}
-          {moduleCerts.map((c) => (
-            <li>
-              <span>{c.name}</span>
-              <a href={`/me/certificate/${c.scope}/`}>Print certificate</a>
-            </li>
-          ))}
-        </ul>
-      </section>
-    )}
+    {
+      certificates.length > 0 && (
+        <section>
+          <h2>Certificates</h2>
+          <ul>
+            {certificates.map((c) => (
+              <li>
+                <a href={`/me/certificate/${c.scope}/`}>{c.name}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
 
-    <form method="POST" class="block">
-      <h2>Email preferences</h2>
-      <label class="opt-in">
-        <input type="checkbox" name="marketing_opt_in" value="on" checked={profile?.marketingOptIn ?? false} />
-        <span>Email me when new modules drop.</span>
-      </label>
-      <button type="submit">Save preferences</button>
-    </form>
-
-    <section class="block danger">
-      <h2>Delete account</h2>
-      <p>Permanently delete your account and all progress. This cannot be undone.</p>
-      <button type="button" id="delete-account">Delete my account</button>
+    <section id="settings">
+      <h2>Settings</h2>
+      <form method="POST">
+        <label class="field">
+          <span>Name on certificates</span>
+          <input type="text" name="name" maxlength="80" autocomplete="name" value={profile?.displayName ?? user.name ?? ''} />
+        </label>
+        <label class="check"><input type="checkbox" name="news" checked={profile?.marketingOptIn ?? false} /> Email me when there is a new course.</label>
+        <div class="end">
+          <button class="button plain">Save</button>
+          <span role="status">{Astro.url.searchParams.has('saved') && 'Saved.'}</span>
+        </div>
+      </form>
     </section>
-  </section>
+
+    <section>
+      <h2>Password</h2>
+      <ChangePassword client:visible />
+    </section>
+
+    <section>
+      <h2>Delete your account</h2>
+      <p>This removes your progress, notes and saved lessons for good.</p>
+      <button type="button" class="button plain" data-delete>Delete my account</button>
+    </section>
+  </div>
+
+  <dialog aria-labelledby="delete-title" data-dialog>
+    <h2 id="delete-title">Delete your account?</h2>
+    <p>Your progress, notes and saved lessons go with it. There is no way to get them back.</p>
+    <p class="failed" role="alert" data-failed></p>
+    <div class="end">
+      <button type="button" class="button plain" data-keep>Keep it</button>
+      <button type="button" class="button danger" data-really>Delete it</button>
+    </div>
+  </dialog>
 </Base>
 
-<script is:inline>
-  document.getElementById('delete-account')?.addEventListener('click', async () => {
-    if (!confirm('This permanently deletes your account, progress, bookmarks, and notes. Continue?')) return;
-    const res = await fetch('/api/me', {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    });
-    if (res.status === 204) {
-      location.href = '/';
-    } else {
-      alert('Could not delete account. Try signing out and back in, then retry.');
+<script>
+  import { forgetSignedIn } from '../lib/auth-state';
+
+  const dialog = document.querySelector<HTMLDialogElement>('[data-dialog]')!;
+  const failed = dialog.querySelector<HTMLElement>('[data-failed]')!;
+  const really = dialog.querySelector<HTMLButtonElement>('[data-really]')!;
+  document.querySelector('[data-delete]')!.addEventListener('click', () => {
+    failed.textContent = '';
+    dialog.showModal();
+  });
+  dialog.querySelector('[data-keep]')!.addEventListener('click', () => dialog.close());
+  really.addEventListener('click', async () => {
+    really.disabled = true;
+    const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
+    if (res?.ok) {
+      forgetSignedIn();
+      location.assign('/');
+      return;
     }
+    really.disabled = false;
+    failed.textContent = "That didn't work, and nothing was deleted. Try again in a minute.";
   });
 </script>
 
 <style>
-  .me {
-    max-width: 640px;
-    margin: 3rem auto;
-    padding: 0 1.5rem;
+  .me { max-width: 40rem; }
+  h1 { margin: 0 0 0.25rem; font-weight: 700; }
+  header p { margin: 0; color: var(--site-fg-muted); overflow-wrap: anywhere; }
+  section { margin-top: 2.5rem; padding-top: 1.75rem; border-top: 1px solid var(--site-border); }
+  section { scroll-margin-top: calc(var(--nav-height) + 1rem); }
+  h2 { margin: 0 0 0.75rem; font-size: 1.35rem; }
+  .links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0 0; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+  form { display: grid; gap: 1rem; max-width: 24rem; }
+  .field { display: grid; gap: 0.35rem; font-weight: 600; }
+  .field input {
+    min-height: 48px;
+    padding: 0 0.9rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
+    color: var(--site-fg);
+    font-weight: 400;
   }
-  h1 {
-    font-family: var(--font-display);
-    font-size: 2rem;
-    margin: 0 0 1.5rem;
-  }
-  h2 {
-    font-size: 1.1rem;
-    margin: 0 0 0.75rem;
-  }
-  .info {
-    display: grid;
-    grid-template-columns: 8rem 1fr;
-    gap: 0.5rem 1rem;
-    margin: 0 0 2rem;
-  }
-  .info dt { color: var(--site-fg-muted); font-size: 0.9rem; }
-  .info dd { margin: 0; }
-  .retained {
-    margin: 0 0 0.35rem;
-    font-family: var(--font-game);
-    font-variant-numeric: tabular-nums;
-    font-size: 1.1rem;
-  }
-  .retained strong {
-    font-weight: 700;
-    font-size: 1.5rem;
-  }
-  .retained-sub {
-    margin: 0;
-    color: var(--site-fg-muted);
-    font-size: 0.9rem;
-    line-height: 1.5;
-  }
-  .retained-sub a { color: var(--site-fg); }
-  .certs { list-style: none; padding: 0; margin: 0; }
-  .certs li {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 1rem;
-    padding: 0.5rem 0;
-    border-bottom: 1px solid var(--site-border);
-  }
-  .certs li:last-child { border-bottom: none; }
-  .certs li span { font-size: 0.95rem; }
-  .certs li a {
-    color: var(--site-fg-muted);
-    font-size: 0.85rem;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-  .certs li a:hover { color: var(--site-fg); text-decoration: underline; }
-  .block {
-    padding: 1.5rem;
+  .check { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; }
+  .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--river); }
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+
+  dialog {
+    width: min(28rem, calc(100vw - 2rem));
+    padding: 1.75rem;
     border: 1px solid var(--site-border);
-    border-radius: var(--radius-md);
-    margin-bottom: 1rem;
-    background: var(--site-bg);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    box-shadow: var(--shadow-xl);
   }
-  .block.danger {
-    border-color: color-mix(in srgb, var(--site-error) 30%, var(--site-border));
-  }
-  .opt-in { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; }
-  .opt-in input { margin-top: 0.3rem; }
-  form button {
-    padding: 0.6rem 1.2rem;
-    background: var(--site-fg);
-    color: var(--site-bg);
-    border: none;
-    border-radius: var(--radius-md);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .danger button {
-    padding: 0.6rem 1.2rem;
-    background: transparent;
-    color: var(--site-error);
-    border: 1px solid var(--site-error);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .danger button:hover { background: var(--site-error); color: var(--site-bg); }
+  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+  .danger { --face: var(--site-error); --words: var(--site-bg); --edge: var(--site-error); }
+  .failed { margin: 0 0 1rem; color: var(--site-error); }
+  .failed:empty { display: none; }
 </style>

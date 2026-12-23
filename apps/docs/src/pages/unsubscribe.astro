@@ -1,0 +1,55 @@
+---
+/**
+ * Where the link under every newsletter goes. Opening it changes nothing,
+ * because mail scanners open every link. The button does, and so does the
+ * "Unsubscribe" button in Gmail and others, which posts here (RFC 8058).
+ */
+export const prerender = false;
+import { eq } from 'drizzle-orm';
+import Base from '../layouts/Base.astro';
+import { getDb } from '../server/db';
+import { verifyUnsubscribeToken } from '../server/email';
+import { getEnv } from '../server/env';
+import { userProfile } from '../server/schema';
+
+const env = getEnv();
+const userId = await verifyUnsubscribeToken(Astro.url.searchParams.get('token') ?? '', env.UNSUBSCRIBE_HMAC_SECRET ?? '');
+const done = userId !== null && Astro.request.method === 'POST';
+if (done) await getDb(env.DB).update(userProfile).set({ marketingOptIn: false }).where(eq(userProfile.userId, userId));
+if (userId === null) Astro.response.status = 400;
+---
+
+<Base title="Unsubscribe" noindex>
+  <section>
+    {
+      userId === null ? (
+        <>
+          <h1>This link has expired.</h1>
+          <p>
+            You can turn the emails off <a href="/me#settings">in your account</a>.
+          </p>
+        </>
+      ) : done ? (
+        <>
+          <h1>You're off the list.</h1>
+          <p>
+            Your account is still there. If you change your mind, turn the emails back on <a href="/me#settings">in your account</a>.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1>Stop the emails about new courses?</h1>
+          <form method="POST">
+            <button class="button go">Stop them</button>
+          </form>
+        </>
+      )
+    }
+  </section>
+</Base>
+
+<style>
+  section { max-width: 34rem; margin: clamp(0rem, 8vh, 5rem) auto; }
+  h1 { font-weight: 700; }
+  p { font-size: 1.125rem; }
+</style>

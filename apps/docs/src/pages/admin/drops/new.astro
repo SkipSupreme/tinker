@@ -1,116 +1,80 @@
 ---
 export const prerender = false;
+import { count, eq } from 'drizzle-orm';
 import Base from '../../../layouts/Base.astro';
 import { requireAdmin } from '../../../server/admin';
 import { getEnv } from '../../../server/env';
+import { userProfile } from '../../../server/schema';
 
 const env = getEnv();
-const guard = await requireAdmin(Astro.request, {
-  DB: env.DB,
-  BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-  PUBLIC_SITE_URL: env.PUBLIC_SITE_URL,
-});
+const guard = await requireAdmin(Astro.request, env);
 if (!guard.ok) return guard.response;
+const { db } = guard;
+
+const [{ readers }] = await db.select({ readers: count() }).from(userProfile).where(eq(userProfile.marketingOptIn, true));
+const everyone = readers === 1 ? 'one person' : `${readers} people`;
 ---
 
-<Base title="Admin · new drop">
-  <section class="composer">
-    <h1>New module-launch email</h1>
-    <p class="lede">Compose, preview, send a test to yourself, then send to all opted-in users.</p>
-    <form id="drop-form">
-      <label>
-        <span>Subject</span>
-        <input name="subject" type="text" required maxlength="200" placeholder="New: The Chain Rule" />
-      </label>
-      <label>
-        <span>Body (HTML)</span>
-        <textarea name="body" rows="14" required placeholder="<p>This week we shipped…</p>"></textarea>
-      </label>
-      <label class="row">
-        <span>Lesson slug (optional)</span>
-        <input name="lesson_slug" type="text" maxlength="200" placeholder="the-chain-rule" />
-      </label>
-
-      <div class="actions">
-        <button type="button" id="send-test">Send test to me</button>
-        <button type="button" id="send-all" class="primary">Send to all opted-in</button>
-      </div>
-      <p id="status" class="status" aria-live="polite"></p>
-    </form>
-  </section>
+<Base title="Write an email" noindex>
+  <p><a href="/admin">Admin</a></p>
+  <h1>Write an email</h1>
+  <p>It goes to {everyone} who asked to hear about new courses. Send it to yourself first. An unsubscribe link is added at the bottom.</p>
+  <form method="post" data-form>
+    <label>Subject <input name="subject" type="text" required maxlength="200" /></label>
+    <label>Body, as HTML <textarea name="body" rows="14" required placeholder="<p>There is a new course.</p>"></textarea></label>
+    <div class="end">
+      <button class="button plain" value="me">Send it to me</button>
+      <button class="button plain" value="all">Send it to {everyone}</button>
+    </div>
+    <p role="status" data-status></p>
+  </form>
 </Base>
 
-<script is:inline>
-  function payload(form, testOnly) {
-    const fd = new FormData(form);
-    return {
-      subject: String(fd.get('subject') || '').trim(),
-      body_html: String(fd.get('body') || '').trim(),
-      lesson_slug: String(fd.get('lesson_slug') || '').trim() || undefined,
-      test_only: !!testOnly,
-    };
-  }
-  async function send(testOnly) {
-    const form = document.getElementById('drop-form');
-    const status = document.getElementById('status');
-    const data = payload(form, testOnly);
-    if (!data.subject || !data.body_html) {
-      status.textContent = 'Subject and body are required.';
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-form]')!;
+  const status = form.querySelector<HTMLElement>('[data-status]')!;
+  const buttons = [...form.querySelectorAll('button')];
+  let armed = false;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const toAll = (e.submitter as HTMLButtonElement).value === 'all';
+    if (toAll && !armed) {
+      armed = true;
+      status.textContent = 'This cannot be unsent. Press it again to send it.';
       return;
     }
-    if (!testOnly && !confirm('Send to all opted-in users?')) return;
-    status.textContent = testOnly ? 'Sending test…' : 'Sending to opted-in users…';
+    armed = false;
+    const data = new FormData(form);
+    for (const b of buttons) b.disabled = true;
+    status.textContent = 'Sending';
     const res = await fetch('/api/admin/drops', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    const result = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      status.textContent = 'Error: ' + (result?.error?.message || res.status);
-      return;
-    }
-    status.textContent = `Sent ${result.sent_count} of ${result.target_count}. Drop id ${result.id}.`;
-    if (!testOnly) setTimeout(() => location.href = '/admin/drops/' + result.id, 1500);
-  }
-  document.getElementById('send-test')?.addEventListener('click', () => send(true));
-  document.getElementById('send-all')?.addEventListener('click', () => send(false));
+      body: JSON.stringify({ subject: data.get('subject'), body_html: data.get('body'), test_only: !toAll }),
+    }).catch(() => null);
+    const said = (await res?.json().catch(() => null)) as { sent_count?: number; target_count?: number; error?: { message: string }; failures?: string[] } | null;
+    status.textContent = res?.ok
+      ? `Delivered to ${said?.sent_count} of ${said?.target_count}. ${said?.failures?.join('. ') ?? ''}`
+      : `Not sent. ${said?.error?.message ?? 'No answer from the server.'}`;
+    for (const b of buttons) b.disabled = false;
+  });
+  form.addEventListener('input', () => (armed = false));
 </script>
 
 <style>
-  .composer { max-width: 720px; margin: 3rem auto; padding: 0 1.5rem; }
-  h1 { font-family: var(--font-display); font-size: 1.75rem; margin: 0 0 0.5rem; }
-  .lede { color: var(--site-fg-muted); margin: 0 0 2rem; }
-  form { display: flex; flex-direction: column; gap: 1rem; }
-  label { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; }
-  label.row { flex-direction: column; }
-  label span { color: var(--site-fg-muted); }
+  h1 { margin: 0.5rem 0; font-weight: 700; }
+  form { display: grid; gap: 1.1rem; max-width: 42rem; }
+  label { display: grid; gap: 0.35rem; font-weight: 600; }
   input, textarea {
-    padding: 0.6rem 0.75rem;
-    border: 1px solid var(--site-border);
+    padding: 0.7rem 0.9rem;
+    border: 1.5px solid var(--input-border);
     border-radius: var(--radius-md);
-    background: var(--site-bg);
+    background: var(--input-bg);
     color: var(--site-fg);
-    font-family: inherit;
-    font-size: 1rem;
+    font-weight: 400;
   }
   textarea { font-family: var(--font-mono); font-size: 0.9rem; }
-  .actions { display: flex; gap: 0.75rem; margin-top: 0.75rem; }
-  button {
-    padding: 0.6rem 1.1rem;
-    border: 1px solid var(--site-border);
-    border-radius: var(--radius-md);
-    background: var(--site-bg);
-    color: var(--site-fg);
-    cursor: pointer;
-    font: inherit;
-    font-weight: 500;
-  }
-  button.primary {
-    background: var(--site-fg);
-    color: var(--site-bg);
-    border-color: var(--site-fg);
-  }
-  .status { color: var(--site-fg-muted); font-size: 0.9rem; min-height: 1.2em; }
+  .end { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 </style>

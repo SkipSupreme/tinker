@@ -3,57 +3,49 @@ export const prerender = false;
 import { desc, eq } from 'drizzle-orm';
 import Base from '../../layouts/Base.astro';
 import { requireAdmin } from '../../server/admin';
-import { user as userTbl, userProfile } from '../../server/schema';
 import { getEnv } from '../../server/env';
+import { user as userTbl, userProfile } from '../../server/schema';
 
 const env = getEnv();
-const guard = await requireAdmin(Astro.request, {
-  DB: env.DB,
-  BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-  PUBLIC_SITE_URL: env.PUBLIC_SITE_URL,
-});
+const guard = await requireAdmin(Astro.request, env);
 if (!guard.ok) return guard.response;
+const { db } = guard;
 
-const rows = await guard.db
-  .select({
-    id: userTbl.id,
-    email: userTbl.email,
-    role: userTbl.role,
-    createdAt: userTbl.createdAt,
-    optIn: userProfile.marketingOptIn,
-  })
+const NEWEST = 200;
+const people = await db
+  .select({ email: userTbl.email, role: userTbl.role, joined: userTbl.createdAt, news: userProfile.marketingOptIn })
   .from(userTbl)
   .leftJoin(userProfile, eq(userProfile.userId, userTbl.id))
   .orderBy(desc(userTbl.createdAt))
-  .limit(200);
+  .limit(NEWEST);
 ---
 
-<Base title="Admin · users">
-  <section class="users">
-    <h1>Users <span class="count">({rows.length})</span></h1>
+<Base title="Accounts" noindex>
+  <p><a href="/admin">Admin</a></p>
+  <h1>Accounts</h1>
+  <p>{people.length === NEWEST ? `The newest ${NEWEST}.` : `All ${people.length}, newest first.`}</p>
+  <div class="table">
     <table>
       <thead>
-        <tr><th>Email</th><th>Role</th><th>Opt-in</th><th>Joined</th></tr>
+        <tr><th>Email</th><th>Joined</th><th>Wants emails</th><th>Admin</th></tr>
       </thead>
       <tbody>
-        {rows.map((r) => (
+        {people.map((p) => (
           <tr>
-            <td>{r.email}</td>
-            <td>{r.role}</td>
-            <td>{r.optIn ? '✓' : '-'}</td>
-            <td>{r.createdAt.toLocaleString()}</td>
+            <td>{p.email}</td>
+            <td>{p.joined.toLocaleDateString('en-US', { dateStyle: 'medium' })}</td>
+            <td>{p.news ? 'Yes' : 'No'}</td>
+            <td>{p.role === 'admin' && 'Yes'}</td>
           </tr>
         ))}
       </tbody>
     </table>
-  </section>
+  </div>
 </Base>
 
 <style>
-  .users { max-width: 900px; margin: 3rem auto; padding: 0 1.5rem; }
-  h1 { font-family: var(--font-display); font-size: 1.75rem; margin: 0 0 1.5rem; }
-  .count { color: var(--site-fg-muted); font-weight: 400; font-size: 1rem; }
+  h1 { margin: 0.5rem 0; font-weight: 700; }
+  .table { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--site-border); font-size: 0.9rem; }
-  th { color: var(--site-fg-muted); font-weight: 500; background: var(--site-surface); }
+  th, td { padding: 0.55rem 1rem 0.55rem 0; border-bottom: 1px solid var(--site-border); text-align: left; white-space: nowrap; }
 </style>
