@@ -7,5 +7,4 @@ summary: "Numbers as places on a line, what a fraction really is, and how to fin
 status: shipped
 prereqs: []
 conceptsCovered: [number-line, fractions, order-of-operations, variables, one-variable-equations]
-endgameConnection: Variables are the placeholders for model parameters; order of operations is the forward pass.
 ---

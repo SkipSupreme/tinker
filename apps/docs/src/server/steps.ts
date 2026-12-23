@@ -42,7 +42,7 @@ function readFsrsRow(row: FsrsRow): FsrsCardState {
 }
 
 /** Every name a question has had, with the one it has now first. */
-async function namesOf(db: DB, stepId: string): Promise<string[]> {
+export async function namesOf(db: DB, stepId: string): Promise<string[]> {
   const renamed = await db.select({ to: stepIdAlias.newStepId }).from(stepIdAlias).where(eq(stepIdAlias.oldStepId, stepId)).get();
   const current = renamed?.to ?? stepId;
   const old = await db.select({ from: stepIdAlias.oldStepId }).from(stepIdAlias).where(eq(stepIdAlias.newStepId, current));
@@ -65,7 +65,7 @@ const TRIES = 5;
  */
 export async function recordAnswer(db: DB, userId: string, input: AnswerInput, now: Date = new Date()): Promise<void> {
   const id = `${userId}:${input.id}`;
-  // A clock can be ahead, and nobody has answered anything tomorrow.
+  // Nobody has answered anything tomorrow.
   const at = new Date(Math.min(input.answeredAt.getTime(), now.getTime()));
   const names = await namesOf(db, input.stepId);
 

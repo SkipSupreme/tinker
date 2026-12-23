@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flattenParams, M18_CONFIG, readCheckpoint, seededInitWeights } from './engine';
-import { keepModel, savedModel, toFile } from './saved';
+import { fileName, keepModel, savedModel, toFile } from './saved';
 import { RECIPE, type RunLog } from './train';
 
 const files = new Map<string, Response>();
@@ -56,11 +56,31 @@ describe('the model in this browser', () => {
     }
   });
 
+  it('opens without its log when the log is damaged', async () => {
+    const record = new FormData();
+    record.set('file', fileOf('a'));
+    record.set('run', '{"recipe":');
+    files.set('/m18/mine', new Response(record));
+    expect(await read()).toEqual({ file: 'a', run: null });
+  });
+
   it('is still the old one, log and all, when there is no room for the new one', async () => {
     await keepModel(fileOf('a'), logOf('a'));
     isFull = true;
     expect(await keepModel(fileOf('b'), logOf('b'))).toBe(false);
     expect(await read()).toEqual({ file: 'a', run: logOf('a') });
+  });
+});
+
+describe('fileName', () => {
+  it.each([
+    ['hamlet', 'tinker-hamlet-2000.bin'],
+    ['to be, or not/to be', 'tinker-to-be-or-not-to-be-2000.bin'],
+    ['ハムレット', 'tinker-ハムレット-2000.bin'],
+    ['हैमलेट 2', 'tinker-हैमलेट-2-2000.bin'],
+    ['🦦', 'tinker-2000.bin'],
+  ])('names the file after the seed: %s', (seed, name) => {
+    expect(fileName(seed, 2000)).toBe(name);
   });
 });
 

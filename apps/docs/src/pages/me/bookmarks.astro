@@ -81,12 +81,12 @@ const written = course.lessons.flatMap((l) => notes.filter((n) => n.lessonSlug =
         return;
       }
       const row = button.closest('li')!;
-      const neighbour = row.nextElementSibling ?? row.previousElementSibling;
+      const neighbor = row.nextElementSibling ?? row.previousElementSibling;
       row.remove();
-      if (!neighbour) document.querySelector('[data-lessons]')!.remove();
+      if (!neighbor) document.querySelector('[data-lessons]')!.remove();
       document.querySelector<HTMLElement>('[data-empty]')!.hidden = !!document.querySelector('.saved section');
       // The button that had the keyboard is gone.
-      (neighbour?.querySelector<HTMLElement>('[data-remove]') ?? document.querySelector<HTMLElement>('h1')!).focus();
+      (neighbor?.querySelector<HTMLElement>('[data-remove]') ?? document.querySelector<HTMLElement>('h1')!).focus();
     });
   });
 </script>

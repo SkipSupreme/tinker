@@ -1,15 +1,17 @@
 /** The parts of a lesson page that need an account. */
 import { getSessionUser, onSession } from '../auth-state';
 import { play } from '../sound';
-import { ask } from '../sync';
+import { ask, flush } from '../sync';
 import { readyToReview } from '../words';
+import { drop, read, write } from '../work';
 
 /**
  * The learner's own one-sentence takeaway for the module. It shows above every
  * lesson in the module, and the last lesson has the box for writing it.
  */
 export function mountKeyIdea(root: HTMLElement): void {
-  const path = `/api/modules/${encodeURIComponent(root.dataset.moduleSlug!)}/key-idea`;
+  const module = root.dataset.moduleSlug!;
+  const path = `/api/modules/${encodeURIComponent(module)}/key-idea`;
   const shown = root.querySelector<HTMLElement>('[data-key-idea]')!;
   const form = root.querySelector<HTMLFormElement>('[data-key-idea-form]');
   const input = form?.querySelector('textarea');
@@ -17,7 +19,7 @@ export function mountKeyIdea(root: HTMLElement): void {
   const status = form?.querySelector<HTMLElement>('[role="status"]');
 
   let user: string | null = null;
-  /** What the account has. Null while we don't know, and then nobody gets an empty box that isn't empty. */
+  /** What they wrote. Null while we don't know, and then nobody gets an empty box that isn't empty. */
   let saved: string | null = null;
   let busy = false;
 
@@ -28,7 +30,7 @@ export function mountKeyIdea(root: HTMLElement): void {
     form.hidden = user === null;
     input.readOnly = busy || saved === null;
     button.textContent = saved === null && !busy ? 'Try again' : 'Save it';
-    button.disabled = busy || (saved !== null && ['', saved].includes(input.value.trim()));
+    button.disabled = busy || input.value.trim() === saved;
     status.textContent = says;
   }
 
@@ -38,22 +40,35 @@ export function mountKeyIdea(root: HTMLElement): void {
     const { status: code, said } = await ask(whose, 'GET', path);
     if (whose !== user) return;
     busy = false;
-    if (code === 200) saved = (said as { text: string }).text.trim();
+    const here = read('idea', module, whose);
+    // What hasn't reached the account is newer than what the account has.
+    if (here && (!here.sent || code !== 200)) saved = here.data;
+    else if (code === 200) saved = (said as { text: string }).text.trim();
+    if (here?.sent && code === 200) drop(here);
     if (input && saved !== null) input.value = saved;
-    render(code === 200 ? '' : "We couldn't get what you wrote here before.");
+    render(saved === null ? "What you wrote here before didn't load." : '');
   }
 
   async function save(whose: string, text: string) {
-    busy = true;
+    const before = saved;
+    write('idea', module, text, whose);
+    [busy, saved] = [true, text];
     render('Saving');
-    const { status: code } = await ask(whose, 'PUT', path, { text });
+    await flush();
     if (whose !== user) return;
     busy = false;
-    if (code === 200) {
-      saved = text;
-      play('tick');
-    }
-    render(code === 200 ? 'Saved. It will be at the top of these lessons from now on.' : "That didn't save. Check your connection and try again.");
+    const here = read('idea', module, whose);
+    if (!here) saved = before;
+    else play('tick');
+    render(
+      !here
+        ? "That didn't save. Reload the page and try again."
+        : !here.sent
+          ? "It's safe in this browser, and goes to your account when there's a connection."
+          : text
+            ? 'Saved. It will be at the top of these lessons from now on.'
+            : 'Removed.',
+    );
   }
 
   input?.addEventListener('input', () => render());

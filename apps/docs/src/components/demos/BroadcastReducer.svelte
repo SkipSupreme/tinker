@@ -40,7 +40,7 @@
     latest = null;
   }
 
-  // --- bias: up to 6 examples, 4 outputs. The numbers were picked so that no row and column add up to the same.
+  // --- bias: up to 6 examples, 4 outputs. With 4 examples, no box holds the same number both ways, so the wrong way shows.
   const ROWS = [[1, -2, 0, 3], [2, 1, -1, -3], [-1, 4, 2, 1], [3, 0, -1, -2], [1, -1, -2, 5], [-2, 1, 1, -4]];
   const WIDE = ROWS[0].length;
   let batch = $state(3);

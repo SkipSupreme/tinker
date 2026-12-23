@@ -25,7 +25,7 @@ export async function toFile(weights: Float32Array, { recipe, loss, stops }: Run
   });
 }
 
-export const fileName = (seed: string, steps: number): string => `tinker-${seed.replace(/[^\w-]+/g, '-')}-${steps}.bin`;
+export const fileName = (seed: string, steps: number): string => `${['tinker', ...(seed.match(/[\p{L}\p{M}\p{N}_]+/gu) ?? []), steps].join('-')}.bin`;
 
 /** False when this browser won't store it, as in some private windows. */
 export async function keepModel(file: Blob, run: RunLog | null): Promise<boolean> {
@@ -48,7 +48,16 @@ export async function savedModel(): Promise<Saved | null> {
     const record = await (await shelf.match(MINE))?.formData();
     const file = record?.get('file');
     const run = record?.get('run');
-    return file instanceof Blob ? { file: await file.arrayBuffer(), run: typeof run === 'string' ? JSON.parse(run) : null } : null;
+    return file instanceof Blob ? { file: await file.arrayBuffer(), run: readLog(run) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The log is only for the chart, so a model is still good without one. */
+function readLog(run: FormDataEntryValue | null | undefined): RunLog | null {
+  try {
+    return typeof run === 'string' ? (JSON.parse(run) as RunLog) : null;
   } catch {
     return null;
   }

@@ -68,7 +68,7 @@
 <div class="widget">
   <p class="try">
     {#if show === 'loss'}
-      The model has read <code>th</code>. Click the letter that comes next. Which numbers end up in the loss?
+      The model has read <code>th</code>. Pick the letter that comes next. Which numbers end up in the loss?
     {:else if show === 'softmax'}
       Drag the scores and make <code>tho</code> the favorite. Then add 1 to every score.
     {:else}

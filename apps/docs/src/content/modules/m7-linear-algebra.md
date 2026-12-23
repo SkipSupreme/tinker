@@ -7,5 +7,4 @@ summary: "Arrows, dot products, and matrices as machines that turn and stretch s
 status: shipped
 prereqs: [m2-algebra, m3-trigonometry]
 conceptsCovered: [vectors, dot-product, matrix-as-transformation, matrix-multiplication, determinant, eigenvectors, svd]
-endgameConnection: A transformer is `x @ W_q`, `x @ W_k`, `x @ W_v`, then dot products through softmax, then more matrix multiplies. Literally.
 ---

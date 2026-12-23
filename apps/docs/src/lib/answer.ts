@@ -3,8 +3,8 @@
  * the server both use this, so they can never disagree about an answer.
  *
  * It accepts 0.75, .75, 0,75, 3/4, (3/4), 1 1/2, 75%, 1,000, 1 000, -2, 1e-3,
- * 5×10^-3, π/2 and √3/2. It does no arithmetic: typing the question back
- * ("2 + 3 × 4") is not an answer to it.
+ * 5×10^-3, π/2, √3/2 and e². It does no arithmetic: typing the question back
+ * ("2 + 3 × 4", or "2^3") is not an answer to it.
  */
 export interface TypedNumber {
   /** 75% is 0.75. */
@@ -124,6 +124,7 @@ function plainNumber(s: Scanner): { value: number; decimals: number } | null {
 
   const power = (): number | null => {
     const sign = s.take('-', '+');
+    s.spaces();
     const digits = s.digits();
     return digits ? Number(`${sign === '-' ? '-' : ''}${digits}`) : null;
   };
@@ -140,10 +141,23 @@ function plainNumber(s: Scanner): { value: number; decimals: number } | null {
   return { value, decimals };
 }
 
-/** π, e, √3, sqrt(2) */
+const CONSTANTS: Record<string, number> = { π: Math.PI, pi: Math.PI, τ: 2 * Math.PI, tau: 2 * Math.PI, e: Math.E };
+
+/** What comes after a ^: 2, -1 or (1/2). */
+function exponent(s: Scanner): number | null {
+  const minus = s.take('-', '+') === '-';
+  const size = (brackets(s) ?? plainNumber(s))?.value ?? null;
+  return size === null ? null : minus ? -size : size;
+}
+
+/** π, e, e², √3, sqrt(2) */
 function symbol(s: Scanner): number | null {
-  const constant = s.take('π', 'pi', 'τ', 'tau', 'e');
-  if (constant) return constant === 'e' ? Math.E : constant === 'π' || constant === 'pi' ? Math.PI : 2 * Math.PI;
+  const constant = s.take(...Object.keys(CONSTANTS));
+  if (constant) {
+    if (!s.take('^', '**')) return CONSTANTS[constant];
+    const power = exponent(s);
+    return power === null ? null : CONSTANTS[constant] ** power;
+  }
   if (!s.take('√', 'sqrt')) return null;
   const open = s.take('(');
   const under = plainNumber(s)?.value ?? symbol(s);
@@ -159,12 +173,18 @@ function product(s: Scanner): { number: Part | null; constant: number | null } |
   return constant === null && (times || number === null) ? null : { number, constant };
 }
 
+function brackets(s: Scanner): Part | null {
+  const from = s.at;
+  const inside = s.take('(') ? signed(s) : null;
+  if (inside && s.take(')')) return inside;
+  s.at = from;
+  return null;
+}
+
 /** Anything in brackets, or a product. */
 function term(s: Scanner): Part | null {
-  if (s.take('(')) {
-    const inside = signed(s);
-    return inside && s.take(')') ? inside : null;
-  }
+  const inside = brackets(s);
+  if (inside) return inside;
   const found = product(s);
   if (!found) return null;
   const { number, constant } = found;

@@ -24,7 +24,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function look() {
-    const note = read('note', lessonSlug);
+    const note = user === null ? null : read('note', lessonSlug, user);
     [text, sent, empty] = [note?.data.text ?? '', note?.sent ?? true, note === null];
     if (sent) stuck = false;
   }
@@ -39,14 +39,14 @@
   });
 
   function type() {
-    typeNote(lessonSlug, text);
+    typeNote(user!, lessonSlug, text);
     clearTimeout(timer);
     timer = setTimeout(send, SEND_AFTER_MS);
   }
   async function send() {
     clearTimeout(timer);
     const arrived = await flush();
-    stuck = !arrived && !(read('note', lessonSlug)?.sent ?? true);
+    stuck = !arrived && user !== null && !(read('note', lessonSlug, user)?.sent ?? true);
   }
 
   /** Another device can have changed them since last time, so this asks every time they open. */
@@ -101,7 +101,7 @@
     <p role="status">
       {#if stuck}These are safe in this browser. They go to your account when there's a connection.
       {:else if load === 'loading' && empty}Getting your notes
-      {:else if load === 'failed'}We couldn't get the newest version. What you write is added to it.
+      {:else if load === 'failed'}The newest version didn't load. What you write is added to it.
         <button type="button" class="button quiet" onclick={() => user && get(user)}>Try again</button>
       {:else if sent && text}Saved
       {:else}They save as you type.{/if}

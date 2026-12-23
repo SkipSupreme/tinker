@@ -22,7 +22,7 @@ import AdamInternalsInspector from '../../components/demos/AdamInternalsInspecto
 <Step title="Two weights, one learning rate">
 <AdamInternalsInspector client:visible show="pair" />
 
-These slopes are real. We recorded them over the first 100 steps of training the model at the end of this course. One weight is in the space's row of the embedding table and the other is in Z's, and the space's slopes are about 13 times as big.
+These slopes are real. We recorded them over the first 100 steps of training the model at the end of this course. One weight is in the space's row of the embedding table and the other is in Z's, and this early on the space's slopes are about 13 times as big.
 
 With plain descent, any rate that gets Z's weight moving throws the other one off the chart. Nothing suits both. With Adam, anything from 0.0015 to 0.003 does.
 
@@ -80,7 +80,7 @@ A long step tells you nothing about how steep the ground is. It tells you that A
 
 Try the two memories. With the first one at 0, the steps jump around with every new slope. With the second at 0.999, Adam remembers the big slopes from the start for so long that the later steps come out smaller.
 
-A step can't get much longer than a learning rate, whatever the slopes do. With memories of 0.9 and 0.95, the ones your model uses, the most it can ever be is 1.17 learning rates. This is why the learning rates people use with Adam look so small. In plain descent the rate multiplies a slope, which can be any size. In Adam it's roughly the longest step you'll allow. A rate of 0.003 means that no weight moves much more than 0.003 at a time.
+With memories of 0.9 and 0.95, the ones your model uses, no step can ever be longer than 1.17 learning rates, whatever the slopes do. Other pairs can go further. Try 0.99 and 0.5 and you'll find a step of more than 5. This is why the learning rates people use with Adam look so small. In plain descent the rate multiplies a slope, which can be any size. In Adam it's roughly the longest step you'll allow. A rate of 0.003 means that no weight moves much more than 0.003 at a time.
 
 (The little hats on $m$ and $v$ are for the correction two steps from here.)
 </Step>

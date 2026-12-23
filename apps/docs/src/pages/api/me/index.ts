@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { ACCOUNT_HEADER } from '../../../lib/course-id';
 import { reason } from '../../../server/db';
 import { getEnv } from '../../../server/env';
@@ -32,7 +32,7 @@ export const DELETE: APIRoute = async ({ request }) => {
       db.update(emailDrop).set({ sentByUserId: null }).where(eq(emailDrop.sentByUserId, id)),
       // Reset links and the counts of the rate limiter have no foreign key.
       db.delete(verification).where(inArray(verification.value, [id, email])),
-      db.delete(rateLimit).where(like(rateLimit.key, `%:${id}`)),
+      db.delete(rateLimit).where(sql`substr(${rateLimit.key}, ${-id.length - 1}) = ${`:${id}`}`),
       // Every other table that names a user lets go of its rows along with the user.
       db.delete(user).where(eq(user.id, id)),
     ]);

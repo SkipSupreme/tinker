@@ -16,6 +16,7 @@ describe('renderInline', () => {
     ['`<script>`', '<span class="one-piece"><code>&lt;script&gt;</code></span>'],
     ['`a line of code that has to wrap`', '<code>a line of code that has to wrap</code>'],
     ["What's left?", "What's left?"],
+    ['GPT-2 & "top-k"', '<span class="unbroken">GPT-2</span> &amp; <span class="unbroken">&quot;top-k</span>&quot;'],
   ])('%s', (source, html) => {
     expect(renderInline(source)).toBe(html);
   });

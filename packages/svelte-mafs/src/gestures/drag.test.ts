@@ -219,6 +219,7 @@ describe("drag action", () => {
     const page = document.implementation.createHTMLDocument();
     const canSelect = () => page.dispatchEvent(new Event("selectstart", { cancelable: true }));
     const [left, right] = [page.createElement("div"), page.createElement("div")];
+    page.body.append(left, right);
     const leftHandle = drag(left, { pxToUser: identity });
     drag(right, { pxToUser: identity });
     expect(canSelect()).toBe(true);
@@ -233,6 +234,38 @@ describe("drag action", () => {
     left.dispatchEvent(pe("pointerdown", { pointerId: 1 }));
     leftHandle.destroy?.();
     expect(canSelect()).toBe(true);
+  });
+
+  // The context menu takes the pointer away, and so can anything else that captures it.
+  it("ends when the pointer is taken away", () => {
+    const [onDrag, onDragEnd] = [vi.fn(), vi.fn()];
+    const page = document.implementation.createHTMLDocument();
+    const node = page.body.appendChild(page.createElement("div"));
+    drag(node, { pxToUser: identity, onDrag, onDragEnd });
+    node.dispatchEvent(pe("pointerdown"));
+    node.dispatchEvent(pe("lostpointercapture"));
+    node.dispatchEvent(pe("pointermove", { clientX: 5 }));
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+    expect(onDrag).not.toHaveBeenCalled();
+    expect(page.dispatchEvent(new Event("selectstart", { cancelable: true }))).toBe(true);
+  });
+
+  it("ends wherever the pointer is let go, even if it was never captured", () => {
+    const onDragEnd = vi.fn();
+    const { node } = mount({ pxToUser: identity, onDragEnd });
+    vi.spyOn(node, "setPointerCapture").mockImplementation(() => {
+      throw new Error("InvalidStateError");
+    });
+    node.dispatchEvent(pe("pointerdown"));
+    document.body.dispatchEvent(pe("pointerup"));
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the right button to the browser", () => {
+    const onDragStart = vi.fn();
+    const { node } = mount({ pxToUser: identity, onDragStart });
+    node.dispatchEvent(pe("pointerdown", { button: 2 }));
+    expect(onDragStart).not.toHaveBeenCalled();
   });
 
   it("works on SVG elements", () => {

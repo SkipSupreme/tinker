@@ -72,7 +72,7 @@
     {:else if show === 'stretch'}
       Pull the outer corner along its line. Which rows of the table stay the same?
     {:else}
-      Move the point up towards the top. What does the teal mark do?
+      Move the point up toward the top. What does the teal mark do?
     {/if}
   </p>
 

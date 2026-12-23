@@ -54,7 +54,7 @@
     border-radius: var(--radius-md);
     color: var(--site-fg);
     cursor: pointer;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
   }
   .sound-toggle:hover {
     background: var(--site-surface);
@@ -66,7 +66,7 @@
     position: absolute;
     inset: -5px; /* containing block is the padding box; 1px border means -5 yields 44px */
   }
-  .icon { grid-area: 1 / 1; transition: opacity 120ms ease, transform 180ms ease; }
+  .icon { grid-area: 1 / 1; transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-normal) var(--ease-out); }
   .sound-toggle[data-muted="false"] .icon-on { opacity: 1; transform: scale(1); }
   .sound-toggle[data-muted="false"] .icon-off { opacity: 0; transform: scale(0.85); }
   .sound-toggle[data-muted="true"] .icon-on { opacity: 0; transform: scale(0.85); }

@@ -19,6 +19,6 @@ export function returnPath(raw: string | null, site: URL | string, fallback: str
   }
 }
 
-/** A link to the sign-in page, which goes on to `next` afterwards if there is one. */
+/** A link to the sign-in page, which goes on to `next` afterward if there is one. */
 export const authLink = (mode: 'signin' | 'signup' | 'forgot' | 'reset', next?: string | null) =>
   `/auth?mode=${mode}${next ? `&callbackURL=${encodeURIComponent(next)}` : ''}`;

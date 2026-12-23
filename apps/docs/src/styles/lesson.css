@@ -81,7 +81,6 @@
 .step-body > :first-child { margin-top: 0; }
 .step-body > :last-child { margin-bottom: 0; }
 /* :where() because widgets have paragraphs and tables too, and their own styles have to win. */
-:where(.step-body) p { margin: 0 0 1.1rem; }
 .step-body .katex-display { margin: 1.4rem 0; }
 .step-body astro-island { display: block; margin: 1.75rem 0; }
 .step-body .astro-code { margin: 1.4rem 0; font-size: 0.9rem; }
@@ -98,6 +97,13 @@
   border-bottom: 1px solid var(--site-border);
   text-align: left;
 }
+/* A formula alone in a cell would let the column break it. */
+:where(.step-body) :is(th, td) :where(.katex) { white-space: nowrap; }
+@media (max-width: 480px) {
+  :where(.step-body) :is(th, td) { padding-inline: 0.45rem; }
+  :where(.step-body) :is(th, td):where(:first-child) { padding-left: 0; }
+  :where(.step-body) :is(th, td):where(:last-child) { padding-right: 0; }
+}
 .step-next {
   display: flex;
   flex-wrap: wrap;
@@ -107,13 +113,17 @@
 }
 
 /* What comes after the open step stays out of the way until the learner gets
-   there. Before the script runs, that is everything after the first one. */
-.js .lesson [data-step]:not([data-state]) ~ [data-step],
+   there. Before the script runs, that is everything after the first one. If it
+   never does, WhileLoading.astro takes data-waiting away. */
+.js .lesson[data-waiting] [data-step] ~ [data-step],
 .lesson [data-step][data-state='open'] ~ [data-step] {
   display: none;
 }
 .lesson.is-showing-all [data-step][data-state] { display: block; }
 [data-step][data-state='done'] :is(.step-next, .ask-help, .ask-note, .ask-line .button) { display: none; }
+
+/* The page scrolls to these when they have something to say. */
+[data-onward], [data-hint] { scroll-margin-block: 1rem; }
 
 /* Questions: a panel of their own, so it is plain whose turn it is. */
 [data-step]:is([data-check], [data-choice]) {

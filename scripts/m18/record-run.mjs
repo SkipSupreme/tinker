@@ -4,7 +4,8 @@
 //   apps/docs/src/lib/m18/reference-run.json  the losses and what it wrote
 //   apps/docs/public/m18/reference.bin        the finished model
 //   apps/docs/src/lib/m18/broken-runs.json    the same for the broken ones
-//   node scripts/m18/record-run.mjs [--broken]   only the broken ones
+//   node scripts/m18/record-run.mjs [--broken]     only the broken ones
+//   node scripts/m18/record-run.mjs --steps 5000   a longer run, which it prints and doesn't keep
 import { writeFileSync } from 'node:fs';
 import { openLab } from './lab.mjs';
 
@@ -35,14 +36,21 @@ try {
     const { BROKEN, BROKEN_STOPS } = await import('/broken.ts');
     return { ours: [RECIPE, stopsFor(RECIPE.steps), true], broken: BROKEN.map((b) => [b.recipe, BROKEN_STOPS, false]) };
   });
-  if (!process.argv.includes('--broken')) {
+  const longer = process.argv.indexOf('--steps');
+  if (longer > 0) {
+    const steps = Number(process.argv[longer + 1]);
+    const { run } = await lab.page.evaluate(record, [{ ...plan.ours[0], steps }, [steps], false]);
+    const last = run.loss.slice(-50);
+    console.log(`${steps} steps: ${run.stops.at(-1).loss} on text it never saw, ${(last.reduce((a, b) => a + b) / last.length).toFixed(2)} on its own`);
+    plan.broken = [];
+  } else if (!process.argv.includes('--broken')) {
     const { run, file } = await lab.page.evaluate(record, plan.ours);
     save('src/lib/m18/reference-run.json', run);
     writeFileSync(new URL('public/m18/reference.bin', docs), Uint8Array.from(file));
   }
   const broken = [];
   for (const one of plan.broken) broken.push((await lab.page.evaluate(record, one)).run);
-  save('src/lib/m18/broken-runs.json', broken);
+  if (broken.length) save('src/lib/m18/broken-runs.json', broken);
 } finally {
   await lab.close();
 }

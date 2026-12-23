@@ -9,7 +9,7 @@
   export type Mode = 'signin' | 'signup' | 'forgot' | 'reset';
   interface Props {
     mode: Mode;
-    /** Where to go afterwards. The page has checked that it is on this site. */
+    /** Where to go afterward. The page has checked that it is on this site. */
     next: string;
     /** Whether `next` came from the link that brought them here. */
     returning: boolean;

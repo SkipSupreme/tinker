@@ -1,5 +1,5 @@
 ---
-import { getCollection, getEntry, render } from 'astro:content';
+import { getCollection, render } from 'astro:content';
 import Lesson from '../../layouts/Lesson.astro';
 import { loadCourse } from '../../lib/course';
 
@@ -21,9 +21,8 @@ export async function getStaticPaths() {
 
 const { entry, lesson, module, prev, next } = Astro.props;
 const { Content } = await render(entry);
-const transformer = entry.data.transformer ?? (await getEntry('modules', module.id))?.data.endgameConnection;
 ---
 
-<Lesson lesson={lesson} module={module} prev={prev} next={next} transformer={transformer}>
+<Lesson lesson={lesson} module={module} prev={prev} next={next} transformer={entry.data.transformer}>
   <Content />
 </Lesson>

@@ -58,10 +58,14 @@
     const isMine = await run.start({ ...recipe, warmup: Math.min(RECIPE.warmup, recipe.steps / 10) });
     if (!isMine || run.phase !== 'finished' || !run.weights) return;
     const log = run.log;
-    kept = await toFile(run.weights, log);
-    const isStored = await keepModel(kept, log);
+    let isStored = false;
+    try {
+      kept = await toFile(run.weights, log);
+      isStored = await keepModel(kept, log);
+    } finally {
+      saving = isStored ? 'done' : 'refused';
+    }
     if (isStored) earlier = log;
-    saving = isStored ? 'done' : 'refused';
   }
 
   /** Only when the browser won't keep it. The next lessons can download it otherwise. */
@@ -76,6 +80,8 @@
     };
   });
   const count = (n: number) => n.toLocaleString('en-US');
+  /** One step's loss jumps around too much to name. */
+  const lately = (loss: number[]) => loss.slice(-50).reduce((a, b) => a + b) / 50;
   function timeLeft(seconds: number | null): string {
     if (seconds === null) return '';
     if (seconds < 8) return 'A few seconds left.';
@@ -91,7 +97,7 @@
 <div class="widget">
   <div class="top">
     <LossChart
-      label={shown ? `Loss over ${count(shown.loss.length)} steps of training, now ${run.phase === 'blownUp' ? 'not a number' : (shown.loss.at(-1)?.toFixed(2) ?? 'unknown')}` : 'Where the loss of a recorded run went: from 4.2 down to 1.8 in 2,000 steps'}
+      label={shown ? `Loss over ${count(shown.loss.length)} steps of training, now ${run.phase === 'blownUp' ? 'not a number' : (shown.loss.at(-1)?.toFixed(2) ?? 'unknown')}` : `The loss of a run we recorded. In ${count(recorded.loss.length)} steps it went from ${recorded.loss[0].toFixed(1)} down to ${lately(recorded.loss).toFixed(1)} on the text it trained on, and ${recorded.stops.at(-1)!.loss.toFixed(1)} on text it never saw.`}
       lines={[
         ...(isOurs ? [] : [{ values: recorded.loss, color: 'var(--site-fg-muted)', faint: true }]),
         ...(shown ? [{ values: shown.loss, color: 'var(--ink-sea)' }] : []),

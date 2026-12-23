@@ -332,15 +332,17 @@ export function explain(error: NonNullable<Ran['error']>, { typed }: Program): T
   return { at, python: error.says, help: help?.says ?? '' };
 }
 
-const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+export const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
 
 export const readsOf = (op: Op): Read[] => METHODS[op].checks.flatMap((check) => check.reads);
+
+export const holdsABox = (name: string) => `\`${name}\` holds a whole box now, where a number belongs. Did you leave out a \`.data\` or a \`.grad\`?`;
 
 /** Null when it's right, or what to say about the numbers. */
 export function whatWentWrong(op: Op, values: Ran['values']): string | null {
   const reads = readsOf(op);
   const lost = reads.find((_, i) => values[i] === null);
-  if (lost) return `\`${lost.name}\` holds a whole box now, where a number belongs. Did you leave out a \`.data\` or a \`.grad\`?`;
+  if (lost) return holdsABox(lost.name);
   const got = values as number[];
   if (reads.every((read, i) => near(got[i], read.right))) return null;
   // d has 5 before anything runs, so ask about the first box.

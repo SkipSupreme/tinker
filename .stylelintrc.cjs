@@ -26,6 +26,10 @@ module.exports = {
     // DESIGN.md is the contract; global.css is the typed implementation;
     // components reference tokens. Anything else is a bug.
     "color-no-hex": true,
+    // DESIGN.md has three speeds: --motion-fast, --motion-normal and --motion-slow.
+    "declaration-property-value-disallowed-list": [{ "/^transition/": ["/\\d\\s*m?s\\b/"] }, {
+      message: (property) => `Use one of the --motion tokens in "${property}"`,
+    }],
 
     // Below: relax noisy stylistic rules that fight Tailwind / Astro / Svelte
     // conventions. We're enforcing tokens and CORRECTNESS, not formatting.
@@ -81,6 +85,13 @@ module.exports = {
       files: ["**/styles/global.css", "**/styles/tokens.css"],
       rules: {
         "color-no-hex": null,
+      },
+    },
+    // Only on /dev, which never ships.
+    {
+      files: ["**/pages/dev/**", "**/ThemePlayground.svelte", "**/SkillTreeMap.svelte"],
+      rules: {
+        "declaration-property-value-disallowed-list": null,
       },
     },
     // Astro and Svelte components: lint <style> blocks the same way.

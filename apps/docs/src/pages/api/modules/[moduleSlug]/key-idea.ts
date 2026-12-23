@@ -10,7 +10,8 @@ import { loadModuleOrder } from '../../../../server/module-order';
 export const prerender = false;
 
 const Body = z.object({
-  text: z.string().trim().min(1).max(KEY_IDEA_MAX_LEN),
+  // Empty takes it back.
+  text: z.string().trim().max(KEY_IDEA_MAX_LEN),
 });
 
 // Save (overwrite) the learner's key idea for a module. PUT, not POST: there

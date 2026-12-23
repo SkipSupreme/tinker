@@ -25,7 +25,7 @@ export async function ask(user: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', [ACCOUNT_HEADER]: user },
       body: text,
-      keepalive: !!text && text.length < MOST_AFTER_CLOSING,
+      keepalive: !!text && new Blob([text]).size < MOST_AFTER_CLOSING,
     });
     if (res.status === 401 || res.status === 412) void checkSession();
     // Our server always speaks JSON. Anything else is a broken connection, or somebody in between.
@@ -40,7 +40,7 @@ const isLater = (status: number) => status === 0 || status >= 500 || [401, 403, 
 /** Each of these sends all there is of one kind, and says whether that worked. */
 const senders = {
   async lesson(user: string): Promise<boolean> {
-    const all = unsent('lesson');
+    const all = unsent('lesson', user);
     for (let i = 0; i < all.length; i += LESSONS_AT_ONCE) {
       const some = all.slice(i, i + LESSONS_AT_ONCE);
       const { status } = await ask(user, 'POST', '/api/progress', { lessons: some.map(({ id, data }) => ({ slug: id, ...data })) });
@@ -50,8 +50,10 @@ const senders = {
     return true;
   },
   async answer(user: string): Promise<boolean> {
-    for (const item of unsent('answer').sort((a, b) => a.data.answered_at - b.data.answered_at)) {
-      const { status } = await ask(user, 'POST', '/api/steps/answer', { id: item.id, ...item.data });
+    for (const item of unsent('answer', user).sort((a, b) => a.data.answered_at - b.data.answered_at)) {
+      const { answered_at, ...answer } = item.data;
+      // How long ago, and not when. The clock here can be an hour off, and then so is the day it comes back.
+      const { status } = await ask(user, 'POST', '/api/steps/answer', { id: item.id, ...answer, ago: Math.max(0, Date.now() - answered_at) });
       if (isLater(status)) return false;
       // It is there, or the question has left the course.
       drop(item);
@@ -59,38 +61,50 @@ const senders = {
     return true;
   },
   async placement(user: string): Promise<boolean> {
-    for (const item of unsent('placement')) {
+    for (const item of unsent('placement', user)) {
       const { status } = await ask(user, 'POST', '/api/placement', item.data);
       if (isLater(status)) return false;
       markSent(item);
     }
     return true;
   },
+  async idea(user: string): Promise<boolean> {
+    for (const item of unsent('idea', user)) {
+      const { status } = await ask(user, 'PUT', `/api/modules/${encodeURIComponent(item.id)}/key-idea`, { text: item.data });
+      if (isLater(status)) return false;
+      if (status === 200) markSent(item);
+      else drop(item);
+    }
+    return true;
+  },
   async note(user: string): Promise<boolean> {
     let all = true;
-    for (const item of unsent('note')) {
+    for (const item of unsent('note', user)) {
       const { status, said } = await ask(user, 'PUT', `/api/notes/${encodeURIComponent(item.id)}`, { body: item.data.text, based_on: item.data.based_on });
       const { body, updatedAt } = (said ?? {}) as { body: string; updatedAt: string };
       if (status === 200) noteSaved(item, updatedAt);
       // Another device got there first. Both versions go together, and then that goes.
       else if (status === 409) noteArrived(user, item.id, body, updatedAt);
+      // The lesson has left the course.
+      else if (status === 404) drop(item);
       else all = false;
     }
-    return all && (unsent('note').length === 0 || (await senders.note(user)));
+    return all && (unsent('note', user).length === 0 || (await senders.note(user)));
   },
 };
 
-/** One at a time, and once more if somebody asks while it runs. */
+/** One at a time, and once more if somebody asks while it runs. That can be somebody else. */
 function inTurn(send: (user: string) => Promise<boolean>): (user: string) => Promise<boolean> {
   let running: Promise<boolean> | null = null;
-  let again = false;
+  let next: string | null = null;
   return (user) => {
-    again = true;
+    next = user;
     return (running ??= (async () => {
       let all = true;
-      while (again) {
-        again = false;
-        all = await send(user);
+      while (next !== null) {
+        const now = next;
+        next = null;
+        all = await send(now);
       }
       return all;
     })().finally(() => (running = null)));
@@ -119,11 +133,11 @@ interface AccountState {
   lessons: Record<string, LessonRecord>;
   placement: Placement | null;
 }
-const restored = new Map<string, Promise<void>>();
-/** Brings the account's lessons and placement into this browser, once per page. */
+let restored: { user: string; done: Promise<void> } | null = null;
+/** Brings the account's lessons and placement into this browser, once for everybody who signs in while the page is open. */
 export async function restore(): Promise<void> {
   const user = await getSessionUser();
-  if (!user) return;
+  if (!user) return void (restored = null);
   const run = async () => {
     for (;;) {
       const { status, said } = await ask(user.id, 'GET', '/api/me/state');
@@ -135,6 +149,6 @@ export async function restore(): Promise<void> {
       await anotherChance(TRY_AGAIN_MS);
     }
   };
-  if (!restored.has(user.id)) restored.set(user.id, run());
-  await restored.get(user.id);
+  if (restored?.user !== user.id) restored = { user: user.id, done: run() };
+  await restored.done;
 }

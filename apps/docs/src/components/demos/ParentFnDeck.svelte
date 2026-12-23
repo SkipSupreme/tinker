@@ -71,7 +71,7 @@
       fits: ['line', 'cube', 'over', 'sin'],
       no: (key) => {
         if (halfLine(key) || key === 'power') return 'Upside down, it would run off to the left, below the axis.';
-        return key === 'cos' ? "At 0 it's at the top of a hill. Upside down, that's the bottom of a valley." : 'Upside down, it would open downwards.';
+        return key === 'cos' ? "At 0 it's at the top of a hill. Upside down, that's the bottom of a valley." : 'Upside down, it would open downward.';
       },
       done: "That's all four. A curve like this is called",
       word: 'odd',

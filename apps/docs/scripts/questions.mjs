@@ -117,22 +117,27 @@ function* problems(tag, props, choices) {
     // single="false" is a string, and the page would take it for yes.
     if (['single', 'correct', 'percent'].includes(name) && typeof value !== 'boolean') yield `${name} is either there or not, so write it without a value`;
   }
+  // The three kinds of help that DESIGN.md asks for.
+  if (props.hint === undefined) yield 'has no hint';
+  if (props.why === undefined) yield 'has no why';
   if (tag === 'StepChoice') {
     const right = choices.filter((c) => c.props.correct).length;
     if (choices.length < 2) yield 'needs at least two <Choice> options';
     if (right === 0) yield 'has no <Choice correct>';
     if (props.single && right > 1) yield `is single but has ${right} correct options`;
+    if (choices.some((c) => !c.props.correct && !c.props.why)) yield 'has a wrong <Choice> without a why';
     for (const c of choices) if (c.props.correct && c.props.why) yield "a correct <Choice> has a why. Put it on the <StepChoice>, where it is shown after answering";
     return;
   }
   const { answer, mistakes = {} } = props;
   const target = targetOf(props);
+  if (Object.keys(mistakes).length === 0) yield 'has no reply to a mistake. Add the likeliest one to mistakes';
   if (!Number.isFinite(answer)) {
     yield 'needs a numeric answer';
     return;
   }
   if (!Number.isFinite(target.tolerance) || target.tolerance < 0) yield 'tolerance has to be zero or more';
-  if (props.tolerance === undefined && /\.\d{3}/.test(String(answer))) yield 'needs a tolerance, because someone will type more or fewer decimals, or a fraction';
+  if (props.tolerance === undefined && /\.\d{3}/.test(String(answer))) yield 'needs a tolerance, because someone will type more or fewer decimals, or a fraction. Write 0 if the answer is exact';
   const known = Object.keys(mistakes).map((key) => readNumber(key)?.value);
   for (const key of Object.keys(mistakes)) {
     const value = readNumber(key)?.value;

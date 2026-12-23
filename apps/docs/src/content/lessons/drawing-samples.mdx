@@ -62,7 +62,7 @@ function draw(p, u) {
     total += p[i];
     if (u < total) return i;
   }
-  return p.length - 1;
+  return p.findLastIndex((chance) => chance > 0);
 }
 ```
 
@@ -70,7 +70,7 @@ That's all of it. PyTorch calls its version `torch.multinomial`. Hand this one 6
 
 Two details are easy to get wrong. The test has to be `<` and not `<=`. Random number generators can give you exactly 0, and with `<=` a first option that has no chance at all would be picked when they do.
 
-The last line is there because computers round. Add up 0.1 ten times in JavaScript and you get 0.9999999999999999. If the total stops a hair short of 1, and `u` lands in the gap, you still want an answer.
+The last line is there because computers round. Add up 0.1 ten times in JavaScript and you get 0.9999999999999999. If the total stops a hair short of 1, and `u` lands in the gap, you still want an answer. It should be one that can happen, so it's the last option with any chance at all.
 </Step>
 
 <Step title="It writes">

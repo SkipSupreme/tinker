@@ -26,7 +26,7 @@ A model that has read `th` can spread its chances over every letter there is. Th
 
 The chances are real. Of the words in tiny Shakespeare that start with `th`, 97 in 100 go on with one of these five letters, and these are the shares they get.
 
-Whichever letter you click, a single number makes it into the loss. Shuffle the other four, and their chances trade places while the loss stays where it is.
+Whichever letter you pick, a single number makes it into the loss. Shuffle the other four, and their chances trade places while the loss stays where it is.
 </Step>
 
 <Step title="One term survives">
@@ -189,7 +189,7 @@ $$
 
 For that last model, with $p = 0.01$, this comes to $-0.04$. Cross-entropy gave $-0.99$.
 
-So here's a model that's sure of itself and completely wrong, and squared error barely says a word about it. The $p$ that softmax put in front is to blame. It's close to 0 just when you need a big push. In cross-entropy, the slope of $-\ln p$ is $-\frac{1}{p}$, and that cancels it.
+So here's a model that's sure of itself and completely wrong, and squared error barely says a word about it. The $p$ that softmax put in front is to blame. It's close to 0 exactly when you need a big push. In cross-entropy, the slope of $-\ln p$ is $-\frac{1}{p}$, and that cancels it.
 </Step>
 
 <Step title="In code">

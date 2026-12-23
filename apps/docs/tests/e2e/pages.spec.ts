@@ -70,7 +70,7 @@ test.describe('quiz', () => {
   test('a tap before it has loaded counts once it has', async ({ page }) => {
     let go = () => {};
     const slow = new Promise<void>((resolve) => (go = resolve));
-    await page.route(/\/Diagnostic\.[^/]*\.js/, async (route) => (await slow, route.continue()));
+    await page.route(/\/Diagnostic\.(svelte|[^/]*\.js)/, async (route) => (await slow, route.continue()));
     // In Safari the page has not loaded until this script has.
     await page.goto('/diagnostic', { waitUntil: 'domcontentloaded' });
     const start = page.getByRole('button', { name: 'Start the quiz' });

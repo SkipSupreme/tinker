@@ -57,7 +57,12 @@ export class Engine extends EngineCore {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('No WebGPU here.');
     const engine = new Engine(await adapter.requestDevice(), cfg);
-    await engine.ready;
+    try {
+      await engine.ready;
+    } catch (e) {
+      engine.destroy();
+      throw e;
+    }
     return engine;
   }
 

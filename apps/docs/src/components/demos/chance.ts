@@ -27,7 +27,7 @@ export function runningTotals(chances: Numbers): number[] {
 export function pick(chances: Numbers, u: number): number {
   const i = runningTotals(chances).findIndex((total) => u < total);
   // Rounding can leave the last total a hair under 1, and u above it.
-  return i === -1 ? chances.length - 1 : i;
+  return i === -1 ? chances.findLastIndex((p) => p > 0) : i;
 }
 
 const even = (xs: Numbers): number[] => xs.map(() => 1 / xs.length);

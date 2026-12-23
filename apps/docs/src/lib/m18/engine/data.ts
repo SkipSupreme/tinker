@@ -39,6 +39,7 @@ export function getBatch(
   // nanoGPT's range is one longer. This one leaves out the very last piece of
   // text, and changing it would change every recorded run.
   const range = data.length - T - 1;
+  if (range < 1) throw new Error(`getBatch: ${data.length} characters are too short for a piece of ${T}`);
   for (let b = 0; b < B; b++) {
     const ix = Math.floor(rng() * range);
     for (let t = 0; t < T; t++) {

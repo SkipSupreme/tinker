@@ -7,5 +7,4 @@ summary: "A model with 206,016 parameters learns Shakespeare in your browser, on
 status: shipped
 prereqs: [m17-tokenization-sampling]
 conceptsCovered: [nanogpt, webgpu-training, wgsl-kernels, seeded-determinism, checkpoint-format, sampling-knobs]
-endgameConnection: You just built the thing. Go make it sing.
 ---

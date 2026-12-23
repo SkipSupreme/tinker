@@ -1,44 +1,57 @@
 ---
 /**
  * A widget is a picture until its script has loaded, which takes a moment on a
- * slow connection. A tap on one of its buttons counts as soon as it works. If it
+ * slow connection. The lesson around it is too (data-waiting, until lib/lesson/player.ts
+ * has run). A tap on one of their buttons counts as soon as it works. If something
  * can't load at all, because the connection is gone or the site has changed since
- * this page was opened, it says so.
+ * this page was opened, the page says so.
  */
 ---
 
 <script is:inline>
   addEventListener('click', (e) => {
-    const widget = e.target.closest?.('astro-island[ssr]');
-    const button = widget && e.target.closest('button');
-    if (!button) return;
+    const button = e.target.closest?.('button');
+    const part = button?.closest('astro-island, [data-waiting]');
+    if (!part?.matches('[ssr], [data-waiting]')) return;
     // A form would send itself off without us.
     e.preventDefault();
-    if (widget.tapped) widget.tapped.removeAttribute('aria-busy');
+    if (part.tapped) part.tapped.removeAttribute('aria-busy');
     else
-      widget.addEventListener('astro:hydrate', () => {
-        widget.tapped.removeAttribute('aria-busy');
-        widget.tapped.click();
+      part.addEventListener('astro:hydrate', () => {
+        part.tapped.removeAttribute('aria-busy');
+        part.tapped.click();
       }, { once: true });
-    widget.tapped = button;
+    part.tapped = button;
     button.setAttribute('aria-busy', 'true');
   }, true);
 
-  addEventListener('astro:hydration-error', (e) => {
-    if (!e.target.closest('main')) return;
-    const note = document.createElement('p');
-    note.className = 'not-loaded';
-    note.setAttribute('role', 'status');
-    const again = Object.assign(document.createElement('button'), { type: 'button', className: 'button quiet', textContent: 'Try again' });
-    // Without a connection a reload would take the page away as well.
-    again.addEventListener('click', () => fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(() => location.reload(), () => {}));
-    note.append("This didn't load, so nothing in it works yet. ", again);
-    e.target.before(note);
-  });
+  (() => {
+    function say(what) {
+      const note = document.createElement('p');
+      note.className = 'not-loaded';
+      note.setAttribute('role', 'status');
+      const again = Object.assign(document.createElement('button'), { type: 'button', className: 'button quiet', textContent: 'Try again' });
+      // Without a connection a reload would take the page away as well.
+      again.addEventListener('click', () => fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(() => location.reload(), () => {}));
+      note.append(`${what} `, again);
+      return note;
+    }
+    addEventListener('astro:hydration-error', (e) => {
+      if (e.target.closest('main')) e.target.before(say("This didn't load, so nothing in it works yet."));
+    });
+    // The page's own scripts. Not the ones from elsewhere, which only count visits.
+    addEventListener('error', (e) => {
+      if (e.target.tagName !== 'SCRIPT' || !e.target.src.startsWith(location.origin) || document.querySelector('main > .not-loaded')) return;
+      document.querySelector('main').prepend(say("Part of this page didn't load, so some of its buttons don't work yet."));
+      // Without its script a lesson is still something to read.
+      document.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
+    }, true);
+  })();
 </script>
 
 <style is:global>
   button[aria-busy='true'] { opacity: 0.6; cursor: progress; }
   .not-loaded { margin: 1.75rem 0 0.75rem; padding: 0.4rem 1rem; border-radius: var(--radius-lg); background: var(--band-butter); }
   .not-loaded + astro-island { margin-top: 0; }
+  main > .not-loaded { width: min(100% - 2rem, 44rem); margin: 1rem auto; }
 </style>

@@ -132,7 +132,8 @@ const later = waiting.length - questions.length;
     const { due, retained } = said as { due: number; retained: number };
     if (retained > 0) find('remembered').textContent = `${remembered(retained)} `;
     if (due === 0) return;
-    find('done-title').textContent = `That's ${cards.length} done.`;
+    // None, if all of these were answered in another tab.
+    if (cards.length > 0) find('done-title').textContent = `That's ${cards.length} done.`;
     const more = find('more');
     more.textContent = `Do ${Math.min(due, Number(more.dataset.perSitting))} more`;
     more.hidden = false;

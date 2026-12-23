@@ -25,15 +25,57 @@ try {
     engine.loadParameters(trained);
     const forward = biggest(await engine.forward(x, 4), E.cpuForward(trained, x, cfg, 4));
 
-    // Walk a little way along one table's gradient. The loss has to change by
-    // the length of that gradient times the distance.
     const tables = (p) => [p.wte, p.wpe, ...p.blocks.flatMap((b) => [b.ln1Gamma, b.ln1Beta, b.wQKV, b.wAttnOut, b.ln2Gamma, b.ln2Beta, b.wFFN1, b.wFFN2]), p.lnFGamma, p.lnFBeta];
-    const flat = E.flattenParams(trained, cfg);
     engine.initTraining(4);
-    await engine.trainStep(x, y, 0, 1, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0, clipNorm: 1e9 });
+    await engine.trainStep(x, y, 0, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0, clipNorm: 1e9 });
     const gradients = [];
     for (const t of tables(engine.gradients())) gradients.push(await engine.readTensor(t));
-    let gradient = 0;
+
+    // The same gradient in plain JavaScript, out of pieces that the unit tests check.
+    const { dModel: d, dFF, nHead, contextLen: T, vocabSize: V } = cfg;
+    const N = 4 * T;
+    const { cpu } = E;
+    const seen = [];
+    let h = cpu.embeddingGather(x, T, trained.wte, trained.wpe, V, d);
+    for (const b of trained.blocks) {
+      const at = { b, in: h, ln1: cpu.layerNorm(h, b.ln1Gamma, b.ln1Beta, N, d) };
+      at.qkv = cpu.matmul(at.ln1, b.wQKV, N, d, 3 * d);
+      at.attn = cpu.causalSdpa(at.qkv, 4, T, d, nHead);
+      at.mid = cpu.residualAdd(h, cpu.matmul(at.attn, b.wAttnOut, N, d, d));
+      at.ln2 = cpu.layerNorm(at.mid, b.ln2Gamma, b.ln2Beta, N, d);
+      at.pre = cpu.matmul(at.ln2, b.wFFN1, N, d, dFF);
+      at.act = cpu.gelu(at.pre);
+      h = cpu.residualAdd(at.mid, cpu.matmul(at.act, b.wFFN2, N, dFF, d));
+      seen.push(at);
+    }
+    const last = cpu.layerNorm(h, trained.lnFGamma, trained.lnFBeta, N, d);
+    const dScores = cpu.softmaxCrossEntropyBwd(cpu.unembedding(last, trained.wte, N, d, V), y, N, V);
+    const fromScores = cpu.matmulBwdB(dScores, last, N, V, d);
+    const end = cpu.layerNormBwd(cpu.matmul(dScores, trained.wte, N, V, d), h, trained.lnFGamma, N, d);
+    let dh = end.dx;
+    const blocks = seen.toReversed().map(({ b, ...at }) => {
+      const dAct = cpu.matmulBwdA(dh, b.wFFN2, N, dFF, d);
+      const dPre = cpu.geluBwd(dAct, at.pre);
+      const ln2 = cpu.layerNormBwd(cpu.matmulBwdA(dPre, b.wFFN1, N, d, dFF), at.mid, b.ln2Gamma, N, d);
+      const dMid = cpu.residualAdd(dh, ln2.dx);
+      const dQkv = cpu.causalSdpaBwd(at.qkv, cpu.matmulBwdA(dMid, b.wAttnOut, N, d, d), 4, T, d, nHead);
+      const ln1 = cpu.layerNormBwd(cpu.matmulBwdA(dQkv, b.wQKV, N, d, 3 * d), at.in, b.ln1Gamma, N, d);
+      const g = {
+        wFFN2: cpu.matmulBwdB(at.act, dh, N, dFF, d), wFFN1: cpu.matmulBwdB(at.ln2, dPre, N, d, dFF),
+        wAttnOut: cpu.matmulBwdB(at.attn, dMid, N, d, d), wQKV: cpu.matmulBwdB(at.ln1, dQkv, N, d, 3 * d),
+        ln1Gamma: ln1.dGamma, ln1Beta: ln1.dBeta, ln2Gamma: ln2.dGamma, ln2Beta: ln2.dBeta,
+      };
+      dh = cpu.residualAdd(dMid, ln1.dx);
+      return g;
+    });
+    const { dWte, dWpe } = cpu.embeddingBwd(dh, x, T, V, d);
+    const twins = tables({ wte: cpu.residualAdd(fromScores, dWte), wpe: dWpe, blocks: blocks.toReversed(), lnFGamma: end.dGamma, lnFBeta: end.dBeta });
+    const each = Math.max(...gradients.map((g, i) => biggest(g, twins[i]) / Math.max(...twins[i].map(Math.abs))));
+
+    // And neither knows whether they are both wrong, so walk a little way along each
+    // table's gradient. The loss has to change by its length times the distance.
+    const flat = E.flattenParams(trained, cfg);
+    let slopes = 0;
     let at = 0;
     for (const g of gradients) {
       const length = Math.hypot(...g);
@@ -45,13 +87,13 @@ try {
         return engine.valLoss(x, y);
       };
       const slope = ((await lossAt(far)) - (await lossAt(-far))) / (2 * far);
-      gradient = Math.max(gradient, Math.abs(slope - length) / length);
+      slopes = Math.max(slopes, Math.abs(slope - length) / length);
       at += g.length;
     }
 
     // An engine that has trained and gets new weights has to go on like a fresh one.
     const step = async (e) => {
-      await e.trainStep(x, y, 1e-3, 1, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm: 1 });
+      await e.trainStep(x, y, 1e-3, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm: 1 });
       return e.readWeights();
     };
     engine.loadParameters(trained);
@@ -86,11 +128,11 @@ try {
     wrap(GPUComputePassEncoder, 'setPipeline', (_, [pipeline]) => (current = names.get(pipeline)));
     wrap(GPUComputePassEncoder, 'dispatchWorkgroups', () => counting && (runs[current] = (runs[current] ?? 0) + 1));
 
-    const twins = [];
+    const again = [];
     for (let i = 0; i < 2; i++) {
       const fresh = await E.Engine.create(cfg);
       for await (const _ of train(fresh, corpus, { ...RECIPE, steps: 30, warmup: 3 }));
-      twins.push(await fresh.readWeights());
+      again.push(await fresh.readWeights());
       fresh.destroy();
     }
     // One step with a gradient that is too long, and one where nothing is.
@@ -101,7 +143,7 @@ try {
     for (const clipNorm of [1e-6, 1e6]) {
       for (const k in runs) delete runs[k];
       counting = true;
-      await counted.trainStep(x, y, 1e-3, 1, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm });
+      await counted.trainStep(x, y, 1e-3, { beta1: 0.9, beta2: 0.95, eps: 1e-8, lambda: 0.1, clipNorm });
       counting = false;
       counts.push({ ...runs });
     }
@@ -111,13 +153,14 @@ try {
       const expected = i === 0 ? RUNS : { ...RUNS, scaleInPlace: undefined };
       return Object.keys({ ...expected, ...seen }).filter((k) => expected[k] !== seen[k]).map((k) => `${k} ${seen[k]}, not ${expected[k]}`);
     });
-    return { forward, gradient, reload, finite, twins: twins[0].every((v, i) => Object.is(v, twins[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
+    return { forward, each, slopes, reload, finite, again: again[0].every((v, i) => Object.is(v, again[1][i])), wrong, totals: counts.map((c) => Object.values(c).reduce((a, b) => a + b, 0)) };
   });
   check('GPU and CPU agree on the scores', r.forward < 1e-3, `biggest difference ${r.forward.toExponential(1)}`);
-  check('gradients match the slope of the loss', r.gradient < 0.01, `worst table is off by ${(100 * r.gradient).toFixed(2)}%`);
+  check('and on all 206,016 gradients', r.each < 1e-3, `biggest difference is ${r.each.toExponential(1)} of the biggest one in its table`);
+  check('gradients match the slope of the loss', r.slopes < 0.01, `worst table is off by ${(100 * r.slopes).toFixed(2)}%`);
   check('new weights start clean on an engine that has trained', r.reload === '0 weights differ', r.reload);
   check('huge numbers survive GELU', r.finite, r.finite ? 'no NaN' : 'NaN');
-  check('same seed, same bytes', r.twins, r.twins ? 'all weights match after 30 steps' : 'weights differ');
+  check('same seed, same bytes', r.again, r.again ? 'all weights match after 30 steps' : 'weights differ');
   check('the credits count right', r.wrong.length === 0, r.wrong.join(', ') || `${r.totals[1]} runs in a step, ${r.totals[0]} with a gradient that is too long`);
 } finally {
   await lab.close();

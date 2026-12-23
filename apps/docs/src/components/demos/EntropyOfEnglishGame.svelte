@@ -86,7 +86,7 @@
 </script>
 
 <div class="widget">
-  <p class="try">What's the next letter? Click it, or type it in the box. How many guesses does each one take you?</p>
+  <p class="try">What's the next letter? Pick it, or type it in the box. How many guesses does each one take you?</p>
 
   <div class="board" bind:this={board}>
     <span class="cell names" aria-hidden="true"><b></b><span class="you">you</span><span class="them">1951</span></span>

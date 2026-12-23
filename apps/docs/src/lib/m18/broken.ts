@@ -27,12 +27,12 @@ export const BROKEN: Broken[] = [
     fault: 'starved',
     recipe: { ...short, text: 145 },
     hint: 'The line and the dots disagree. The dots are text it never trained on.',
-    why: "It had the first 145 characters of the play to read and nothing else, over and over. By now it can recite them. On anything else it does far worse than guessing at random, because it's sure of itself and wrong.",
+    why: "It had the first 144 characters of the play to read and nothing else, over and over. By now it can recite them. On anything else it does far worse than guessing at random, because it's sure of itself and wrong.",
   },
   {
     fault: 'cold',
     recipe: { ...short, lr: 3e-5 },
-    hint: "Compare it with the grey line. Is it going wrong, or is it only going slowly?",
+    hint: "Compare it with the gray line. Is it going wrong, or is it only going slowly?",
     why: "The learning rate was 0.00003, a hundredth of ours. Nothing is broken. It's learning, only so slowly that after 300 steps it still writes noise.",
   },
   {

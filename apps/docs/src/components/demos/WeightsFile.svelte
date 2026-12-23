@@ -22,6 +22,8 @@
   /** The model the next lessons use. */
   let mine = $state.raw<Saved | null>(null);
   let note = $state('');
+  /** Until we know whether there is a model of their own, opening a file could overwrite it. */
+  let isReady = $state(false);
   /** Which group of four bytes. The header is the first 128 of them. */
   let word = $state(E_ROW);
   let width = $state(700);
@@ -31,23 +33,28 @@
   const four = $derived(bytes ? bytes.subarray(at, at + 4) : null);
   const inHeader = $derived(word < HEAD_WORDS);
   const here = $derived(inHeader ? null : jobOf(word - HEAD_WORDS));
-  const value = $derived(four && !inHeader ? new DataView(four.buffer, four.byteOffset, 4).getFloat32(0, true) : 0);
-  /** Three rows of the file with this spot in the middle one. */
+  const value = $derived(four && !inHeader ? new DataView(four.buffer, four.byteOffset, 4).getFloat32(0, true) : null);
+  /** Three rows of the file with this spot in the middle one. The rows are there before the bytes are. */
   const rows = $derived.by(() => {
-    if (!bytes) return [];
     const long = width < 520 ? 8 : 16;
     const first = Math.max(0, Math.min(Math.floor(at / long) - 1, BYTES / long - 3));
     return [0, 1, 2].map((r) => {
       const start = (first + r) * long;
       const groups = Array.from({ length: long / 4 }, (_, g) => start + 4 * g);
-      return { start, groups: groups.map((from) => ({ start: from, bytes: [...bytes.subarray(from, from + 4)] })) };
+      return { start, groups: groups.map((from) => ({ start: from, bytes: bytes ? [...bytes.subarray(from, from + 4)] : [null, null, null, null] })) };
     });
   });
   const header = $derived(bytes ? new TextDecoder().decode(bytes.subarray(0, HEADER)).trimEnd() : '');
 
-  const hex = (b: number) => b.toString(16).padStart(2, '0');
-  const letter = (b: number) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.');
+  const hex = (b: number | null) => b?.toString(16).padStart(2, '0') ?? '··';
+  const letter = (b: number | null) => (b !== null && b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.');
   const count = (n: number) => n.toLocaleString('en-US');
+  /** Four decimals, or as many as it takes to see that it isn't zero. */
+  function spelled(weight: number): string {
+    const size = Math.abs(weight);
+    const decimals = size > 0 && size < 0.00005 ? 2 - Math.floor(Math.log10(size)) : 4;
+    return weight.toFixed(Math.min(decimals, 100)).replace('-', '−');
+  }
   const stretch = (from: number, to: number) => PLACES.slice(from, to).reduce((n, p) => n + p.weights, 0);
 
   let download = $state.raw<{ href: string; download: string } | null>(null);
@@ -60,27 +67,40 @@
 
   const WHOSE = { mine: 'Your model', ours: 'You have no model in this browser yet, so this is ours', file: 'The file you opened' };
 
-  async function show(next: ArrayBuffer, whose: typeof from): Promise<void> {
-    ({ meta } = await openFile(next));
-    file = next;
+  let asked = 0;
+  let shown = 0;
+  /** False when something they picked later is on the page already. */
+  async function show(next: ArrayBuffer | Promise<ArrayBuffer>, whose: typeof from): Promise<boolean> {
+    const turn = ++asked;
+    const bytes = await next;
+    const opened = await openFile(bytes);
+    if (turn < shown) return false;
+    shown = turn;
+    meta = opened.meta;
+    file = bytes;
     from = whose;
     note = '';
+    return true;
   }
 
   const showMine = async () => mine && show(mine.file, 'mine');
-  async function showOurs(): Promise<void> {
-    const answer = await fetch('/m18/reference.bin');
-    if (!answer.ok) throw new Error(String(answer.status));
-    await show(await answer.arrayBuffer(), 'ours');
-  }
+  const showOurs = () =>
+    show(
+      fetch('/m18/reference.bin').then((answer) => {
+        if (!answer.ok) throw new Error(String(answer.status));
+        return answer.arrayBuffer();
+      }),
+      'ours',
+    );
 
   onMount(async () => {
     mine = await savedModel();
+    isReady = true;
     try {
       // One that won't open was saved by an older version of the course.
       await (mine ? showMine().catch(() => ((mine = null), showOurs())) : showOurs());
     } catch {
-      note = "The model didn't load. Check your connection and reload the page.";
+      if (!file) note = "The model didn't load. Check your connection and reload the page.";
     }
   });
 
@@ -89,7 +109,9 @@
     input.value = '';
     if (!picked) return;
     try {
-      await show(await picked.arrayBuffer(), 'file');
+      // Asked first, because reading somebody's holiday video could run the page out of memory.
+      if (picked.size !== BYTES) throw new Error(`${picked.size} bytes`);
+      if (!(await show(picked.arrayBuffer(), 'file'))) return;
     } catch {
       note = `${picked.name} isn't a model from this course, so nothing changed.`;
       return;
@@ -104,7 +126,7 @@
     const opened: Saved = { file, run: null };
     if (await keepModel(new Blob([file]), null)) {
       mine = opened;
-      from = 'mine';
+      if (file === opened.file) from = 'mine';
       note = 'The next lessons will use this one.';
     } else {
       note = "This browser won't store it, so the next lessons can't use it.";
@@ -140,7 +162,7 @@
       <p class="place">{here?.place ?? 'The header'}</p>
       <p class="job">{here ? `${here.job}.` : 'Written in plain text, so anything can read which model this is.'}</p>
     </div>
-    {#if !inHeader}<p class="value">{value.toFixed(4).replace('-', '−')}</p>{/if}
+    {#if value !== null}<p class="value">{spelled(value)}</p>{/if}
   </div>
 
   {#if inHeader}
@@ -168,7 +190,7 @@
   </div>
   <div class="row files">
     {#if download}<a class="button plain" {...download}>Download it</a>{/if}
-    <label class="button quiet">Open a model file<input type="file" accept=".bin" onchange={(e) => open(e.currentTarget)} /></label>
+    <label class="button quiet">Open a model file<input type="file" accept=".bin" disabled={!isReady} onchange={(e) => open(e.currentTarget)} /></label>
     {#if from === 'file' && mine}
       <button type="button" class="button quiet" onclick={use}>Use it instead of the one you trained</button>
       <button type="button" class="button quiet" onclick={showMine}>Back to yours</button>

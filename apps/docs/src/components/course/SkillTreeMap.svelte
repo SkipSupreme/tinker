@@ -8,7 +8,6 @@
     shortTitle: string;
     summary: string;
     status: 'planned' | 'drafting' | 'shipped';
-    endgameConnection: string | null;
     arc: string;
     arcLabel: string;
     arcColor: string;
@@ -294,12 +293,6 @@
         </header>
         <h3 class="tt-title">{hovered.title}</h3>
         <p class="tt-summary">{hovered.summary}</p>
-        {#if hovered.endgameConnection}
-          <p class="tt-endgame">
-            <span class="tt-kicker">⚡</span>
-            {hovered.endgameConnection}
-          </p>
-        {/if}
         <footer class="tt-meta">
           <span>{hovered.arcLabel}</span>
           {#if hovered.lessonCount > 0}
@@ -532,18 +525,6 @@
     color: var(--site-fg-muted);
     margin: 0 0 0.55rem;
   }
-  .tt-endgame {
-    margin: 0 0 0.5rem;
-    padding: 0.45rem 0.6rem;
-    background: color-mix(in srgb, var(--ink-sun) 14%, transparent);
-    border-left: 3px solid var(--ink-sun);
-    border-radius: 0 8px 8px 0;
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 0.85rem;
-    line-height: 1.35;
-  }
-  .tt-kicker { font-style: normal; margin-right: 0.25rem; }
   .tt-meta {
     display: flex;
     gap: 0.4rem;

@@ -75,6 +75,8 @@
   let at = $state(16);
   const run = $derived(adam(SPACE.slice(0, SHOWN), BETA1[first], BETA2[second]));
   const now = $derived(run[at - 1]);
+  /** The longest steps the memories on offer make are over 5 learning rates. The chart grows for those. */
+  const room = $derived(Math.max(1, ...run.map((s) => Math.abs(s.share) / 1.35)));
   const along: Constraint = ([x]) => {
     const t = clamp(Math.round(x), 1, SHOWN);
     return [t, run[t - 1].mean];
@@ -164,16 +166,16 @@
     <div>
       <p class="caption"><span>the step Adam takes, in learning rates</span><span>across: steps 1 to {SHOWN}</span></p>
       <div class="stage">
-        <Mafs width={740} height={150 * tall} viewBox={{ x: [gutter(83), 83], y: [-2, 1.4] }} preserveAspectRatio={false} label="The step Adam takes each time, where 1 is a whole learning rate">
+        <Mafs width={740} height={150 * tall} viewBox={{ x: [gutter(83), 83], y: [-2 * room, 1.4 * room] }} preserveAspectRatio={false} label="The step Adam takes each time, where 1 is a whole learning rate">
           {#each run as { share }, k (k)}
             <rect x={k + 0.68} width="0.64" y={Math.min(0, share)} height={Math.abs(share)} class={['bar', { now: k === at - 1 }]} />
           {/each}
-          <path d="M0 0H83M0 -1.3V1.4" class="axis" />
+          <path d="M0 0H83M0 {-1.3 * room}V{1.4 * room}" class="axis" />
           <path d="M0 1H83M0 -1H83" class="full" />
           {#each [1, -1] as y (y)}
             <Text x={gutter(83) / 2} {y} latex={String(y)} size={14} />
           {/each}
-          {@render steps(-1.62)}
+          {@render steps(-1.62 * room)}
         </Mafs>
       </div>
     </div>

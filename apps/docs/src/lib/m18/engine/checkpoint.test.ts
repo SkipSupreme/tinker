@@ -30,6 +30,12 @@ function makeMeta(overrides: Partial<CheckpointMeta> = {}): CheckpointMeta {
   };
 }
 
+/** Puts anything at all where the header goes. */
+function writeHeader(file: ArrayBuffer, header: unknown): void {
+  const text = new TextEncoder().encode(JSON.stringify(header));
+  new Uint8Array(file, 0, HEADER_BYTES).fill(0x20).set(text);
+}
+
 /** Bit-for-bit, and far faster than toEqual over 200k floats. */
 const sameBytes = (a: Float32Array, b: Float32Array) =>
   Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
@@ -110,11 +116,21 @@ describe('writeCheckpoint / readCheckpoint', () => {
     ['a seed that is not text', { seed: null }],
     ['steps that are not a count', { iter: -3.5 }],
     ['a loss that is not a number', { valLoss: Number.NaN }],
+    ['a loss below zero', { valLoss: -1 }],
     ['a date that is none', { createdAt: 'last Tuesday, I think' }],
+    ['a date that is a number', { createdAt: 2026 }],
+    ['no sizes at all', { config: null }],
   ])('rejects %s', async (_, wrong) => {
     const flat = flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG);
-    const file = await writeCheckpoint(flat, makeMeta(wrong as Partial<CheckpointMeta>)).arrayBuffer();
-    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/header/);
+    const file = await writeCheckpoint(flat, makeMeta()).arrayBuffer();
+    writeHeader(file, { ...makeMeta(), ...wrong });
+    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/^readCheckpoint: .*header/);
+  });
+
+  it('rejects a header with nothing in it', async () => {
+    const file = await writeCheckpoint(flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG), makeMeta()).arrayBuffer();
+    writeHeader(file, null);
+    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/^readCheckpoint: .*header/);
   });
 
   it.each([Number.NaN, Infinity])('neither reads nor writes a weight of %f', async (bad) => {

@@ -7,5 +7,4 @@ summary: "The slope of a curve at a single point, and how slopes multiply when f
 status: shipped
 prereqs: [m4-precalc]
 conceptsCovered: [derivative, secant-line, tangent-line, limit-definition, power-rule, chain-rule, common-derivatives]
-endgameConnection: The chain rule, applied across a computational graph, IS backpropagation.
 ---

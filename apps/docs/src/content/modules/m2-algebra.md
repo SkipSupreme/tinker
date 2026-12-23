@@ -7,5 +7,4 @@ summary: "Lines, parabolas, and feeding one function into another. The logarithm
 status: shipped
 prereqs: [m1-pre-algebra]
 conceptsCovered: [linear-equations, slope, quadratics, function-composition, exponentials, logarithms]
-endgameConnection: Function composition IS neural network layers. The log in log-likelihood and cross-entropy lives here.
 ---

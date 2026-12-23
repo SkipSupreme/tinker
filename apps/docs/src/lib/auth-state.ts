@@ -25,15 +25,19 @@ const listeners = new Set<(user: SessionUser | null) => void>();
 let asked = 0;
 let settled = 0;
 
-function settle(user: SessionUser | null): void {
+/** Everything about who is signed in here, apart from telling this page. */
+function remember(user: SessionUser | null): void {
   const before = readStored(LS_KEY.signedIn);
   if (before !== null && before !== user?.id) forgetSent(before);
   store(LS_KEY.signedIn, user?.id ?? null);
   if (user) adopt(user.id);
   // Base.astro sets this before the first paint, so "Sign in" doesn't flash up on every page.
   document.documentElement.classList.toggle('signed-in', user !== null);
-  const isNews = known === undefined || known?.id !== user?.id;
   known = user;
+}
+function settle(user: SessionUser | null): void {
+  const isNews = known === undefined || known?.id !== user?.id;
+  remember(user);
   if (isNews) for (const fn of [...listeners]) fn(user);
 }
 
@@ -76,12 +80,14 @@ export function onSession(fn: (user: SessionUser | null) => void): () => void {
   return () => void listeners.delete(fn);
 }
 
-/** For right after signing out, or after deleting the account. */
-export function signedOut({ deleted = false } = {}): void {
-  const before = readStored(LS_KEY.signedIn);
-  if (deleted && before !== null) forget(before);
+/**
+ * For right after signing out, or after deleting an account. The page goes to the front
+ * page next, so nothing on it hears about this. Some of it would reload the page.
+ */
+export function signedOut(deleted?: string): void {
+  if (deleted !== undefined) forget(deleted);
   settled = asked += 1;
-  settle(null);
+  remember(null);
 }
 
 // Somebody signed in or out in another tab, or came back to a page from before they did.

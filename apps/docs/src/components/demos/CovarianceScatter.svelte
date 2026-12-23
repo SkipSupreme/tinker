@@ -18,6 +18,7 @@
   function show(name: Name) {
     cloud = name;
     points = CLOUDS[name].map(([x, y]) => ({ x, y }));
+    given = GOALS.map((goal) => goal.met());
   }
   function move(i: number, to: Partial<{ x: number; y: number }>) {
     cloud = null;
@@ -44,11 +45,13 @@
     { says: 'r of −0.9 or less', met: () => r <= -0.9 },
   ];
   let done = $state([false, false]);
+  /** Goals that a button's cloud met by itself. One counts again once the points have left it. */
+  let given = [false, false];
   let stage: HTMLDivElement;
   $effect(() => {
-    // A button's cloud doesn't count. The learner has to get there by hand.
     if (cloud) return;
-    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    given = GOALS.map((goal, i) => given[i] && goal.met());
+    const at = GOALS.findIndex((goal, i) => !done[i] && !given[i] && goal.met());
     if (at === -1) return;
     done[at] = true;
     celebrateCorrect(stage);

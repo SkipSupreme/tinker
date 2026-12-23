@@ -106,6 +106,8 @@ export class EngineCore {
    * carries on, and every number it gives back from then on is worthless.
    */
   private broken: string | null = null;
+  /** Rejects when the GPU is gone. Safari never answers a read after its GPU process has crashed. */
+  private readonly gone: Promise<never>;
   params!: ModelParams;
   // Temporary buffers (uniforms, readbacks, scratch tokBufs) created during a
   // single forward / trainStep / valLoss call. They cannot be destroyed until
@@ -117,9 +119,11 @@ export class EngineCore {
   constructor(device: GPUDevice, cfg: ModelConfig, sources: KernelSources) {
     this.device = device; this.cfg = cfg;
     device.addEventListener('uncapturederror', ({ error }) => (this.broken ??= error.message));
-    void device.lost.then(({ reason, message }) => {
-      if (reason !== 'destroyed') this.broken ??= `the GPU went away: ${message}`;
+    this.gone = device.lost.then(({ message }) => {
+      this.broken ??= `the GPU went away: ${message}`;
+      throw new Error(this.broken);
     });
+    this.gone.catch(() => {});
 
     const verdicts: Promise<void>[] = [];
     const compile = (code: string, name: string): GPUComputePipeline => {
@@ -161,9 +165,33 @@ export class EngineCore {
     this.ready = Promise.all(verdicts).then(() => {});
   }
 
-  /** Call it before believing a number that came back. */
-  private check(): void {
+  /** The numbers in a buffer, once the GPU gets there. Throws instead of giving back worthless ones. */
+  private async read(buffer: GPUBuffer): Promise<F32> {
+    await Promise.race([buffer.mapAsync(GPUMapMode.READ), this.gone]);
     if (this.broken) throw new Error(this.broken);
+    const numbers = new Float32Array(buffer.getMappedRange()).slice();
+    buffer.unmap();
+    return numbers;
+  }
+
+  /** Copies tables out of the GPU, one after another into one array. */
+  private async copyOut(tensors: Tensor[]): Promise<F32> {
+    const readback = this.device.createBuffer({
+      size: tensors.reduce((sum, t) => sum + t.buffer.size, 0),
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const enc = this.device.createCommandEncoder();
+    let at = 0;
+    for (const { buffer } of tensors) {
+      enc.copyBufferToBuffer(buffer, 0, readback, at, buffer.size);
+      at += buffer.size;
+    }
+    this.device.queue.submit([enc.finish()]);
+    try {
+      return await this.read(readback);
+    } finally {
+      readback.destroy();
+    }
   }
 
   alloc(shape: readonly number[]): Tensor {
@@ -180,40 +208,13 @@ export class EngineCore {
   }
 
   /** Read a tensor's contents back to CPU as a Float32Array. */
-  async readTensor(t: Tensor): Promise<F32> {
-    const n = t.shape.reduce((a, b) => a * b, 1);
-    const readback = this.device.createBuffer({
-      size: n * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-    const enc = this.device.createCommandEncoder();
-    enc.copyBufferToBuffer(t.buffer, 0, readback, 0, n * 4);
-    this.device.queue.submit([enc.finish()]);
-    await readback.mapAsync(GPUMapMode.READ);
-    const out = new Float32Array(readback.getMappedRange()).slice();
-    readback.unmap();
-    readback.destroy();
-    return out;
+  readTensor(t: Tensor): Promise<F32> {
+    return this.copyOut([t]);
   }
 
   /** Every weight in one array, in the order flattenParams uses. */
-  async readWeights(): Promise<F32> {
-    const tensors = inOrder(this.params);
-    const readback = this.device.createBuffer({
-      size: tensors.reduce((sum, t) => sum + t.buffer.size, 0),
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-    const enc = this.device.createCommandEncoder();
-    let at = 0;
-    for (const { buffer } of tensors) {
-      enc.copyBufferToBuffer(buffer, 0, readback, at, buffer.size);
-      at += buffer.size;
-    }
-    this.device.queue.submit([enc.finish()]);
-    await readback.mapAsync(GPUMapMode.READ);
-    this.check();
-    const out = new Float32Array(readback.getMappedRange()).slice();
-    readback.destroy();
-    return out;
+  readWeights(): Promise<F32> {
+    return this.copyOut(inOrder(this.params));
   }
 
   /** Accessor for the gradient buffers populated by trainStep. Returns null
@@ -231,6 +232,7 @@ export class EngineCore {
     const tensors = inOrder(this.params);
     inOrder(weights).forEach((data, i) => this.upload(tensors[i], data));
     if (!this.trainCtx) return;
+    this.trainCtx.steps = 0;
     const enc = this.device.createCommandEncoder();
     for (const { m, v } of this.trainCtx.flat) {
       enc.clearBuffer(m.buffer);
@@ -292,17 +294,13 @@ export class EngineCore {
     });
     enc.copyBufferToBuffer(logits.buffer, 0, readback, 0, N * cfg.vocabSize * 4);
     this.device.queue.submit([enc.finish()]);
-    await readback.mapAsync(GPUMapMode.READ);
-    this.check();
-    const out = new Float32Array(readback.getMappedRange()).slice();
-    readback.unmap();
-
-    [tokBuf, x.buffer, tmp.buffer, lnOut.buffer, qkv.buffer, attn.buffer,
-     proj.buffer, ffn1.buffer, ffn1A.buffer, ffn2.buffer, logits.buffer, readback]
-      .forEach((b) => { try { b.destroy(); } catch { /* ok */ } });
-    this.destroyTemps();
-
-    return out;
+    try {
+      return await this.read(readback);
+    } finally {
+      for (const buffer of [tokBuf, readback]) buffer.destroy();
+      for (const tensor of [x, tmp, lnOut, qkv, attn, proj, ffn1, ffn1A, ffn2, logits]) tensor.buffer.destroy();
+      this.destroyTemps();
+    }
   }
 
   // ── per-op dispatch helpers ────────────────────────────────────────────────
@@ -435,18 +433,10 @@ export class EngineCore {
     if (p) for (const table of inOrder(p)) this.destroyTensor(table);
   }
 
-  /** Free GPU buffers for the current parameter graph. Idempotent; safe to
-   *  call before loadParameters() has ever run. */
-  disposeParams(): void {
-    if (!this.params) return;
-    this.disposeModelParams(this.params);
-    this.params = undefined as unknown as ModelParams;
-  }
 
   /** Free GPU buffers for the current training context (activations, grads,
-   *  AdamW state, readbacks). Does NOT touch this.params — those are owned
-   *  by loadParameters / disposeParams. Idempotent. */
-  disposeTrainCtx(): void {
+   *  AdamW state, readbacks). Not this.params, which outlive a run. Idempotent. */
+  private disposeTrainCtx(): void {
     const c = this.trainCtx;
     if (!c) return;
     try { c.acts.tok.destroy(); } catch { /* ok */ }
@@ -494,7 +484,7 @@ export class EngineCore {
    */
   destroy(): void {
     try { this.disposeTrainCtx(); } catch { /* already torn down */ }
-    try { this.disposeParams(); } catch { /* already torn down */ }
+    try { this.disposeModelParams(this.params); } catch { /* already torn down */ }
     try { this.device.destroy(); } catch { /* device already lost */ }
   }
 
@@ -581,7 +571,7 @@ export class EngineCore {
       size: N * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
 
-    this.trainCtx = { B, N, acts, back, grads, optM, optV, flat, normBuf, normReadback, lossReadback };
+    this.trainCtx = { B, N, steps: 0, acts, back, grads, optM, optV, flat, normBuf, normReadback, lossReadback };
   }
 
   /** Empty tables in the shape of the model. A new buffer is all zeros. */
@@ -606,7 +596,7 @@ export class EngineCore {
    *  Returns the per-batch mean cross-entropy loss. */
   async trainStep(
     tokens: Int32Array, targets: Int32Array,
-    lr: number, t: number,
+    lr: number,
     hp: { beta1: number; beta2: number; eps: number; lambda: number; clipNorm: number },
   ): Promise<number> {
     const ctx = this.trainCtx; if (!ctx) throw new Error('initTraining() not called');
@@ -628,11 +618,7 @@ export class EngineCore {
     enc.copyBufferToBuffer(back.lossPer.buffer, 0, ctx.lossReadback, 0, N * 4);
     this.device.queue.submit([enc.finish()]);
 
-    await Promise.all([ctx.normReadback.mapAsync(GPUMapMode.READ), ctx.lossReadback.mapAsync(GPUMapMode.READ)]);
-    this.check();
-    const norms = new Float32Array(ctx.normReadback.getMappedRange()).slice();
-    const losses = new Float32Array(ctx.lossReadback.getMappedRange()).slice();
-    ctx.normReadback.unmap(); ctx.lossReadback.unmap();
+    const [norms, losses] = await Promise.all([this.read(ctx.normReadback), this.read(ctx.lossReadback)]);
 
     let totalSq = 0;
     for (let i = 0; i < norms.length; i++) totalSq += norms[i];
@@ -649,8 +635,9 @@ export class EngineCore {
     if (scale !== 1) {
       for (const slot of flat) this.dispatchScale(pass2, slot.grad.buffer, slot.n, scale);
     }
-    const bc1 = 1 - Math.pow(hp.beta1, t);
-    const bc2 = 1 - Math.pow(hp.beta2, t);
+    ctx.steps++;
+    const bc1 = 1 - Math.pow(hp.beta1, ctx.steps);
+    const bc2 = 1 - Math.pow(hp.beta2, ctx.steps);
     for (const slot of flat) {
       this.dispatchAdamw(pass2, slot, lr, hp.beta1, hp.beta2, hp.eps, hp.lambda, bc1, bc2);
     }
@@ -681,10 +668,7 @@ export class EngineCore {
     enc.copyBufferToBuffer(back.lossPer.buffer, 0, ctx.lossReadback, 0, N * 4);
     this.device.queue.submit([enc.finish()]);
 
-    await ctx.lossReadback.mapAsync(GPUMapMode.READ);
-    this.check();
-    const losses = new Float32Array(ctx.lossReadback.getMappedRange()).slice();
-    ctx.lossReadback.unmap();
+    const losses = await this.read(ctx.lossReadback);
     let s = 0; for (let i = 0; i < N; i++) s += losses[i];
     this.destroyTemps();
     return s / N;
@@ -1035,6 +1019,8 @@ interface ParamSlot {
 
 interface TrainContext {
   B: number; N: number;
+  /** Steps taken with these weights. Adam corrects its first averages by it. */
+  steps: number;
   acts: Activations;
   back: BackwardScratch;
   grads: ModelParams; optM: ModelParams; optV: ModelParams;

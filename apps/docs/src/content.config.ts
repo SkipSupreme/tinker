@@ -48,9 +48,6 @@ const modules = defineCollection({
     status: z.enum(['planned', 'drafting', 'shipped']).default('planned'),
     prereqs: z.array(z.string()).default([]),
     conceptsCovered: z.array(z.string()).default([]),
-    /** The "where this shows up in the transformer" callback shown at the
-       end of every lesson in this module. */
-    endgameConnection: z.string().optional(),
     draft: z.boolean().default(false),
   }),
 });
@@ -68,7 +65,7 @@ const lessons = defineCollection({
     /** Where this lesson's idea shows up in the transformer the learner trains
        at the end of the course. One or two sentences, shown when they finish.
        Can use `code` and $math$. */
-    transformer: z.string().optional(),
+    transformer: z.string(),
     prereqs: z.array(z.string()).default([]),
     conceptsCovered: z.array(z.string()).default([]),
     draft: z.boolean().default(false),

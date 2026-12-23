@@ -157,7 +157,7 @@ test('a takeaway that could not be read is never offered as an empty box', async
   server.meanwhile = ({ path }) => void (server.down = fail && path.endsWith('/key-idea'));
   await page.goto(`/lessons/${last}/`);
   const form = page.locator('[data-key-idea-form]');
-  await expect(form.getByText("We couldn't get what you wrote here before.")).toBeVisible();
+  await expect(form.getByText("What you wrote here before didn't load.")).toBeVisible();
   await expect(form.getByRole('textbox')).not.toBeEditable();
   fail = false;
   await form.getByRole('button', { name: 'Try again' }).click();

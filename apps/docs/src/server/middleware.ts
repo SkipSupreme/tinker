@@ -42,7 +42,7 @@ export function requireCsrf(request: Request): Response | null {
 }
 
 /**
- * The check itself. The forms on welcome.astro and me.astro call it directly.
+ * The check itself. page.ts uses it for the forms on welcome.astro and me.astro.
  * Without an Origin or a Referer there is no telling, so the answer is no. GET
  * and HEAD change nothing, and browsers often send neither header with them.
  */

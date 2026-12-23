@@ -78,6 +78,8 @@
         Nudging wins. With one weight there's nothing to save.
       {:else if over}
         Nudging took {clock(wait)}. The trip back took {clock(back.runs / PER_SECOND)}.
+      {:else if back.done < back.runs && seconds > 0}
+        They're off.
       {:else if seconds > 0}
         The trip back has every slope. Nudging has <span class="number">{clock(wait - seconds)}</span> to go.
       {:else}

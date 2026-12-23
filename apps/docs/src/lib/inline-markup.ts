@@ -4,10 +4,12 @@
  * Runs at build time only, so KaTeX never ships to the browser for this.
  */
 import katex from 'katex';
-import { SHORT_CODE } from './keep-together.ts';
+import { SHORT_CODE, SHORT_ENDING } from './keep-together.ts';
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ENTITIES[c]);
+/** Text without any marks in it. */
+const prose = (s: string) => s.split(SHORT_ENDING).map((piece, i) => (i % 2 ? `<span class="unbroken">${escape(piece)}</span>` : escape(piece))).join('');
 
 const SPANS: { mark: string; html: (inner: string) => string }[] = [
   { mark: '`', html: (s) => `<code>${escape(s)}</code>` },
@@ -58,8 +60,8 @@ export function renderInline(source: string): string {
       at += tail.length;
       if (head || tail || isShortCode) html = `<span class="one-piece">${escape(head)}${html}${escape(tail)}</span>`;
     }
-    out += escape(plain) + html;
+    out += prose(plain) + html;
     plain = '';
   }
-  return out + escape(plain);
+  return out + prose(plain);
 }

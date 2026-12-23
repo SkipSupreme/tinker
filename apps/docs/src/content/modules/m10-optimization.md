@@ -7,5 +7,4 @@ summary: "Finding the bottom of a hill you cannot see. You start with small step
 status: shipped
 prereqs: [m5-calculus, m6-multivariable, m7-linear-algebra]
 conceptsCovered: [gradient-descent, learning-rate, sgd, momentum, adam, lr-schedule]
-endgameConnection: Adam is the optimizer you'll actually use to train the transformer.
 ---

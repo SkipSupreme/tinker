@@ -28,7 +28,7 @@ Your model is reading Shakespeare's plays and trying to guess the next letter. A
 </Step>
 
 <Step title="What the chart says">
-The height is the **loss**, which is how surprised the model is, on average, by the letter that really came next. The blue line is for the text it's training on. The teal dots are for the last tenth of the plays, which it never trains on. The grey line is a run we recorded, so you can see where yours is heading.
+The height is the **loss**, which is how surprised the model is, on average, by the letter that really came next. The blue line is for the text it's training on. The teal dots are for the last tenth of the plays, which it never trains on. The gray line is a run we recorded, so you can see where yours is heading.
 
 It started close to 4.17. That's $\ln 65$, what you score when you give all 65 characters the same chance, so it's the right place for a model that knows nothing. When you build one of these yourself, check that number first. If the loss starts somewhere else, something is wired up wrong.
 </Step>
@@ -102,7 +102,7 @@ That's the block you put together in module 16. In front of the first one, one p
   prompt="programs ="
   answer={43}
   hint="How many run inside the four blocks, and how many outside them?"
-  why="Four blocks of 10, and 3 outside. A whole training step runs 240, or 276 when the gradient is too long and has to be scaled down. That's the backward pass, Adam, and a little copying to keep numbers the backward pass will want again."
+  why="Four blocks of 10, and 3 outside. A whole training step runs 240, or 276 when the gradient is too long and has to be scaled down. Most of that is the backward pass and Adam. Every table's gradient also has to be emptied first and measured afterward, and some numbers get copied, because the backward pass will want them again."
   mistakes={{
     40: "That's the four blocks. There are a few more, in front of them and after them.",
     13: "That's one block and the three outside it. The model has four blocks.",

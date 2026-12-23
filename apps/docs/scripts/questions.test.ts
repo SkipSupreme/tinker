@@ -5,7 +5,7 @@ const lesson = (content: string, filename = 'slopes.mdx') => ({ filename, conten
 const errorsIn = (content: string) => readQuestions([lesson(content)]).errors;
 const only = (content: string) => Object.values(readQuestions([lesson(content)]).questions)[0] as Record<string, unknown>;
 
-const CHECK = '<StepCheck id="slopes#one" title="Try it" answer={3} hint="Rise over run.">\nWhat is the slope?\n</StepCheck>';
+const CHECK = `<StepCheck id="slopes#one" title="Try it" answer={3} hint="Rise over run." why="It goes up 3 for every 1 across." mistakes={{ '1/3': "Upside down." }}>\nWhat is the slope?\n</StepCheck>`;
 
 describe('reading questions', () => {
   it('reads a number question', () => {
@@ -14,14 +14,14 @@ describe('reading questions', () => {
       title: 'Try it',
       promptHTML: '<p>What is the slope?</p>',
       hint: 'Rise over run.',
-      why: null,
+      why: 'It goes up 3 for every 1 across.',
       widget: false,
       answerType: 'check',
       answer: 3,
       tolerance: 0,
       percent: false,
       answerLabel: 'Answer',
-      mistakes: [],
+      mistakes: [{ value: 1 / 3, says: 'Upside down.' }],
     });
   });
 
@@ -38,6 +38,17 @@ describe('reading questions', () => {
   it('reads mistakes the way it reads answers', () => {
     const q = only(`<StepCheck id="slopes#one" answer={0.75} mistakes={{ '4/3': "Upside down.", '√2': "x" }}>\nx\n</StepCheck>`);
     expect(q.mistakes).toEqual([{ value: 4 / 3, says: 'Upside down.' }, { value: Math.SQRT2, says: 'x' }]);
+  });
+
+  it('insists on help: a hint, a reason, and something to say about a mistake', () => {
+    expect(errorsIn('<StepCheck id="slopes#one" answer={3}>\nx\n</StepCheck>')).toEqual([
+      'slopes.mdx:1 - slopes#one: has no hint',
+      'slopes.mdx:1 - slopes#one: has no why',
+      'slopes.mdx:1 - slopes#one: has no reply to a mistake. Add the likeliest one to mistakes',
+    ]);
+    expect(errorsIn('<StepChoice id="slopes#one" hint="h" why="w">\nx\n\n<Choice why="y">a</Choice>\n<Choice>b</Choice>\n<Choice correct>c</Choice>\n</StepChoice>')).toEqual([
+      'slopes.mdx:1 - slopes#one: has a wrong <Choice> without a why',
+    ]);
   });
 
   it('keeps a table a table', () => {

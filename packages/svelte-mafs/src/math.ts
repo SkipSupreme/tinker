@@ -36,7 +36,7 @@ export const multiples = (step: number, min: number, max: number): number[] => {
   const ROOM = 1e-9; // or rounding would lose the last one
   const first = Math.ceil(min / step - ROOM);
   const count = Math.floor(max / step + ROOM) - first + 1;
-  if (!Number.isFinite(count)) return [];
+  if (!Number.isFinite(count) || !Number.isFinite(step)) return [];
   return [...new Set(Array.from({ length: Math.max(0, count) }, (_, i) => (first + i) * step))];
 };
 

@@ -5,7 +5,7 @@ This product is a Svelte 5 port of and is heavily inspired by the API of:
 
   Mafs (https://mafs.dev)
   Copyright (c) Steven Petryk
-  Licensed under the MIT License — https://github.com/stevenpetryk/mafs/blob/main/LICENSE
+  Licensed under the MIT License, https://github.com/stevenpetryk/mafs/blob/main/LICENSE
 
 The component naming, prop shapes, and architectural decisions (root context,
 adaptive sampling, namespace exports for Plot/Coordinates/Transform) follow
@@ -18,7 +18,7 @@ This product depends on the following third-party software at runtime:
 
   KaTeX (https://katex.org)
   Copyright (c) 2013-2020 Khan Academy and other contributors
-  Licensed under the MIT License — https://github.com/KaTeX/KaTeX/blob/main/LICENSE
+  Licensed under the MIT License, https://github.com/KaTeX/KaTeX/blob/main/LICENSE
 
   KaTeX is used to render LaTeX in <Text> labels. It is declared as a
   regular dependency, not a peerDependency, because the version range is
@@ -31,3 +31,27 @@ recursive midpoint subdivision technique used by Mafs, which itself draws on
 the function-plot literature.
 
 If you build something with svelte-mafs, please consider also crediting Mafs.
+
+----------------------------------------------------------------------
+
+The site in apps/docs also ships:
+
+  Pyodide (https://github.com/pyodide/pyodide)
+  Copyright (c) Pyodide contributors and Mozilla
+  An unmodified copy, under the Mozilla Public License 2.0
+
+  The 50,000 tokens of GPT-2, in src/components/demos/gpt2-tokens.txt
+  From GPT-2 (https://github.com/openai/gpt-2), Copyright (c) 2019 OpenAI,
+  Modified MIT License, by way of tiktoken (https://github.com/openai/tiktoken),
+  Copyright (c) 2022 OpenAI, Shantanu Jain, MIT License
+
+  Tiny Shakespeare, in public/m18/tinyshakespeare.txt
+  Plays in the public domain, put together by Andrej Karpathy for char-rnn
+  (https://github.com/karpathy/char-rnn)
+
+  Inter, Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+  Fraunces, Copyright 2018 The Fraunces Project Authors
+  (https://github.com/undercasetype/Fraunces)
+  Nunito, Copyright 2014 The Nunito Project Authors
+  (https://github.com/googlefonts/nunito)
+  All three under the SIL Open Font License 1.1

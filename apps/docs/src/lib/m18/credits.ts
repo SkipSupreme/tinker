@@ -76,7 +76,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         job: 'Adds what a layer found to what was already there',
         shaders: ['residualAdd'],
         idea: 'Kaiming He, Xiangyu Zhang, Shaoqing Ren and Jian Sun, 2015',
-        lesson: { slug: 'residual-stream-as-the-object', title: 'The residual stream as the object' },
+        lesson: { slug: 'residual-stream-as-the-object', title: 'The residual stream' },
       },
       {
         job: 'Puts the bend in',
@@ -142,7 +142,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         job: 'Shortens a step that would be too long',
         shaders: ['sumOfSquares', 'scaleInPlace'],
         idea: 'Razvan Pascanu, Tomas Mikolov and Yoshua Bengio, 2013',
-        lesson: { slug: 'tricks-that-make-depth-possible', title: 'The tricks that make depth possible' },
+        lesson: { slug: 'schedules-and-pathologies', title: 'The whole recipe, and how runs go wrong' },
       },
       {
         job: 'Moves all 206,016 weights',

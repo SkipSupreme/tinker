@@ -10,6 +10,8 @@ const step = (page: Page, n: number) => page.locator('[data-step]').nth(n - 1);
 const next = (page: Page, n: number) => step(page, n).locator('[data-continue]').click();
 const counter = (page: Page) => page.locator('[data-step-counter]');
 const everyStep = (page: Page) => page.getByRole('button', { name: 'Show every step' }).click();
+/** The files these come in. */
+const [PLAYER, WIDGET] = [/\/Lesson\.astro[._?].*script/, /\/LnPlacementGrad\.(svelte|[^/]*\.js)/];
 
 /** Nobody is signed in, and the server says so. */
 test.beforeEach(({ context }) => context.route('**/api/auth/get-session', (route) => route.fulfill({ json: null })));
@@ -100,6 +102,31 @@ test('giving up on a question says which options were right, in words', async ({
   for (const text of right) await expect(question.locator('[data-feedback]')).toContainText(text);
 });
 
+// The page and the script each have to get this right, and once they didn't agree on what "no" looks like.
+test('a percentage is as good as the number it stands for', async ({ page }) => {
+  await page.goto('/lessons/draw-the-graph/');
+  await everyStep(page);
+  const question = page.locator('[data-check][data-answer="0.64"]');
+  for (const [typed, says] of [['64', "That's the percentage."], ['64%', 'Right.']]) {
+    await question.locator('[data-input]').fill(typed);
+    await question.locator('[data-check-button]').click();
+    await expect(question.locator('[data-feedback]')).toContainText(says);
+  }
+});
+
+test('a hint that opens by itself is read out, even after one that was asked for', async ({ page }) => {
+  await page.goto(LESSON);
+  await everyStep(page);
+  const question = step(page, 2);
+  const place = question.locator('[data-hint-place]');
+  await question.getByRole('button', { name: 'Give me a hint' }).click();
+  // The focus goes there, and that reads it already.
+  await expect(place).toHaveAttribute('aria-live', 'off');
+  await page.getByRole('button', { name: 'Start this lesson over' }).click();
+  await page.getByRole('button', { name: 'Tap again to clear your answers' }).click();
+  await expect(place).toHaveAttribute('aria-live', 'polite');
+});
+
 test('the keyboard goes to a hint that was asked for, and to Continue after an answer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 520 });
   await page.goto(LESSON);
@@ -151,9 +178,37 @@ test("the next step's widget is loaded before the step is open", async ({ page }
   await expect(counter(page)).toContainText('Step 1 of');
 });
 
+test('taps on Continue before the lesson has loaded count as one', async ({ page }) => {
+  let go = () => {};
+  const slow = new Promise<void>((resolve) => (go = resolve));
+  await page.route(PLAYER, async (route) => (await slow, route.continue()));
+  await page.goto(LESSON, { waitUntil: 'commit' });
+  const onward = step(page, 1).locator('[data-continue]');
+  await onward.click();
+  await onward.click();
+  await expect(onward).toHaveAttribute('aria-busy', 'true');
+  await expect(step(page, 2)).toBeHidden();
+  go();
+  await expect(counter(page)).toContainText('Step 2 of');
+  await expect(step(page, 2)).toBeVisible();
+});
+
+test("a lesson whose script can't load says so, and can still be read", async ({ page }) => {
+  let isGone = true;
+  await page.route(PLAYER, (route) => (isGone ? route.fulfill({ status: 404 }) : route.continue()));
+  await page.goto(LESSON);
+  const note = page.getByText("Part of this page didn't load, so some of its buttons don't work yet.");
+  await expect(note).toBeInViewport();
+  await expect(page.locator('[data-step]').last()).toBeVisible();
+  isGone = false;
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(counter(page)).toContainText('Step 1 of');
+});
+
 test("a widget that can't load says so, and trying again keeps your place", async ({ page }) => {
   let isGone = true;
-  await page.route(/\/LnPlacementGrad\.[^/]*\.js/, (route) => (isGone ? route.fulfill({ status: 404 }) : route.continue()));
+  await page.route(WIDGET, (route) => (isGone ? route.fulfill({ status: 404 }) : route.continue()));
   await page.goto('/lessons/why-pre-ln/');
   await next(page, 1);
   const note = step(page, 2).getByText("This didn't load, so nothing in it works yet.");

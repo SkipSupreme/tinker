@@ -27,7 +27,7 @@ import LossLandscapeNavigator from '../../components/demos/LossLandscapeNavigato
 <Step title="Start fast, finish slow">
 <ScheduleDesigner client:visible />
 
-The grey run follows the recipe you'll train with at the end. Yours started out flat, at a rate of 0.0004.
+The gray run follows the recipe you'll train with at the end. Yours started out flat, at a rate of 0.0004.
 
 Raise a flat rate and the run comes down sooner, but it levels off higher. That's the cloud from Lesson 2, which grows with the rate. Lower it and the cloud is small, but the run hardly gets there in time. The best flat rate, about 0.0012, still leaves twice what the recipe leaves. Start high and finish low, and you get the speed first and the small cloud last.
 
@@ -53,7 +53,7 @@ There's nothing magic about it. A straight line does nearly as well in the toy, 
   title="Halfway down"
   prompt="learning rate ="
   answer={0.00165}
-  tolerance={0.00006}
+  tolerance={0}
   hint="What is $\cos \pi p$ when $p$ is a half?"
   why="The cosine is 0 there, so you get the bottom plus half the drop, $0.0003 + \frac{0.0027}{2}$. That's the average of the two ends."
   mistakes={{
@@ -77,7 +77,7 @@ That's the argument for starting near zero. Your rate climbs over 100 steps, and
   title="Partway up"
   prompt="learning rate ="
   answer={0.00015}
-  tolerance={0.000002}
+  tolerance={0}
   hint="It climbs by the same amount at every step. What share of the climb is done?"
   why="500 of 1,000 steps is half the climb, so it's half of 0.0003."
   mistakes={{
@@ -158,7 +158,7 @@ In the last module you'll be handed runs that somebody has broken, and you'll ha
 
 **A rate far too low.** At 0.00003 the curve is smooth and points down, and it looks fine until you read the numbers. After 300 steps it has only got to 3.6.
 
-**Too little text.** Give it 145 characters and the loss on them falls to 0.02. On other text it climbs to 7.5, a lot worse than the 4.17 you'd get by guessing at random. A model with far more weights than examples is called **overparameterized**. It has room to learn every example by heart, and a low loss on those tells you nothing.
+**Too little text.** Give it 144 characters and the loss on them falls to 0.02. On other text it climbs to 7.5, a lot worse than the 4.17 you'd get by guessing at random. A model with far more weights than examples is called **overparameterized**. It has room to learn every example by heart, and a low loss on those tells you nothing.
 
 **The answer in the question.** Line the targets up wrong by one character, and the model can see what it's supposed to predict. The loss falls to 0.000, and all it has learned is to repeat its input. When a loss looks too good, look for the answers.
 </Step>
@@ -215,16 +215,16 @@ We didn't make these numbers up. The two memories, the 0.1, the clipping at 1 an
 <StepCheck
   id="schedules-and-pathologies#adamw-weight-decay-delta"
   title="The pull toward zero"
-  prompt="change ="
-  answer={-0.0001}
-  tolerance={0.000001}
-  hint="What does the weight get multiplied by? Then compare it with what it was."
-  why="1 becomes $1 - 0.001 \times 0.1 = 0.9999$. It's tiny, and it happens at every step."
+  prompt="weight ="
+  answer={0.9999}
+  tolerance={0}
+  hint="The weight gets multiplied by $1$ minus something. Which two numbers make that something?"
+  why="It's multiplied by $1 - 0.001 \times 0.1 = 0.9999$. That's a tiny pull, and it happens at every step."
   mistakes={{
-    "-0.1": "That's the decay on its own. It gets multiplied by the learning rate first.",
-    0.9999: "That's the weight afterward. How much did it change?",
-    "-0.001": "That leaves out the 0.1."
+    0.9: "That's the decay on its own. It gets multiplied by the learning rate first.",
+    0.999: "That leaves out the 0.1.",
+    0.0001: "That's how much it loses. What's left of it?"
   }}
 >
-A weight is exactly 1. The learning rate is 0.001 and the weight decay is 0.1. How much does the decay alone change the weight in one step?
+A weight is exactly 1. The learning rate is 0.001 and the weight decay is 0.1. What does the decay alone make of the weight in one step?
 </StepCheck>

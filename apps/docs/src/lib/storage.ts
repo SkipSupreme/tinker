@@ -15,14 +15,16 @@ export function readStored(key: string): string | null {
   }
 }
 
-/** Null removes it. */
-export function store(key: string, value: string | null): void {
+/** Null removes it. False means that it won't outlive the page. */
+export function store(key: string, value: string | null): boolean {
   refused.delete(key);
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
+    return true;
   } catch {
     if (value !== null) refused.set(key, value);
+    return false;
   }
 }
 

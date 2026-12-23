@@ -21,7 +21,7 @@ vi.mock('./model', () => ({
       destroy() {},
     };
   },
-  onGpu: () => async () => new Float32Array(M18_CONFIG.vocabSize),
+  onGpu: () => () => new Promise((done) => setTimeout(done, 0, new Float32Array(M18_CONFIG.vocabSize))),
 }));
 vi.mock('./engine', async (real) => {
   const ids = Int32Array.from({ length: 500 }, (_, i) => i % 65);
@@ -75,6 +75,22 @@ describe('Run', () => {
     await over;
     expect(run.steps).toBe(at);
     expect(at).toBeLessThan(500);
+    expect(run.phase).toBe('finished');
+  });
+
+  it('finishes its page first when it is stopped in the middle of writing one', async () => {
+    const run = new Run();
+    const over = run.start({ ...recipe('a'), steps: 500 }, [2]);
+    await vi.waitUntil(() => run.writing.length > 10, { interval: 0 });
+    run.pause();
+    await new Promise((done) => setTimeout(done, 20));
+    const half = run.writing;
+    expect(run.stops).toEqual([]);
+    run.finishHere();
+    await over;
+    expect(run.steps).toBe(2);
+    expect(run.stops).toHaveLength(1);
+    expect(run.stops[0].text.length).toBeGreaterThan(half.length);
     expect(run.phase).toBe('finished');
   });
 });

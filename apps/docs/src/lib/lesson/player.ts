@@ -2,12 +2,12 @@
 import { onSession } from '../auth-state';
 import { announce, celebrateLesson, celebrateModule, prefersStillness } from '../celebrate';
 import { TINKER_EVENT, type StuckDetail } from '../events';
-import { mergeLessons, startedOver, stepsDone, withStep, type LessonRecord } from '../lesson-record';
+import { startedOver, stepsDone, withStep, type LessonRecord } from '../lesson-record';
 import { showProgress } from '../my-progress';
 import { play } from '../sound';
 import { isKept } from '../storage';
 import { flush } from '../sync';
-import { addAnswer, read, updateLesson } from '../work';
+import { addAnswer, lessonPage, read } from '../work';
 import { mountKeyIdea, mountSaveLesson, showDue } from './account';
 import { startQuestion, type Question } from './questions';
 
@@ -39,8 +39,7 @@ export function startLesson(root: HTMLElement): void {
 
   track.setAttribute('aria-valuemax', String(steps.length));
 
-  /** Null until they have done something here, or been here long enough. */
-  let mine: LessonRecord | null = read('lesson', slug)?.data ?? null;
+  const mine = lessonPage(slug);
   /** With every step showing, someone can do a later one first, so this can have gaps. */
   let done = steps.map(() => false);
   /** The first step that isn't done, or -1. */
@@ -67,7 +66,7 @@ export function startLesson(root: HTMLElement): void {
 
   function render() {
     const before = done;
-    done = stepsDone(mine, names);
+    done = stepsDone(mine.now(), names);
     questions.forEach((q, i) => {
       if (done[i]) q.settle();
       else if (before[i]) q.reset();
@@ -94,7 +93,7 @@ export function startLesson(root: HTMLElement): void {
 
   /** Writes it down in this browser, and then sends it. */
   function save(change?: (record: LessonRecord, now: number) => LessonRecord) {
-    mine = updateLesson(slug, mine, change);
+    mine.change(change);
     render();
     void flush();
   }
@@ -168,13 +167,11 @@ export function startLesson(root: HTMLElement): void {
 
   // Runs now, and again when another tab or the account knows more about this lesson.
   let wasFinished = false;
-  showProgress(({ lessons }) => {
-    const stored = lessons.get(slug);
-    if (stored) mine = mine ? mergeLessons(mine, stored) : stored;
+  showProgress(() => {
     render();
     const finished = open() === -1;
     // Half of it here and half of it on another device, and neither knew that that was all of it.
-    if (finished && mine && !mine.finished) save((r, now) => ({ ...r, finished: now }));
+    if (finished && !mine.now()?.finished) save((r, now) => ({ ...r, finished: now }));
     if (finished && !wasFinished) dueAfterSending();
     wasFinished = finished;
   });
@@ -183,8 +180,6 @@ export function startLesson(root: HTMLElement): void {
   onSession((user) => {
     signedIn = user !== null;
     root.classList.toggle('is-signed-in', signedIn);
-    // Somebody else's place in the lesson is theirs. After signing out the page stays as it is.
-    if (user) mine = read('lesson', slug)?.data ?? null;
     render();
   });
 
@@ -200,4 +195,8 @@ export function startLesson(root: HTMLElement): void {
 
   mountKeyIdea(root);
   mountSaveLesson(find<HTMLButtonElement>('save-lesson'), slug);
+
+  // For WhileLoading.astro, which has kept a tap that came too early.
+  root.removeAttribute('data-waiting');
+  root.dispatchEvent(new Event('astro:hydrate'));
 }

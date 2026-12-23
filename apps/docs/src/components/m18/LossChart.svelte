@@ -25,7 +25,15 @@
     height?: number;
     label: string;
   }
-  let { lines, steps, version = 0, dots = [], chosen = -1, marks = [], low = 1.4, high = 4.4, height = 260, label }: Props = $props();
+  let { lines, steps, version = 0, dots = [], chosen = -1, marks = [], low: usualLow = 1.4, high = 4.4, height = 260, label }: Props = $props();
+
+  /** A long run can get below where the chart usually ends. */
+  const low = $derived.by(() => {
+    void version;
+    let lowest = usualLow;
+    for (const { values } of lines) for (let i = 0; i < values.length; i++) if (values[i] < lowest) lowest = values[i];
+    return lowest;
+  });
 
   let width = $state(640);
   const pad = { left: 26, right: 10, top: 12, bottom: 24 };

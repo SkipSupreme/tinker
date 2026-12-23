@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fingerprint } from '../../lib/m18/model';
   import { Run } from '../../lib/m18/run.svelte';
-  import { RECIPE } from '../../lib/m18/train';
+  import { readSeed, RECIPE } from '../../lib/m18/train';
   import LossChart from '../m18/LossChart.svelte';
 
   const STEPS = 60;
@@ -17,12 +17,12 @@
   const busy = $derived(runs.some((r) => r.busy));
   const steps = $derived(runs[0].steps + runs[1].steps);
   const failed = $derived(runs.find((r) => r.phase === 'no-gpu' || r.phase === 'failed')?.phase);
-  const differ = $derived(seeds[0].trim() !== seeds[1].trim());
+  const differ = $derived(readSeed(seeds[0]) !== readSeed(seeds[1]));
 
   async function train(): Promise<void> {
     result = null;
     for (const run of runs) run.abandon();
-    const used = seeds.map((s) => s.trim() || RECIPE.seed);
+    const used = seeds.map(readSeed);
     seeds = [...used];
     // One after the other, so neither has to share the GPU.
     for (const [i, run] of runs.entries()) {

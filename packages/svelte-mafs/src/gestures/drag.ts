@@ -11,6 +11,7 @@ export interface DragOptions {
 
 type PointerLike = {
   pointerId: number;
+  button: number;
   clientX: number;
   clientY: number;
 };
@@ -30,13 +31,15 @@ export function drag(
 
   const onPointerDown = (raw: Event) => {
     const e = raw as unknown as PointerLike;
-    if (activePointerId !== null) return;
+    if (activePointerId !== null || e.button > 0) return;
     activePointerId = e.pointerId;
     try {
       node.setPointerCapture(e.pointerId);
     } catch {
-      // Safari can throw if the pointer isn't active yet; safe to ignore.
+      // Safari can throw if the pointer isn't active yet. The page still hears it let go.
     }
+    page.addEventListener("pointerup", endDrag);
+    page.addEventListener("pointercancel", endDrag);
     // Safari selects the text of the page when a drag leaves the chart, whatever
     // user-select says. Cancelling the pointerdown would cost the point its focus.
     page.addEventListener("selectstart", refuse);
@@ -52,6 +55,8 @@ export function drag(
   const letGo = () => {
     if (activePointerId === null) return;
     page.removeEventListener("selectstart", refuse);
+    page.removeEventListener("pointerup", endDrag);
+    page.removeEventListener("pointercancel", endDrag);
     try {
       node.releasePointerCapture(activePointerId);
     } catch {
@@ -69,8 +74,8 @@ export function drag(
 
   node.addEventListener("pointerdown", onPointerDown);
   node.addEventListener("pointermove", onPointerMove);
-  node.addEventListener("pointerup", endDrag);
-  node.addEventListener("pointercancel", endDrag);
+  // Something else has the pointer now, a context menu for example.
+  node.addEventListener("lostpointercapture", endDrag);
 
   return {
     update(next: DragOptions) {
@@ -79,8 +84,7 @@ export function drag(
     destroy() {
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("pointermove", onPointerMove);
-      node.removeEventListener("pointerup", endDrag);
-      node.removeEventListener("pointercancel", endDrag);
+      node.removeEventListener("lostpointercapture", endDrag);
       letGo();
     },
   };

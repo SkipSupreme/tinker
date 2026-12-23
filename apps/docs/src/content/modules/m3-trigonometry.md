@@ -7,5 +7,4 @@ summary: "Sine and cosine are the two coordinates of a point going around a circ
 status: shipped
 prereqs: [m2-algebra]
 conceptsCovered: [unit-circle, sin-cos, 2d-rotations, polar]
-endgameConnection: Positional encodings in a transformer are sin and cos.
 ---

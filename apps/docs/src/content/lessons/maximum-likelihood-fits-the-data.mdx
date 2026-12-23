@@ -24,7 +24,7 @@ A coin came up heads 7 times out of 10. What would you say its chance of heads i
 
 <MleClimber client:visible show="product" />
 
-Under each coin is the chance that $p$ gave to what happened: $p$ for a head, $1 - p$ for a tail. Multiply all ten and you have the chance of getting exactly these flips, in this order. With $p = 0.5$ that's 0.00098, or 1 in 1,024. With $p = 0.7$ it's 0.00222, more than twice as likely.
+Under each coin is the chance that $p$ gave to what happened. That's $p$ for a head and $1 - p$ for a tail. Multiply all ten and you have the chance of getting exactly these flips, in this order. With $p = 0.5$ that's 0.00098, or 1 in 1,024. With $p = 0.7$ it's 0.00222, more than twice as likely.
 
 The top of the hill is always at the share of heads. Turn a coin over and the top moves by a tenth.
 </Step>
@@ -174,7 +174,7 @@ A model reads four characters. To the ones that really came next it had given ch
 <Step title="In the transformer">
 Now you can read a training chart. For each character, the model had given some chance to the one that really came next. The loss is the average of $-\ln$ of those chances.
 
-A model that knows nothing gives all 65 characters the same chance and pays $\ln 65 = 4.17$ nats a character. The capstone starts about there. Two thousand steps later it's near 1.8, and $e^{-1.8}$ is 0.17. So that's its typical chance for the right character, about 1 in 6, up from 1 in 65.
+A model that knows nothing gives all 65 characters the same chance and pays $\ln 65 = 4.17$ nats a character. The capstone starts about there. Two thousand steps later it's near 1.8 on plays it never trained on, and $e^{-1.8}$ is 0.17. So that's its typical chance for the right character, about 1 in 6, up from 1 in 65.
 
 From the first step to the last, that's maximum likelihood. It can't be done by counting, because nearly every stretch of 64 characters is one nobody has seen before. Gradient descent looks for the bottom, one step at a time.
 

@@ -16,7 +16,8 @@ const Lesson = z.object({
   lastSeen: Time,
   finished: Time.nullable(),
   restarts: z.number().int().min(0).max(1e6),
-  steps: z.array(z.string().min(1).max(200)).max(100),
+  // Far more than a lesson has. The account keeps the names that steps used to have too.
+  steps: z.array(z.string().min(1).max(200)).max(500),
 }) satisfies z.ZodType<LessonRecord & { slug: string }>;
 const Body = z.object({ lessons: z.array(z.unknown()).max(200) });
 

@@ -16,7 +16,7 @@ interface Props {
   prev?: CourseLesson;
   next?: CourseLesson;
   /** Where the idea shows up in the transformer, as inline markdown. */
-  transformer?: string;
+  transformer: string;
 }
 const { lesson, module, prev, next, transformer } = Astro.props;
 const moduleEnd = lesson.number === module.lessons.length;
@@ -33,7 +33,7 @@ const moduleEnd = lesson.number === module.lessons.length;
   >
   </div>
 
-  <div class="lesson" data-lesson-slug={lesson.slug} data-module-slug={module.id} data-module-lessons={module.lessons.map((l) => l.slug).join(' ')}>
+  <div class="lesson" data-waiting data-lesson-slug={lesson.slug} data-module-slug={module.id} data-module-lessons={module.lessons.map((l) => l.slug).join(' ')}>
     <header class="lesson-head">
       <div class="lesson-shell">
         <p class="lesson-where">
@@ -105,14 +105,10 @@ const moduleEnd = lesson.number === module.lessons.length;
       </section>
 
       <div class="after">
-        {
-          transformer && (
-            <aside class="transformer-note">
-              <h2>Where this shows up in the transformer</h2>
-              <p set:html={renderInline(transformer)} />
-            </aside>
-          )
-        }
+        <aside class="transformer-note">
+          <h2>Where this shows up in the transformer</h2>
+          <p set:html={renderInline(transformer)} />
+        </aside>
         {
           moduleEnd && (
             <form class="key-idea-form" data-key-idea-form hidden>

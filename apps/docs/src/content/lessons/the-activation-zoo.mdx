@@ -98,7 +98,7 @@ Far out on either side they go flat. In the middle the sigmoid climbs with a slo
 </Step>
 
 <Step title="Eight layers deep">
-To train a network you have to know how the output changes when you move a weight in the first layer. That change runs through every layer on the way, so the chain rule multiplies all their slopes. Let's see what eight activation functions do to that product.
+To train a network you have to know how the output changes when you move a weight in the first layer. That change runs through every layer on the way, so the chain rule multiplies all their slopes. Here's what eight activation functions do to that product.
 
 <ActivationZoo client:visible show="deep" kinds={['sigmoid', 'tanh', 'ReLU']} />
 
@@ -122,7 +122,7 @@ The chain rule multiplies by the weights as well, and they can make this better 
   title="Only three layers"
   prompt="at most"
   answer={0.015625}
-  tolerance={0.0005}
+  tolerance={0}
   hint="How steep can one sigmoid be, at best? The chain rule wants three of those."
   why="$\frac{1}{4} \times \frac{1}{4} \times \frac{1}{4} = \frac{1}{64}$, which is about 0.016. Three layers in, more than 98% is gone."
   mistakes={{
@@ -186,7 +186,7 @@ $$
 
 Below 0 it dips. It gets down to about $-0.17$ near $z = -0.75$, and further left it creeps back up to 0. Above 0 it has to catch up with ReLU, so for a while its slope is a little more than 1.
 
-Compare that with a ReLU neuron that's off for every input it ever sees. Its slope is 0 for all of them, so training has nothing to tell it. People call that a **dead ReLU**. It only comes back if the layers before it change what it gets. A GELU is only flat at the very bottom of its dip, so everywhere else its neurons get at least a small nudge.
+Compare that with a ReLU neuron that's off for every input it ever sees. Its slope is 0 for all of them, so training has nothing to tell it. People call that a **dead ReLU**. It only comes back if the layers before it change what it gets. A GELU goes flat on the left too, but it takes its time. At $-2$ a neuron still gets a nudge of $-0.085$, where a ReLU's gets nothing. Only one that sits far below 0 is stuck.
 </Step>
 
 <Step title="The formula in the code">

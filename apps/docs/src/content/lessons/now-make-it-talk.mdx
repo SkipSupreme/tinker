@@ -21,13 +21,13 @@ import StepCheck from '../../components/lesson/StepCheck.astro';
 import SamplerKnobsPlayground from '../../components/demos/SamplerKnobsPlayground.svelte';
 
 <Step title="It never picks">
-Here's your model, writing. Click any letter in the text to see what else could have gone there.
+Here's your model, writing. Pick any letter in the text to see what else could have gone there.
 
 <SamplerKnobsPlayground client:visible />
 
 The bars are the model's part. Every time, it gives all 65 characters a chance of coming next. The orange one is the one that got picked, and the model had no say in that. A few lines of code rolled some dice.
 
-Click a letter in the middle of a word, then the first letter of a line. Halfway through a word it's often nearly sure. At the start of a line it could be almost anything.
+Pick a letter in the middle of a word, then the first letter of a line. Halfway through a word it's often nearly sure. At the start of a line it could be almost anything.
 </Step>
 
 <Step title="Turn the temperature down">
@@ -70,7 +70,7 @@ Somewhere near 0.8 suits this model. That's our taste, so go and find yours.
 </Step>
 
 <Step title="Cut off the tail">
-There's another way to deal with long shots. Don't let them in. Press **Reset the knobs**, set top-k to 5, and click a few letters. The grey ones can't be picked any more. Then slide top-k all the way right to turn it off, set top-p to 0.9, and click the same letters.
+There's another way to deal with long shots. Don't let them in. Press **Reset the knobs**, set top-k to 5, and look at a few letters. The gray ones can't come up any more. Then slide top-k all the way right to turn it off, set top-p to 0.9, and look at the same letters.
 
 **Top-k** keeps the 5 likeliest characters, and it's 5 wherever you look.
 

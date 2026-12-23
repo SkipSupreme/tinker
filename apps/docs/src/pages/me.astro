@@ -6,19 +6,17 @@ import ChangePassword from '../components/auth/ChangePassword.svelte';
 import { loadCourse } from '../lib/course';
 import { remembered } from '../lib/words';
 import { finishedOn, getCompletedLessonDates } from '../server/certificates';
-import { requireSameOrigin } from '../server/middleware';
-import { openPage } from '../server/page';
+import { openPage, readForm } from '../server/page';
 import { userProfile } from '../server/schema';
 import { countRetainedSkills, getDueQuestions } from '../server/steps';
 
 const page = await openPage(Astro);
 if ('signIn' in page) return page.signIn;
-const { db, env, user } = page;
+const { db, user } = page;
 
 if (Astro.request.method === 'POST') {
-  const refused = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
-  if (refused) return refused;
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro, page);
+  if (form instanceof Response) return form;
   // Only what they changed. The page can have been open since before they changed the other one somewhere else.
   const settings = {
     ...(form.get('name') !== form.get('name-was') && { displayName: String(form.get('name') ?? '').trim().slice(0, 80) || null }),
@@ -83,6 +81,7 @@ const certificates = [
     <section id="settings">
       <h2>Settings</h2>
       <form method="POST" data-settings>
+        <input type="hidden" name="account" value={user.id} />
         <input type="hidden" name="name-was" value={name} />
         {profile?.marketingOptIn && <input type="hidden" name="news-was" value="on" />}
         <label class="field">
@@ -139,9 +138,10 @@ const certificates = [
   really.addEventListener('click', async () => {
     really.disabled = true;
     // The one this page is about, even if somebody else has signed in since it opened.
-    const { status } = await ask(document.documentElement.dataset.account!, 'DELETE', '/api/me');
+    const account = document.documentElement.dataset.account!;
+    const { status } = await ask(account, 'DELETE', '/api/me');
     if (status === 204) {
-      signedOut({ deleted: true });
+      signedOut(account);
       location.assign('/');
       return;
     }

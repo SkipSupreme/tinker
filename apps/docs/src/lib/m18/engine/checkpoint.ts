@@ -148,16 +148,17 @@ export function readCheckpoint(buf: ArrayBuffer, expected: ModelConfig): {
   } catch (e) {
     throw new Error(`readCheckpoint: header is not valid JSON: ${(e as Error).message}`);
   }
-  if (meta.format !== MAGIC) {
-    throw new Error(`readCheckpoint: bad format '${meta.format}', want '${MAGIC}'`);
+  if (meta?.format !== MAGIC) {
+    throw new Error(`readCheckpoint: bad format '${meta?.format}' in the header, want '${MAGIC}'`);
   }
   // People open files from anywhere, and the page prints these.
   const isFine =
     typeof meta.seed === 'string' &&
     typeof meta.vocabHash === 'string' &&
     Number.isSafeInteger(meta.iter) && meta.iter >= 0 &&
-    Number.isFinite(meta.valLoss) &&
-    !Number.isNaN(Date.parse(meta.createdAt));
+    Number.isFinite(meta.valLoss) && meta.valLoss >= 0 &&
+    typeof meta.createdAt === 'string' && !Number.isNaN(Date.parse(meta.createdAt)) &&
+    typeof meta.config === 'object' && meta.config !== null;
   if (!isFine) throw new Error('readCheckpoint: something in the header is missing or makes no sense');
   const c = meta.config;
   const keys: (keyof ModelConfig)[] = ['vocabSize', 'contextLen', 'dModel', 'nHead', 'nLayer', 'dFF'];

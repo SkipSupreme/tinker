@@ -19,6 +19,14 @@ const sample = (f: (x: number) => number, plot: Plot): Sample[] => sampleCurve((
 
 const lin = (x: number) => 2 * x + 1;
 
+const someLine = (points: Sample[], does: (from: Sample, to: Sample) => boolean) =>
+  points.some((to, i) => {
+    const from = points[i - 1];
+    return !!from && [...from, ...to].every(Number.isFinite) && does(from, to);
+  });
+/** Whether a line is drawn from one side of zero to far off on the other. */
+const leaps = (points: Sample[], axis: 0 | 1, by = 100) => someLine(points, (from, to) => Math.abs(to[axis] - from[axis]) > by && to[axis] * from[axis] < 0);
+
 describe("sample", () => {
   describe("linear functions", () => {
     it("emits endpoints at the domain bounds", () => {
@@ -158,15 +166,27 @@ describe("sample", () => {
 
     it("breaks at an asymptote that no sample lands on", () => {
       const pts = sample(Math.tan, { domain: [0.1, 3], tolerance: 8 / 500, maxDepth: 14 });
-      const joined = pts.some(([, y], i) => i > 0 && pts[i - 1]![1] > 100 && y < -100);
-      expect(joined).toBe(false);
+      expect(leaps(pts, 1)).toBe(false);
+      expect(pts.some(([, y]) => Number.isNaN(y))).toBe(true);
+    });
+
+    // A line up the side of a step would say that the function takes every value in between.
+    it.each([
+      ["a step", (x: number) => (x < 0 ? -1 : 1)],
+      ["one that belongs to the lower side", (x: number) => (x > 0 ? 1 : 0)],
+      ["stairs", (x: number) => Math.floor(x / 0.3)],
+    ])("leaves a gap where %s jumps", (_, f) => {
+      const pts = sample(f, { domain: [-1, 1], tolerance: 4 / 500, maxDepth: 14 });
+      expect(someLine(pts, (from, to) => Math.abs(to[1] - from[1]) > 0.5)).toBe(false);
       expect(pts.some(([, y]) => Number.isNaN(y))).toBe(true);
     });
 
     it.each([
-      ["a step", (x: number) => (x < 0 ? -9 : 9)],
-      ["a cliff", (x: number) => 9 * Math.tanh(1e6 * x)],
-    ])("keeps %s in one piece, however steep", (_, f) => {
+      ["a cliff", (x: number) => 9 * Math.tanh(5000 * x)],
+      ["a corner", (x: number) => 200 * Math.abs(x)],
+      ["a root", (x: number) => Math.sign(x) * Math.abs(x) ** 0.1],
+      ["a wobble", (x: number) => Math.round(1000 * x) / 1000],
+    ])("keeps %s in one piece", (_, f) => {
       const pts = sample(f, { domain: [-1, 1.1], tolerance: 4 / 500, maxDepth: 14 });
       expect(pts.every(([, y]) => Number.isFinite(y))).toBe(true);
     });
@@ -193,7 +213,8 @@ describe("sample", () => {
       ["tiny numbers", 2e-12, [1e-12, 3e-12]],
     ])("draws a curve in %s", (_, value, y) => {
       expect(draws(sampleCurve((x) => [x, value], chart(y)))).toBe(true);
-      expect(draws(sampleCurve((t) => [t, value], chart(y)))).toBe(true);
+      const { domain, view } = chart(y);
+      expect(draws(sampleCurve((t) => [value, t], { domain, view: { xMin: view.yMin, xMax: view.yMax, yMin: 0, yMax: 1 } }))).toBe(true);
     });
 
     it("measures a curve against the chart it is on, across as well as up", () => {
@@ -211,13 +232,6 @@ describe("sample", () => {
 
   describe("curves that are not graphs", () => {
     const view = { xMin: -4, xMax: 4, yMin: -4, yMax: 4 };
-    /** Whether a line is drawn from one side of zero to far off on the other. */
-    const leaps = (points: Sample[], axis: 0 | 1) =>
-      points.some((to, i) => {
-        const from = points[i - 1];
-        return from && [...from, ...to].every(Number.isFinite) && Math.abs(to[axis] - from[axis]) > 100 && to[axis] * from[axis] < 0;
-      });
-
     it("goes all the way round a circle", () => {
       const points = sampleCurve((t) => [Math.cos(t), Math.sin(t)], { domain: [0, 2 * Math.PI], view });
       expect(points.length).toBeGreaterThan(32);
@@ -239,8 +253,21 @@ describe("sample", () => {
   describe("needles", () => {
     it.each([0, 3])("finds a pole too thin for the first few samples, %i up", (up) => {
       const points = sample((x) => up + 0.0005 / (x - 0.2), { domain: [-2, 2], tolerance: 8 / 500, maxDepth: 14 });
-      expect(Math.max(...points.map(([, y]) => y - up))).toBeGreaterThan(1);
-      expect(Math.min(...points.map(([, y]) => y - up))).toBeLessThan(-1);
+      const heights = points.map(([, y]) => y - up).filter(Number.isFinite);
+      expect(Math.max(...heights)).toBeGreaterThan(1);
+      expect(Math.min(...heights)).toBeLessThan(-1);
+      expect(leaps(points, 1, 8)).toBe(false);
+    });
+
+    // The first 17 points of these are all nearly the same, and so are the ones halfway between them.
+    it.each<[string, (x: number) => number, [number, number]]>([
+      ["sin(20x)", (x) => Math.sin(20 * x), [-5, 5]],
+      ["sin(x), from far away", Math.sin, [-200, 200]],
+      ["tan(x), from far away", Math.tan, [-200, 200]],
+    ])("sees every wave of %s", (_, f, domain) => {
+      const ups = sample(f, { domain, tolerance: 4 / 500, maxDepth: 14 }).filter(([, y], i, all) => i > 0 && all[i - 1]![1] < 0 && y >= 0);
+      const waves = f === Math.sin ? 400 / (2 * Math.PI) : f === Math.tan ? 400 / Math.PI : 200 / (2 * Math.PI);
+      expect(ups.length).toBeGreaterThan(waves - 2);
     });
 
     it("does not chase rounding errors", () => {

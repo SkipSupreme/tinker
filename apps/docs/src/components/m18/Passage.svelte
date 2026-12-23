@@ -9,19 +9,26 @@
 
   let page: HTMLElement;
   let hasMore = $state(false);
-  const look = () => (hasMore = page.scrollHeight - page.scrollTop - page.clientHeight > 4);
+  let scrolls = $state(false);
+  function look(): void {
+    scrolls = page.scrollHeight > page.clientHeight + 4;
+    hasMore = page.scrollHeight - page.scrollTop - page.clientHeight > 4;
+  }
+  let grew = false;
   $effect(() => {
     void text;
-    page.scrollTop = growing ? page.scrollHeight : 0;
+    if (growing) page.scrollTop = page.scrollHeight;
+    // The last letter is in, and whoever is reading along stays where they are.
+    else if (!grew) page.scrollTop = 0;
+    grew = growing;
     look();
   });
 </script>
 
 <svelte:window onresize={look} />
 
-<!-- The keyboard has to be able to scroll it. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="passage" class:more={hasMore} role="region" aria-label="What it wrote" tabindex="0" bind:this={page} onscroll={look}>{text}</div>
+<!-- The keyboard has to be able to scroll it, when there is anything to scroll. -->
+<div class="passage" class:more={hasMore} role="region" aria-label="What it wrote" tabindex={scrolls ? 0 : undefined} bind:this={page} onscroll={look}>{text}</div>
 
 <style>
   .passage {

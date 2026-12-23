@@ -148,7 +148,7 @@ Mastery comes first: what you can do now, and what is ready to review. A module 
 
 ## Lessons
 
-A lesson runs 15 to 40 minutes and is a stack of short steps. Each step makes one point.
+Most lessons take 10 to 20 minutes, and none takes more than half an hour. A lesson is a stack of short steps, and each step makes one point.
 
 1. Something to move, with one sentence saying what to try.
 2. What just happened, in plain words, with the notation attached.
@@ -156,7 +156,7 @@ A lesson runs 15 to 40 minutes and is a stack of short steps. Each step makes on
 
 The last step says where the idea shows up in the transformer they will train.
 
-**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. Accept nothing else. Only an answer that has to be rounded gets a `tolerance`, and only a question that asks for a percentage gets `percent`, which reads 37.5 as 37.5%. Every question carries three kinds of help:
+**Checks.** The learner should be able to answer from what is on the page. Accept any correct form of a number: `0.75`, `3/4`, `.75` and `75%` are the same answer. So is `0,75`, because half the world writes a comma there, which makes `1,835` right for 1.835 as well as for 1835. Accept nothing else. Only an answer that has to be rounded gets a `tolerance`, and only a question that asks for a percentage gets `percent`, which reads 37.5 as 37.5%. Every question carries three kinds of help:
 
 - `hint` points at the next move. It never gives the answer away.
 - `mistakes`, or `why` on a wrong choice, answers one particular wrong answer. It says what the learner did, then turns them around.
@@ -183,7 +183,7 @@ Write the way a good tutor talks across a table: someone who knows the subject, 
 - Name the mistake people make. "Most people multiply here. That is the trap."
 - Jokes are welcome, one at a time, and never about the learner.
 - Contractions are fine. Em dashes are not. Neither is a colon where a full stop would do.
-- Do not write "it's not X, it's Y", "simply", "just", "obviously", "let's dive in", or three examples where two would do.
+- Do not write "it's not X, it's Y", "simply", "obviously", "just" when it means "easy", "let's dive in", or three examples where two would do.
 - Do not praise the learner for existing. "Right" is enough. Say what was right about it.
 - Give people credit by name and by what they found out. Write around "he" and "she" unless you know.
 

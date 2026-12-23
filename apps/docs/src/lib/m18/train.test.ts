@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { M18_CONFIG, type CorpusBundle, type Engine } from './engine';
+import { getBatch, M18_CONFIG, type CorpusBundle, type Engine } from './engine';
 import { readSeed, RECIPE, train, type TrainEvent } from './train';
 
 /** An engine that only counts what it is asked to do. */
@@ -47,11 +47,27 @@ describe('train', () => {
   });
 });
 
+describe('getBatch', () => {
+  const pieceOf = (length: number) => getBatch(ids.subarray(0, length), 1, 8, () => 0.999);
+
+  it('asks for the letter after each one', () => {
+    const { x, y } = pieceOf(12);
+    expect([...x]).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    expect([...y]).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('refuses a text with no room for one piece, instead of making up letters', () => {
+    expect(pieceOf(10).x).toHaveLength(8);
+    expect(() => pieceOf(9)).toThrow(/too short/);
+  });
+});
+
 describe('readSeed', () => {
   it('keeps what someone typed, without what nobody can see', () => {
     expect(readSeed('  to be \u0001or not ')).toBe('to be or not');
     expect(readSeed('ハムレット 🦦')).toBe('ハムレット 🦦');
     expect(readSeed('half an otter \ud83e')).toBe('half an otter');
+    expect(readSeed('ham\u200blet\ufeff')).toBe('hamlet');
   });
   it('falls back on ours', () => {
     expect(readSeed(' \u0007 ')).toBe('hamlet');

@@ -4,21 +4,19 @@ import { and, eq, isNull } from 'drizzle-orm';
 import Base from '../layouts/Base.astro';
 import Tinker from '../components/brand/Tinker.svelte';
 import { loadCourse } from '../lib/course';
-import { requireSameOrigin } from '../server/middleware';
-import { openPage } from '../server/page';
+import { openPage, readForm } from '../server/page';
 import { userProfile } from '../server/schema';
 
 const page = await openPage(Astro);
 if ('signIn' in page) return page.signIn;
-const { db, env, user } = page;
+const { db, user } = page;
 const mine = eq(userProfile.userId, user.id);
 
 await db.insert(userProfile).values({ userId: user.id, marketingOptIn: false }).onConflictDoNothing();
 
 if (Astro.request.method === 'POST') {
-  const refused = requireSameOrigin(Astro.request, env.PUBLIC_SITE_URL);
-  if (refused) return refused;
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro, page);
+  if (form instanceof Response) return form;
   // Once. Somebody who comes back to this page with the back button has settings of their own by then.
   await db.update(userProfile).set({ marketingOptIn: form.has('news'), onboardedAt: new Date() }).where(and(mine, isNull(userProfile.onboardedAt)));
   return Astro.redirect(form.get('to') === 'quiz' ? '/diagnostic' : (await loadCourse()).lessons[0].href, 303);
@@ -32,6 +30,7 @@ if (profile?.onboardedAt) return Astro.redirect('/lessons');
   <section class="welcome">
     <Tinker client:load height="min(44vh, 320px)" />
     <form method="POST">
+      <input type="hidden" name="account" value={user.id} />
       <h1>You're in.</h1>
       <p>
         If you already know some of this, a quiz of six to nine questions finds the right place to

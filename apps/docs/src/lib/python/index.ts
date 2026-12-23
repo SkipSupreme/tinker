@@ -1,7 +1,7 @@
 /** Runs a learner's Python in their own browser. */
 
 const SECONDS = 10;
-/** The download is 13 MB. What did arrive stays in the browser's cache for the next try. */
+/** The download is 13 MB. The files that made it stay in the browser's cache for the next try. */
 const SECONDS_TO_LOAD = 120;
 
 export interface Job {
@@ -26,6 +26,7 @@ export function loadPython(): Promise<Worker> {
   const loading = new Promise<Worker>((resolve, reject) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     const fail = () => {
+      clearTimeout(tooLong);
       worker.terminate();
       reject(new Error("Python didn't download."));
     };

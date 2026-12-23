@@ -37,5 +37,4 @@ conceptsCovered:
     seed-determinism,
     prompt-control,
   ]
-endgameConnection: 'A tokenizer makes text countable. A loop makes a model learnable. A sampler makes a model talk. Next module: do it for real.'
 ---

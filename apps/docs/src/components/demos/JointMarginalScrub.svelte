@@ -89,7 +89,7 @@
           <th scope="row">{@render head('first', r)}</th>
           {#each row as count, c (c)}
             <td class={['cell', { on: at === (side === 'first' ? r : c) }]} style:--heat="{Math.min(1, count / MOST) * 55}%">
-              <span>{LETTERS[r]}{LETTERS[c]}</span>{Math.round(count)}
+              <span>{LETTERS[r]}{LETTERS[c]}</span>{ignoring ? count.toFixed(1) : count}
             </td>
           {/each}
           {@render margin('first', r)}

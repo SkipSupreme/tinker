@@ -29,7 +29,7 @@ You've moved, and your weather app hasn't noticed. It still gives you the foreca
 
 The widths of the blocks come from $P$, because that's the weather you live through. The heights come from $Q$, because that's what you were told to expect. Here the sun shines half the time and the app gave it a chance of 0.1, so half your days cost you 3.32 bits.
 
-Match $Q$ to $P$ and the red is gone. You can't do better than that. The green part is the entropy of the weather itself, 1.75 bits, and even a perfect forecast has to pay it.
+Match $Q$ to $P$ and the red is gone. You can't do better than that. The teal part is the entropy of the weather itself, 1.75 bits, and even a perfect forecast has to pay it.
 
 And as soon as $Q$ gives no chance at all to something that does happen, there's no end to the red.
 </Step>
@@ -110,7 +110,7 @@ What's the KL divergence for that fair coin and the forecast that says 0.9, in b
 </StepCheck>
 
 <Step title="Why it's never negative">
-You couldn't push the bar below the green, and nobody can. It comes down to one fact about $\ln$. The line $u - 1$ touches the curve $\ln u$ at $u = 1$, and everywhere else it's above it. So $\ln u \le u - 1$.
+You couldn't push the bar below the teal, and nobody can. It comes down to one fact about $\ln$. The line $u - 1$ touches the curve $\ln u$ at $u = 1$, and everywhere else it's above it. So $\ln u \le u - 1$.
 
 Put $\frac{Q(x)}{P(x)}$ in for $u$, and average over $P$:
 

@@ -156,6 +156,7 @@ function ask(area: HTMLElement, kind: Kind, { onDone, onActivity = () => {}, tri
       reset() {
         tries = 0;
         if (hint) hint.hidden = true;
+        find('hint-place')?.setAttribute('aria-live', 'polite');
         kind.clear();
         say('', '');
         show('asking');
@@ -179,7 +180,7 @@ export function numberQuestion(step: HTMLElement, options: QuestionOptions): Que
   const form = step.querySelector<HTMLFormElement>('form.ask')!;
   const input = form.querySelector<HTMLInputElement>('[data-input]')!;
   const sign = form.querySelector<HTMLButtonElement>('[data-sign]')!;
-  const target: Target = { answer: Number(step.dataset.answer), tolerance: Number(step.dataset.tolerance), percent: step.hasAttribute('data-percent') };
+  const target: Target = { answer: Number(step.dataset.answer), tolerance: Number(step.dataset.tolerance), percent: step.dataset.percent === 'true' };
   const { answer } = target;
   const mistakes = new Map([...form.querySelectorAll<HTMLTemplateElement>('[data-mistake]')].map((t) => [Number(t.dataset.mistake), t.innerHTML]));
   /** 124000000 is hard to read. The box takes the commas back. */

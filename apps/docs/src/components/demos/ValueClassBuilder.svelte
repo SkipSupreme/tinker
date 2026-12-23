@@ -28,7 +28,7 @@
   import { plain } from './algebra';
   import { graph, words } from './GraphForgeBackprop.svelte';
   import { forward, sendBack, wiresOf, type Numbers } from './graphs';
-  import { BELOW, build, classText, explain, METHODS, readsOf, readTraining, TRAINING, TRAINING_ASKS, WALKS, whatWentWrong, type Trouble } from './value-class';
+  import { BELOW, build, classText, explain, holdsABox, METHODS, near, readsOf, readTraining, TRAINING, TRAINING_ASKS, WALKS, whatWentWrong, type Trouble } from './value-class';
 
   interface Props {
     task?: Op | 'walk' | 'train' | 'try';
@@ -200,7 +200,9 @@
       return { says, right: settled };
     }
     if (task === 'walk') {
-      const right = names.every((name, i) => ran.values[i] !== null && Math.abs(ran.values[i] - byHand[name]) < 1e-6);
+      const lost = names.find((_, i) => ran.values[i] === null);
+      if (lost) return { says: holdsABox(`${lost}.grad`), right: false };
+      const right = names.every((name, i) => near(ran.values[i]!, byHand[name]));
       return { says: `${walk.hand} Python ${right ? 'agrees' : 'found something else'}.`, right };
     }
     return { says: ran.printed ? '' : 'It ran, and it printed nothing.', right: false };
@@ -244,7 +246,7 @@
   });
   /** How many boxes have shown the number Python found for them. */
   let shown = $state(0);
-  const arrived = $derived(Object.fromEntries(names.slice(0, outcome?.trouble ? 0 : shown).map((name, i) => [name, outcome?.ran.values[i] ?? NaN])));
+  const arrived = $derived<Numbers>(Object.fromEntries(names.slice(0, outcome?.trouble ? 0 : shown).flatMap((name, i) => (outcome?.ran.values[i] == null ? [] : [[name, outcome.ran.values[i]]]))));
   const home = $derived(outcome !== null && shown === names.length);
   $effect(() => {
     if (task !== 'walk' || !outcome || outcome.trouble || home) return;
@@ -367,7 +369,7 @@
         <p>10 arrives at {@render words(at)}.</p>
         {#each reads as { name, right, sum } (name)}
           {@const got = outcome.ran.values[readsOf(op).findIndex((read) => read.name === name)]}
-          {@const isRight = got !== null && Math.abs(got - right) < 1e-6 * right}
+          {@const isRight = got !== null && near(got, right)}
           <p class="read">
             <code>{name}</code>
             <span class={['mark', { ok: isRight }]}>{got === null ? 'not a number' : plain(got)} {isRight ? '✓' : '✗'}</span>

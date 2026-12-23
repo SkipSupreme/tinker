@@ -7,5 +7,4 @@ summary: "What it means to get closer and closer to something without arriving, 
 status: shipped
 prereqs: [m2-algebra, m3-trigonometry]
 conceptsCovered: [function-transformations, sequences-series, limits, continuity, number-e, natural-log, local-linearity]
-endgameConnection: Softmax is e^x in a costume; cross-entropy is ln in a costume. And zooming into a smooth curve until it looks straight is the limit intuition the next module turns into the derivative.
 ---

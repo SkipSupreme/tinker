@@ -19,7 +19,10 @@ const usual = mode === 'signup' ? '/welcome' : '/lessons';
 const next = returnPath(params.get('callbackURL'), env.PUBLIC_SITE_URL, usual);
 const returning = next !== usual;
 
-if (mode !== 'reset' && (await getSession(createAuth(env), Astro.request.headers))) return Astro.redirect(next);
+const justReset = params.get('reset') === 'done';
+
+// Whoever has a new password signs in with it, even where somebody else is signed in.
+if (mode !== 'reset' && !justReset && (await getSession(createAuth(env), Astro.request.headers))) return Astro.redirect(next);
 
 const canReset = await canSendEmail(env.RESEND_API_KEY);
 if (mode === 'forgot' && !canReset) return Astro.redirect(authLink('signin', returning ? next : null));
@@ -33,6 +36,6 @@ if (mode === 'forgot' && !canReset) return Astro.redirect(authLink('signin', ret
     returning={returning}
     token={params.get('token') ?? undefined}
     canReset={canReset}
-    justReset={params.get('reset') === 'done'}
+    justReset={justReset}
   />
 </Base>

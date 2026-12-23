@@ -126,6 +126,7 @@ describe("multiples", () => {
   it("has nothing when there is nothing in between", () => {
     expect(multiples(1, 0.2, 0.8)).toEqual([]);
     expect(multiples(1, 0, Infinity)).toEqual([]);
+    expect(multiples(Infinity, -3, 3)).toEqual([]);
   });
 });
 

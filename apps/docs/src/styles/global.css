@@ -477,6 +477,10 @@ pre code { background: transparent; border: 0; padding: 0; }
    column still has to wrap. */
 .one-piece,
 .katex { display: inline-block; }
+/* Or the box around both keeps the scroll bar's room under the formula. */
+.one-piece > .katex { display: inline; }
+/* GPT-2, and other words with a letter or two after the hyphen. */
+.unbroken { white-space: nowrap; }
 
 /* Long display equations (matrices, multi-term gradients, Jacobians) would
    overflow the prose column on a phone. Let them scroll horizontally instead

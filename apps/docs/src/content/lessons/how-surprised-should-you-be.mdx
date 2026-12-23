@@ -2,7 +2,7 @@
 title: How surprised should you be?
 module: m9-information-theory
 summary: Every chance comes with an amount of surprise, and you can count it in coin flips. Average that over everything that could happen and you have entropy.
-transformer: "When our model is about to start a new word, its guess has an entropy of about 4.2 bits. By the time it has read `somethi` that's down to 0.67, because hardly anything can follow. If it gave all 65 characters the same chance, it would be 6.02."
+transformer: "When our model is about to start a new word, its guess has an entropy of about 4.3 bits on average. By the time it has read `somethi` that's down to about 0.7, because hardly anything can follow. If it gave all 65 characters the same chance, it would be 6.02."
 estimatedMinutes: 17
 order: 1
 prereqs:
@@ -88,7 +88,7 @@ Surprise belongs to one thing that happened. A forecast covers all the things th
 
 <PmfSurpriseLab client:visible show="average" />
 
-Each block is as wide as its chance and as tall as its surprise. The green line is your average surprise. It's where you'd end up if you melted the four blocks down to one level.
+Each block is as wide as its chance and as tall as its surprise. The teal line is your average surprise. It's where you'd end up if you melted the four blocks down to one level.
 
 The highest it goes is 2 bits, with all four equally likely. It's 0 when one of them is certain, and then infinity signs show up over the other three. Snow would be infinitely surprising now, if it came. But it has no width left, so it adds nothing to the average. That's why people say that $0 \log 0$ counts as 0. NumPy hasn't heard about it and gives you `nan`.
 </Step>

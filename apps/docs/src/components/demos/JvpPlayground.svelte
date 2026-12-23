@@ -334,7 +334,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .wire { transition: stroke var(--motion-fast) var(--ease-out); }
-    .wire.later { transition-delay: 220ms; }
+    .wire.later { transition-delay: var(--motion-normal); }
   }
   @media (min-width: 640px) {
     .pair { grid-template-columns: 1.15fr 1fr; }

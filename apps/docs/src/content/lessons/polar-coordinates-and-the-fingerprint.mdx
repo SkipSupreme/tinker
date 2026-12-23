@@ -63,7 +63,7 @@ You can go from an angle to its sine. The way back is called **arcsin**. The nam
 
 <UnitCircleScrubber client:visible show="undo" />
 
-There's a catch. Two points on the circle have the same height, and a height is all that arcsin gets to see. It has to pick one, so it always picks the one on the right. A square root does the same. Both 3 and $-3$ have a square of 9, and $\sqrt{9}$ only ever says 3.
+There's a catch. Nearly every height belongs to two points on the circle, and a height is all that arcsin gets to see. It has to pick one, so it always picks the one on the right. A square root does the same. Both 3 and $-3$ have a square of 9, and $\sqrt{9}$ only ever says 3.
 
 **Arccos** undoes a cosine, and it always answers from the top half. **Arctan** undoes a tangent, and it answers from the right half. (The fourth button comes after the next question.)
 
@@ -177,7 +177,7 @@ A slow clock hand turns by $\tfrac{1}{100}$ of a radian at each position in a te
 </StepCheck>
 
 <Step title="What transformers do with it">
-The first transformer, in 2017, told its positions apart in exactly this way. It had 256 hands, so every position got 512 numbers, and the slowest hand needs about 60,000 positions to go around.
+The first transformer, built in 2017 by Ashish Vaswani and seven colleagues, told its positions apart in exactly this way. It had 256 hands, so every position got 512 numbers, and the slowest hand needs about 60,000 positions to go around.
 
 The same paper tried something else. It started from a table of random numbers, one row for each position, and let training find good ones. The results were "nearly identical". The model you'll train at the end of this course does that, with 64 rows of 64 numbers.
 

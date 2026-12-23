@@ -13,5 +13,4 @@ conceptsCovered:
   - directional-derivative
   - jacobian
   - multi-chain-rule
-endgameConnection: "loss.backward() finds the slope of the loss for every parameter in one trip back. You make that trip by hand here."
 ---

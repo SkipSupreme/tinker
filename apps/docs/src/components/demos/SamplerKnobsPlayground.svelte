@@ -65,9 +65,10 @@
     which = choice;
     phase = 'opening';
     try {
-      const file = files[choice] ?? (await referenceModel());
-      files = { ...files, [choice]: file };
+      if (choice === 'ours' && !files.ours) files = { ...files, ours: await referenceModel() };
       if (mine !== turn) return;
+      const file = files[choice];
+      if (!file) throw new Error('There is no model of their own to open.');
       const opened = await openModel(file.weights);
       // They picked the other one meanwhile, or left.
       if (mine !== turn) return opened.close();

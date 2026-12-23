@@ -13,13 +13,12 @@ import { isKept, parseStored, readStored, store, storedKeys } from './storage';
 import { LS_KEY } from './storage-keys';
 
 export type Rating = 'again' | 'hard' | 'good' | 'easy';
-/** What /api/steps/answer takes, apart from the id. */
 export interface Answer {
   step_id: string;
   /** What was typed, or the picked positions ("1,3"). Empty if they asked to see it. */
   answer: string;
   rating: Rating;
-  /** In ms. */
+  /** In ms, by this device's clock. */
   answered_at: number;
   /** On the review page, not in a lesson. */
   review: boolean;
@@ -46,6 +45,8 @@ export interface Work {
   placement: Placement;
   /** By lesson. */
   note: Note;
+  /** By module: the one thing they want to remember from it. */
+  idea: string;
   /** By lesson: a program somebody is writing. This one never leaves the browser. */
   code: string;
 }
@@ -62,7 +63,7 @@ export interface Item<K extends Kind = Kind> {
 
 const PREFIX = 'tinker:work:';
 const NOBODY = 'nobody';
-const KINDS: readonly Kind[] = ['lesson', 'answer', 'placement', 'note', 'code'];
+const KINDS: readonly Kind[] = ['lesson', 'answer', 'placement', 'note', 'idea', 'code'];
 /** More than the course has questions. Someone who never signs in would fill their browser up. */
 const MOST_ANSWERS = 500;
 
@@ -80,10 +81,10 @@ export function items<K extends Kind>(kind: K, whose = owner()): Item<K>[] {
   const start = keyOf(kind, '', whose);
   return storedKeys().flatMap((key) => (key.startsWith(start) ? (readItem<K>(key, key.slice(start.length)) ?? []) : []));
 }
-export const unsent = <K extends Kind>(kind: K): Item<K>[] => items(kind).filter((i) => !i.sent);
+export const unsent = <K extends Kind>(kind: K, whose = owner()): Item<K>[] => items(kind, whose).filter((i) => !i.sent);
 /** Whether something hasn't reached the account. A program somebody is writing stays here on purpose. */
 export const hasUnsent = (): boolean => KINDS.some((kind) => kind !== 'code' && unsent(kind).length > 0);
-export const read = <K extends Kind>(kind: K, id: string): Item<K> | null => readItem<K>(keyOf(kind, id), id);
+export const read = <K extends Kind>(kind: K, id: string, whose = owner()): Item<K> | null => readItem<K>(keyOf(kind, id, whose), id);
 
 const listeners = new Map<Kind, Set<() => void>>();
 const news = new Set<Kind>();
@@ -110,15 +111,15 @@ export function watch(kind: Kind, fn: () => void): () => void {
  */
 const entry = (key: string, data: Work[Kind], sent: boolean): string | null =>
   sent && !key.startsWith(`${PREFIX}${owner()}:`) ? null : JSON.stringify({ data, sent });
-function put<K extends Kind>(kind: K, key: string, data: Work[K], sent: boolean): void {
+/** Says whether it will outlive the page. */
+function put<K extends Kind>(kind: K, key: string, data: Work[K], sent: boolean): boolean {
   const raw = entry(key, data, sent);
-  if (raw === readStored(key)) return;
-  store(key, raw);
-  changed([kind]);
+  if (raw !== readStored(key)) changed([kind]);
+  return store(key, raw);
 }
 
-export function write<K extends Kind>(kind: K, id: string, data: Work[K]): void {
-  put(kind, keyOf(kind, id), data, false);
+export function write<K extends Kind>(kind: K, id: string, data: Work[K], whose = owner()): void {
+  put(kind, keyOf(kind, id, whose), data, false);
 }
 
 /** The account has this one now. If it has changed since it went, it has to go again. */
@@ -127,19 +128,37 @@ export function markSent(item: Item): void {
   store(item.key, entry(item.key, item.data, true));
 }
 /** For what the account has, and nobody here needs again. */
-export const drop = (item: Item): void => store(item.key, null);
+export const drop = (item: Item): void => void store(item.key, null);
 
+export interface LessonPage {
+  /** Null until they have done something in the lesson, or been there long enough. */
+  now(): LessonRecord | null;
+  change(how?: (record: LessonRecord, now: number) => LessonRecord): void;
+}
 /**
- * Changes a lesson's record. `page` is what the page has been showing, for when
- * the browser has lost its copy or somebody has signed out in another tab.
+ * A lesson's record, for a page that shows it while it changes. It is always about
+ * whoever is signed in here at that moment: a page can stay open while somebody else
+ * signs in, and nobody goes on from where the last person was. The page remembers
+ * what it has seen, for when the browser loses its copy.
  */
-export function updateLesson(slug: string, page: LessonRecord | null, change: (record: LessonRecord, now: number) => LessonRecord = (r) => r): LessonRecord {
-  const now = Date.now();
-  const mine = page ?? newRecord(now);
-  const before = mergeLessons(mine, read('lesson', slug)?.data ?? mine);
-  const after = change({ ...before, lastSeen: Math.max(before.lastSeen, now) }, now);
-  write('lesson', slug, after);
-  return after;
+export function lessonPage(slug: string): LessonPage {
+  let whose = owner();
+  let seen: LessonRecord | null = null;
+  const now = () => {
+    if (whose !== owner()) [whose, seen] = [owner(), null];
+    const kept = read('lesson', slug)?.data;
+    if (kept) seen = seen ? mergeLessons(seen, kept) : kept;
+    return seen;
+  };
+  return {
+    now,
+    change(how = (r) => r) {
+      const time = Date.now();
+      const before = now() ?? newRecord(time);
+      seen = how({ ...before, lastSeen: Math.max(before.lastSeen, time) }, time);
+      write('lesson', slug, seen);
+    },
+  };
 }
 
 export function addAnswer(answer: Answer): void {
@@ -166,10 +185,10 @@ export function receive(whose: string, lessons: Record<string, LessonRecord>, pl
   }
 }
 
-/** Writes down what somebody has typed. */
-export function typeNote(slug: string, text: string): void {
-  const { base = '', based_on = null } = read('note', slug)?.data ?? {};
-  put('note', keyOf('note', slug), { text, base, based_on }, text === base);
+/** Writes down what somebody has typed. The page says who, because it can be a moment behind on who is signed in. */
+export function typeNote(whose: string, slug: string, text: string): void {
+  const { base = '', based_on = null } = read('note', slug, whose)?.data ?? {};
+  put('note', keyOf('note', slug, whose), { text, base, based_on }, text === base);
 }
 /** The account has kept `text`, which may not be the last thing they typed. */
 export function noteSaved(item: Item<'note'>, updatedAt: string): void {
@@ -184,17 +203,23 @@ export function noteArrived(whose: string, slug: string, body: string, updatedAt
   put('note', key, { text, base: body, based_on: updatedAt }, text === body);
 }
 
+/** Two pieces of work about the same thing. Null if they can't be one, like two programs. */
+function together(kind: Kind, theirs: Work[Kind], found: Work[Kind]): Work[Kind] | null {
+  if (kind === 'lesson') return mergeLessons(theirs as LessonRecord, found as LessonRecord);
+  if (kind === 'placement') return newer(found as Placement, theirs as Placement);
+  return JSON.stringify(theirs) === JSON.stringify(found) ? theirs : null;
+}
 /** Somebody has signed in, and what was done here before that is theirs. */
 export function adopt(user: string): void {
   for (const kind of KINDS) {
     for (const item of items(kind, NOBODY)) {
       const key = keyOf(kind, item.id, user);
       const theirs = readItem(key, item.id);
-      let { data } = item;
-      if (theirs && kind === 'lesson') data = mergeLessons(theirs.data as LessonRecord, data as LessonRecord);
-      if (theirs && kind === 'placement') data = newer(data as Placement, theirs.data as Placement);
-      put(kind, key, data, false);
-      drop(item);
+      const all = theirs ? together(kind, theirs.data, item.data) : item.data;
+      // Theirs stays as it is, and this one is here when they sign out again.
+      if (all === null) continue;
+      // It leaves its old place once it has a new one that outlives the page.
+      if (all === theirs?.data || put(kind, key, all, false)) drop(item);
     }
   }
 }

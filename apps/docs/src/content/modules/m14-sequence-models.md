@@ -21,5 +21,4 @@ conceptsCovered:
     vanishing-exploding,
     sequential-bottleneck,
   ]
-endgameConnection: 'We started with a table that knew one character of context, expanded it to a window of k characters, then to a vector that (in theory) carries everything. In practice it carries about ten characters before fading. Next, we stop trying to carry the past and learn to query it instead.'
 ---

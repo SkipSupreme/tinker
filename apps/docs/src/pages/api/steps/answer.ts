@@ -5,7 +5,7 @@ import { lessonPlace, withApiErrors } from '../../../server/lesson-slugs';
 import { jsonError, requireCsrf, requireSession } from '../../../server/middleware';
 import { checkRateLimit } from '../../../server/ratelimit';
 import { findQuestion, gradeAnswer } from '../../../server/step-manifest';
-import { recordAnswer } from '../../../server/steps';
+import { namesOf, recordAnswer } from '../../../server/steps';
 
 export const prerender = false;
 
@@ -14,8 +14,8 @@ const Body = z.object({
   step_id: z.string().min(1).max(300),
   answer: z.string().max(4_000),
   rating: z.enum(['again', 'hard', 'good', 'easy']),
-  /** In ms. */
-  answered_at: z.number().int().min(0).max(8.64e15),
+  /** How long ago they answered, in ms. */
+  ago: z.number().int().min(0).max(8.64e15),
   review: z.boolean(),
 });
 
@@ -37,8 +37,9 @@ export const POST: APIRoute = async ({ request }) => {
   if (!parsed.success) return jsonError(400, 'bad_request', 'Invalid payload');
 
   return withApiErrors('steps/answer', userId, async () => {
-    const { id, step_id: stepId, answer, rating, answered_at: answeredAt, review } = parsed.data;
-    const question = findQuestion(stepId);
+    const { id, step_id: stepId, answer, rating, ago, review } = parsed.data;
+    // It can have waited in a browser since before the question was renamed.
+    const question = findQuestion(stepId) ?? findQuestion((await namesOf(ctx.db, stepId))[0]);
     const place = question && (await lessonPlace(question.lessonSlug));
     if (!place) return jsonError(404, 'unknown_step', 'Unknown question');
 
@@ -50,7 +51,7 @@ export const POST: APIRoute = async ({ request }) => {
       answer,
       isCorrect: gradeAnswer(question, answer),
       rating,
-      answeredAt: new Date(answeredAt),
+      answeredAt: new Date(Date.now() - ago),
       review,
     });
     return new Response(null, { status: 204 });
