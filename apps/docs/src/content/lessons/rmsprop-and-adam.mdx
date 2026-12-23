@@ -1,8 +1,9 @@
 ---
-title: 'Per-parameter Steps: RMSProp, and then Adam'
+title: Adam, and a step size for every weight
 module: m10-optimization
-summary: Build Adam in pieces. Start with momentum. Add a per-parameter adaptive step via an EMA of squared gradients. Add bias correction for the cold start. Now you have the optimizer that trains transformers.
-estimatedMinutes: 20
+summary: Some weights get slopes a hundred times the size of others, so one learning rate can't suit them all. Adam keeps two running averages for every weight and works out a sensible step from them.
+transformer: "The optimizer in your training loop keeps two running averages for each of the 206,016 weights, with memories of 0.9 and 0.95. That's 412,032 numbers of its own, twice as many as the model has."
+estimatedMinutes: 14
 order: 4
 prereqs:
   - momentum
@@ -14,138 +15,148 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import AdamInternalsInspector from '../../components/demos/AdamInternalsInspector.svelte';
 
-<Step title="Different parameters, different gradient scales">
-A neural network has millions of parameters. Not all of them want the same learning rate.
+<Step title="Two weights, one learning rate">
+<AdamInternalsInspector client:visible show="pair" />
 
-Consider a word-embedding table. The row for "the" gets nudged every time "the" appears in a training example: hundreds of times per batch. Its gradient is big and frequent. The row for "gazpacho" gets nudged maybe once per epoch. Its gradient is small and rare.
+These slopes are real. We recorded them over the first 100 steps of training the model at the end of this course. One weight is in the space's row of the embedding table and the other is in Z's, and the space's slopes are about 13 times as big.
 
-A single global $\eta$ forces a compromise. Big enough for "gazpacho" to move? Too big for "the": training diverges. Small enough for "the" to be stable? "Gazpacho" never learns.
+With plain descent, any rate that gets Z's weight moving throws the other one off the chart. Nothing suits both. With Adam, anything from 0.0015 to 0.003 does.
 
-You need a **per-parameter** step size that shrinks for parameters with big gradients and grows for parameters with small ones.
+What Adam does is look at how big each weight's slopes usually are, and divide by that.
+
+(In a real run the slopes would change as the weights moved. Here both rules get the same recording, so that you can compare them.)
 </Step>
 
-<Step title="RMSProp: divide by the running RMS">
-The idea: for each parameter $i$, keep an EMA of the *squared* gradient component $g_i^2$. The square root of that EMA is a rough estimate of how big $|g_i|$ typically is. Divide the update by it.
-
-Let $s_t$ be a vector holding the EMA of squared gradients elementwise:
+<Step title="How big is a slope, usually?">
+You can't average the slopes to find out, because the pluses and minuses cancel. Module 8 had that problem with spread, and got around it by squaring first. So keep a running average of the squares, a separate one for every weight:
 
 $$
-s_t \;=\; \beta_2\, s_{t-1} \;+\; (1 - \beta_2)\, g_t^{\odot 2}
+v \leftarrow \beta_2 v + (1 - \beta_2)\,g^2
 $$
 
-where $g_t^{\odot 2}$ is elementwise squaring and $\beta_2 \approx 0.999$ is a second momentum coefficient (longer memory than the $\beta$ for velocity, since squared-gradient statistics are noisy and benefit from more smoothing).
-
-Then the update is
+$g$ is the weight's newest slope, and $\sqrt{v}$ is the typical size of the recent ones. Divide each slope by that, and they come out somewhere around 1, whatever size they were before:
 
 $$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta \, \frac{g_t}{\sqrt{s_t} + \varepsilon}.
+w \leftarrow w - \eta\,\frac{g}{\sqrt{v}}
 $$
 
-The $\varepsilon$ ($\sim 10^{-8}$) avoids division by zero. The division is elementwise. Each parameter's step is automatically scaled by its own recent gradient magnitude.
+This much is called **RMSProp**. Geoffrey Hinton put it on a slide for an online course in 2012 and never wrote a paper about it, so for years people cited the slide.
+
+A warning about letters. In the last lesson $v$ was the fading total. Here it's the average of the squares, because that's what Adam's paper calls it.
 </Step>
 
 <StepCheck
   id="rmsprop-and-adam#rmsprop-s2-after-gradient-2"
-  title="RMSProp update"
-  prompt="s_2 = "
-  answer={0.4}
-  tolerance={0.05}
-  hint="s₁ = 0.9·0 + 0.1·4 = 0.4. s₂ = 0.9·0.4 + 0.1·0 = 0.36 (or 0.4 with a different convention)."
+  title="Two steps by hand"
+  prompt="$v$ ="
+  answer={0.36}
+  tolerance={0.001}
+  hint="Do the two steps one at a time. What does a slope of 0 do to $v$?"
+  why="The first step makes it $0.1 \times 2^2 = 0.4$. The second adds nothing, and the old value fades to $0.9 \times 0.4 = 0.36$."
+  mistakes={{
+    0.4: "That's $v$ after the first slope. The second one adds nothing, but the old value still fades.",
+    0.18: "That averages the slope. It's the square, 4, that goes in.",
+    3.6: "That takes in the whole square. Only a tenth of it goes in, because $1 - \\beta_2$ is 0.1."
+  }}
 >
-With $\beta_2 = 0.9$, $s_0 = 0$, and gradient sequence $g_1 = 2$, $g_2 = 0$, compute $s_2$.
-
-(Use the $(1 - \beta_2)$-weighted convention: $s_t = 0.9 s_{t-1} + 0.1 g_t^2$.)
+$\beta_2$ is 0.9 and $v$ starts at 0. A weight gets a slope of 2, and then a slope of 0. What is $v$ after both?
 </StepCheck>
 
-<Step title="Now add momentum back: that's Adam, almost">
-Adam combines both: **momentum** on the gradient itself (smoothed direction) *and* **RMSProp** (adaptive per-parameter scale).
+<Step title="Adam is both averages at once">
+<AdamInternalsInspector client:visible show="averages" />
+
+The blue line is last lesson's average of the slopes, called $m$. The red band is $\sqrt{v}$, their typical size. Adam divides one by the other:
 
 $$
-m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t
+w \leftarrow w - \eta\,\frac{m}{\sqrt{v}}
 $$
 
-$$
-v_t = \beta_2 v_{t-1} + (1 - \beta_2) g_t^{\odot 2}
-$$
+For about 30 steps this weight's slopes agree. Their average is about as big as a typical slope, so the fraction is close to 1 and the weight moves nearly a whole learning rate every time. Around step 40 they start to argue. The average drops toward 0 and the typical size doesn't, so by step 55 it hardly moves.
 
-$m$ is the momentum (EMA of gradients). $v$ is the RMSProp (EMA of squared gradients). The tentative update:
+A long step tells you nothing about how steep the ground is. It tells you that Adam has heard the same thing many times in a row.
 
-$$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta \, \frac{m_t}{\sqrt{v_t} + \varepsilon}.
-$$
+Try the two memories. With the first one at 0, the steps jump around with every new slope. With the second at 0.999, Adam remembers the big slopes from the start for so long that the later steps come out smaller.
 
-This is *almost* Adam. There's a subtle problem at the start of training.
+A step can't get much longer than a learning rate, whatever the slopes do. With memories of 0.9 and 0.95, the ones your model uses, the most it can ever be is 1.17 learning rates. This is why the learning rates people use with Adam look so small. In plain descent the rate multiplies a slope, which can be any size. In Adam it's roughly the longest step you'll allow. A rate of 0.003 means that no weight moves much more than 0.003 at a time.
+
+(The little hats on $m$ and $v$ are for the correction two steps from here.)
 </Step>
 
-<Step title="The cold-start problem, made visible.">
-$m_t$ and $v_t$ both start at zero. At step 1, $m_1 = (1 - \beta_1) g_1 = 0.1 g_1$ for $\beta_1 = 0.9$. That's ten times too small. The momentum estimate is **biased toward zero** for the first few steps: the EMA hasn't had time to accumulate.
+<StepChoice
+  id="rmsprop-and-adam#big-slope-small-slope"
+  title="Which one moves further?"
+  single
+  hint="Work out the average slope and the typical size for each of them, and then divide."
+  why="For the first weight it's $\frac{100}{100}$, for the second $\frac{0.001}{0.001}$. Both move about one learning rate."
+>
+One weight's slope is about 100 at every step. Another's is about 0.001 at every step. Both are trained by Adam. Which one moves further each time?
 
-Same for $v$, which is worse: $\beta_2 = 0.999$, so $v$ is biased for thousands of steps.
+<Choice correct>They move about the same distance.</Choice>
+<Choice why="That's plain descent. Adam divides each weight's slopes by their own typical size.">The first, because its slope is 100,000 times bigger.</Choice>
+<Choice why="Small slopes do get scaled up, but only until they come out around 1, the same as the big ones.">The second, because Adam favors small slopes.</Choice>
+</StepChoice>
 
-Below: scrub the step counter $t$. The first two bars are the **raw** $m_t$ and $v_t$: they crawl up from zero. The third and fourth are the **bias-corrected** versions: 1 from step 1, exactly. The whole job of bias correction is to make those bars unit-scale immediately.
+<Step title="The first few steps">
+<AdamInternalsInspector client:visible show="start" />
 
-<AdamInternalsInspector client:visible />
+Both averages start at 0, so at the beginning they're too small. After one step, $m$ has taken in a tenth of the slope and $v$ a twentieth of its square. Those two mistakes don't cancel, since one of them sits under a square root. With your model's 0.95 the first step comes out less than half as long as it should. With 0.999, the value in Adam's paper, it's three times too long, and it gets worse before it gets better.
 
-Watch the raw $v_t$ in particular when $\beta_2 = 0.999$. It takes hundreds of steps just to look reasonable. Without correction, Adam's adaptive denominator would be wildly wrong for the entire start of training.
-</Step>
-
-<Step title="Bias correction: the fix">
-For an EMA with decay $\beta$ and zero init, the **bias-corrected** estimate is
+The cure is to divide each average by how full it is, which after $t$ steps is $1 - \beta^t$:
 
 $$
-\hat{m}_t \;=\; \frac{m_t}{1 - \beta_1^t}, \qquad \hat{v}_t \;=\; \frac{v_t}{1 - \beta_2^t}.
+\hat m = \frac{m}{1 - \beta_1^t}, \quad \hat v = \frac{v}{1 - \beta_2^t}
 $$
 
-At step 1, $1 - \beta_1^1 = 0.1$, so $\hat{m}_1 = m_1 / 0.1 = g_1$. The corrected estimate is the true observation.
+The hat means "corrected". As $t$ grows both bottoms go to 1, and the correction fades out by itself.
 
-At step 100, $1 - 0.9^{100}$ is essentially 1. The correction becomes a no-op. As the EMA "warms up," the correction fades.
+Without the correction and with 0.999, the steps are still twice as long as they should be after 300 of them. That's enough to spoil a run. We trained the real model with 0.999 and no warmup, once with the correction and once without. With it the loss ended at 1.79. Without it, 2.06.
 
-$v$ with $\beta_2 = 0.999$ takes much longer to warm up (thousands of steps) so bias correction matters there for much longer.
+One thing to remember for the next lesson. On the very first step $\hat m$ is the slope and $\sqrt{\hat v}$ is its size. So every weight in the model moves exactly one learning rate, whether its slope was huge or next to nothing.
 </Step>
 
 <StepCheck
   id="rmsprop-and-adam#bias-corrected-m-hat-step-1"
-  title="Bias-corrected first step"
-  prompt="m̂_1 = "
+  title="Correct the first one"
+  prompt="$\hat m$ ="
   answer={0.1}
-  tolerance={0.001}
-  hint="m_1 = 0.1·0.1 = 0.01. m̂_1 = 0.01 / 0.1 = 0.1 = g_1."
+  tolerance={0.0005}
+  hint="Find $m$ first. It only takes in a tenth of the slope. How full is it after one step?"
+  why="$m$ is 0.01, and it's a tenth full, so $\frac{0.01}{0.1} = 0.1$. You get the slope itself back. It's the only one Adam has seen, so of course it's the average."
+  mistakes={{
+    0.01: "That's $m$ before the correction. Divide it by how full it is.",
+    0.0111: "You divided by 0.9. After one step it's $1 - 0.9^1$ full, and that's 0.1."
+  }}
 >
-With $\beta_1 = 0.9$, $m_0 = 0$, and $g_1 = 0.1$, compute the bias-corrected $\hat{m}_1$.
+$\beta_1$ is 0.9 and $m$ starts at 0. The first slope is 0.1. What is $\hat m$ after that step?
 </StepCheck>
 
-<Step title="Adam: the whole thing">
-Bolt it all together. At each step $t$:
+<Step title="All of Adam">
+```python
+b1, b2, eps = 0.9, 0.95, 1e-8
+m = np.zeros_like(w)
+v = np.zeros_like(w)
 
-1. Compute the gradient $g_t$.
-2. Update momentum: $m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t$.
-3. Update variance: $v_t = \beta_2 v_{t-1} + (1 - \beta_2) g_t^{\odot 2}$.
-4. Bias-correct: $\hat{m}_t = m_t / (1 - \beta_1^t)$, $\hat{v}_t = v_t / (1 - \beta_2^t)$.
-5. Update weights: $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta \, \hat{m}_t / (\sqrt{\hat{v}_t} + \varepsilon)$.
+for t in range(1, steps + 1):
+    g = gradient(w)
+    m = b1 * m + (1 - b1) * g
+    v = b2 * v + (1 - b2) * g**2
+    m_hat = m / (1 - b1**t)
+    v_hat = v / (1 - b2**t)
+    size = np.sqrt(v_hat) + eps
+    w = w - lr * m_hat / size
+```
 
-Default hyperparameters: $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\varepsilon = 10^{-8}$, $\eta = 10^{-3}$. These work out of the box on an astonishing range of problems. The reason: bias correction makes each coordinate's effective step $\approx \eta \cdot \mathrm{sign}(g_i)$ early in training, *regardless of gradient magnitude*. Adam has automatic unit-step behavior.
+That's the whole algorithm. Your model's optimizer runs it for all 206,016 weights at once, with one small addition that comes in the next lesson. The `eps` is there for a weight whose slope is exactly 0, so that nothing gets divided by 0. The name is short for *adaptive moment estimation*. The moments are the two averages.
 </Step>
 
-<Step title="Adam isn't always best">
-You'll see "just use Adam" as default advice. That's mostly right. But it's worth knowing when it's wrong.
+<Step title="Is it always the best choice?">
+For a transformer, nearly always. We trained the model at the end of this course all three ways, and tried a few learning rates for each. The best loss on text it had never seen was 2.11 with plain descent, 1.89 with momentum and 1.72 with Adam.
 
-On certain convex tasks and some computer-vision architectures, plain SGD with momentum consistently generalizes better than Adam, even when Adam's training loss is lower. Wilson et al. 2017 gave a famous linearly-separable classification example where Adam converges to a solution with ~50% test error while SGD achieves zero.
+Elsewhere it's less clear. In 2017 Wilson and colleagues built a small problem where Adam gets half of the new examples wrong and plain descent gets all of them right. Networks that look at pictures are often still trained with momentum, because it does as well or better there.
 
-The hand-wave: Adam's adaptive per-parameter scaling changes the geometry and can converge to sharper minima that generalize worse. For transformers (the focus of this course) Adam (or its sibling AdamW) is essentially always the right choice. For vision ResNets, SGD+momentum often wins.
-
-Default to Adam. Know that "default" isn't "always."
-</Step>
-
-<Step title="One more twist: AdamW">
-Adam with weight decay (the $-\eta \lambda \mathbf{w}$ regularizer that shrinks weights toward zero) has a subtle bug. If you add the decay to the *gradient* (as $g \leftarrow g + \lambda w$), then Adam's adaptive denominator $\sqrt{\hat{v}}$ rescales it, and the effective regularization becomes per-parameter: large-gradient parameters get less regularization, small-gradient parameters get more. Almost always the opposite of what you want.
-
-**AdamW** (Loshchilov & Hutter, 2017) fixes this by applying the decay *outside* the adaptive step:
-
-$$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta\!\left( \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \varepsilon} \;+\; \lambda \mathbf{w}_t \right).
-$$
-
-This is the optimizer every transformer in production uses. nanoGPT uses it. GPT-3 used it. Llama uses it. The `W` earns its letter.
+So Adam is the thing to try first. It's what trained most of the language models you've heard of.
 </Step>

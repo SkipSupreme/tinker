@@ -1,8 +1,9 @@
 ---
-title: What does it mean to minimize a function?
+title: Walking downhill, and how far to step
 module: m10-optimization
-summary: Gradients point uphill. Walk against them and you go downhill. The only subtle part is how far to step, and it turns out that one dial has a lot of opinions.
-estimatedMinutes: 16
+summary: A network learns by walking its weights downhill. The learning rate sets how far each step goes, and the shape of the ground decides how far is too far.
+transformer: "The last thing in your model's training loop is this lesson's step, old weights minus the learning rate times a direction, 2,000 times over. By the end the loss has a curvature of 126 in its steepest direction, so plain descent from there would come loose at a rate of $2/126$, or 0.016."
+estimatedMinutes: 14
 order: 1
 prereqs: []
 conceptsCovered:
@@ -17,104 +18,149 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import LossLandscapeNavigator from '../../components/demos/LossLandscapeNavigator.svelte';
 
-<Step title="Pick a starting point. Watch SGD struggle.">
-The navigator below has presets; start with the **narrow ravine**. Drag the start point off-axis, set $\eta$ around $0.04$, and run plain **SGD** (no momentum). Watch the trajectory zig-zag.
+<Step title="One weight, one dial">
+<LossLandscapeNavigator client:visible show="dial" />
 
-<LossLandscapeNavigator client:visible />
+The curve is the loss for every value of one weight. Each orange dot is a step, and the row of numbers says where $w$ was after it.
 
-Then crank $\eta$ higher. It gets *worse*, not better: the iterates start oscillating across the ravine. Try $\eta$ above the divergence threshold and the trajectory shoots off the edge.
+At 0.05 it creeps. At 0.5 it lands on the bottom in one go. Past that it overshoots. It comes down on the far side, lower than it started, and jumps back and forth until it settles. Past 1 every jump lands higher than the one before.
 
-This is the **ravine pathology**, the defining failure mode of vanilla gradient descent. The rest of the module is the toolkit for fixing it. But first, the basics.
+The valley stayed the same and so did the rule. You only changed how far each step goes.
 </Step>
 
-<Step title="The gradient-descent update rule">
-From Module 6: the gradient $\nabla L(\mathbf{w})$ points in the direction of steepest ascent. To descend, walk against it:
+<StepCheck
+  id="minimize-a-function#divergence-threshold-x-squared"
+  title="Where does it come loose?"
+  prompt="learning rate ="
+  answer={1}
+  tolerance={0.01}
+  hint="Try 0.9 and then 1.1, in the picture or on paper. Do the numbers shrink or grow?"
+  why="At exactly 1 it jumps from $w$ to $-w$ and back forever, at the same height. Anything above that climbs."
+  mistakes={{
+    0.5: "That one lands on the bottom in a single step. You can go past it and the walk still settles.",
+    2: "2 is how sharply this curve bends. The rate at which it flies apart is smaller."
+  }}
+>
+On the loss $L(w) = w^2$, above which learning rate does the walk fly apart?
+</StepCheck>
+
+<Step title="The rule you were running">
+The slope tells you which way is up, so go the other way. In a valley like this one, steep ground means there's still a long way to go, so take longer steps when it's steep. Multiply the slope by a number you choose and take that off the weight:
 
 $$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta\, \nabla L(\mathbf{w}_t).
+w \leftarrow w - \eta\, L'(w)
 $$
 
-Read it aloud: *new $\mathbf{w}$ equals old $\mathbf{w}$ minus a step-size $\eta$ times the gradient.* The scalar $\eta$ (eta) is called the **learning rate**. Everything interesting about optimization is buried in how you pick that one number.
+The arrow means "becomes". $\eta$ is the Greek letter eta, and the number it stands for is the **learning rate**. That's what your slider was moving.
+
+This is gradient descent, the rule you walked downhill with in Module 6. There the number was 0.1, and we didn't say why. With many weights the slope becomes the gradient, one slope for each weight, and they all step at once:
+
+$$
+\mathbf{w} \leftarrow \mathbf{w} - \eta\,\nabla L(\mathbf{w})
+$$
+
+Nearly everything that trains a network is a version of this. Most of the module is about that one number.
 </Step>
 
 <StepCheck
   id="minimize-a-function#gd-one-step-w-squared"
   title="One step by hand"
-  prompt="w_1 = "
+  prompt="$w$ after one step ="
   answer={1}
   tolerance={0.01}
-  hint="L(w) = w² + 3. L'(w) = 2w. At w₀ = 2, gradient = 4. w₁ = 2 − 0.25·4 = 1."
+  hint="Find the slope at $w = 2$ first. What does the $+\,3$ do to a slope?"
+  why="The slope is $2w$, so it's 4 here. A quarter of that is 1, and $2 - 1 = 1$. The 3 lifts the whole curve and tilts none of it."
+  mistakes={{
+    3: "That's $2 + 1$, a step uphill. The slope is positive, so down is to the left.",
+    "-2": "That takes off the whole slope, 4. Multiply it by the learning rate first.",
+    0.25: "That used the loss itself, which is 7 at $w = 2$. The step uses the slope."
+  }}
 >
-For $L(w) = w^2 + 3$ with $w_0 = 2$ and $\eta = 0.25$, compute $w_1$.
+The loss is $L(w) = w^2 + 3$. You're at $w = 2$ and the learning rate is 0.25. Where are you after one step?
 </StepCheck>
 
-<Step title="Why against the gradient, not along it">
-If you walk *along* the gradient, you're walking toward the direction of fastest increase (the worst direction). If you walk *against* it, you're walking toward the direction of fastest decrease. The sign in the update rule is load-bearing. Get it wrong and the loss explodes.
+<Step title="When a step is too long">
+<LossLandscapeNavigator client:visible show="bend" />
 
-A common confusion: "gradient descent moves toward the minimum." It doesn't. It moves **against the gradient**, which in curved landscapes is almost never the same thing as "toward the minimum." In a narrow valley that direction is roughly perpendicular to the valley's axis. You end up zig-zagging, as you saw above. We'll fix that with momentum in Lesson 10.3.
+With the rate at 0.4, the walk comes loose once the curvature passes 5. Make the valley gentler and the same rate is fine again.
+
+This valley is $L = \frac{1}{2}\lambda w^2$. The number $\lambda$ is its second derivative, which says how sharply it bends. The slope is $\lambda w$, so one step gives you
+
+$$
+w - \eta\lambda w = (1 - \eta\lambda)\,w
+$$
+
+Every step multiplies $w$ by the same number, $1 - \eta\lambda$. That's the dot on the lane under the picture. In Module 7 you sent something through the same matrix again and again. Smaller than 1 in size and it died away, bigger than 1 and it blew up. This is that, and it's what decides whether training settles down or flies apart.
+
+The danger is at $-1$, where each step throws you across the valley to the same height on the other side. You stay clear of it as long as
+
+$$
+\eta < \frac{2}{\lambda}
+$$
+
+The sharper the valley, the shorter your steps have to be.
 </Step>
-
-<Step title="The three regimes of step size">
-On the 1D parabola $f(x) = x^2$, GD is $x \leftarrow x - 2\eta x = (1 - 2\eta) x$. Three behaviors, depending on $\eta$:
-
-- **$\eta < 0.5$**: monotone decay. Small, steady steps. Slow but safe.
-- **$\eta = 0.5$**: one-shot convergence to zero. Best possible for this problem.
-- **$0.5 < \eta < 1$**: oscillation. The iterates bounce across the minimum but still shrink in magnitude.
-- **$\eta \ge 1$**: divergence. Iterates blow up.
-
-The general rule: **the biggest stable learning rate is $2/L$**, where $L$ is the largest eigenvalue of the Hessian (which, for our parabola, equals $2$). Above $2/L$, GD diverges. Below it but close, you oscillate. Well below, you crawl.
-</Step>
-
-<StepCheck
-  id="minimize-a-function#divergence-threshold-x-squared"
-  title="Threshold of divergence"
-  prompt="η_max (divergence threshold) = "
-  answer={1}
-  tolerance={0.01}
-  hint="For f(x) = x², the Hessian eigenvalue is 2. η_max = 2/L = 1."
->
-For $f(x) = x^2$, what is the largest learning rate above which GD diverges?
-</StepCheck>
 
 <StepCheck
   id="minimize-a-function#divergence-threshold-5x-squared"
-  title="Another curvature"
-  prompt="η_max = "
+  title="A sharper valley"
+  prompt="learning rate ="
   answer={0.2}
-  tolerance={0.01}
-  hint="For f(x) = 5x², f''(x) = 10, so L = 10. η_max = 2/L = 0.2."
+  tolerance={0.004}
+  hint="$\lambda$ is the second derivative. Differentiate $5w^2$ twice."
+  why="The first derivative is $10w$ and the second is 10, so the limit is $\frac{2}{10}$. It bends five times as sharply as $w^2$, and the limit is a fifth as big."
+  mistakes={{
+    0.4: "That's $\\frac{2}{5}$, which takes the 5 for the curvature. Differentiate twice and see what it is.",
+    0.1: "That's $\\frac{1}{\\lambda}$, the rate that gets there in one step. It can go twice as far before it comes loose.",
+    10: "10 is how sharply it bends. The limit is 2 divided by that."
+  }}
 >
-For $f(x) = 5 x^2$, what is the divergence threshold $\eta_{\max} = 2/L$?
-
-(Hint: for $f = c x^2$, the second derivative is $2c$, so $L = 2c$.)
+On the loss $L(w) = 5w^2$, above which learning rate does the walk fly apart?
 </StepCheck>
 
-<Step title="2D: when the curvature isn't the same in every direction">
-Make the function $f(x, y) = \tfrac{1}{2}x^2 + 50 y^2$. The Hessian has eigenvalues $1$ and $100$. A learning rate safe for $y$ (below $2/100 = 0.02$) is painfully slow for $x$ (which would like $\eta$ near $2$). Along the $y$-axis GD bounces; along the $x$-axis it crawls. The trajectory becomes a tight zig-zag hugging the long axis of the valley.
+<Step title="Two directions, one learning rate">
+Two weights now, so you're looking down on the loss from above, like a lake on a map.
 
-This is the **ravine** problem you saw in step 1. Nearly every real loss landscape has one axis that is 100× or 10,000× steeper than another. Vanilla GD cannot handle that ratio well.
+<LossLandscapeNavigator client:visible />
 
-Switch the navigator above to **SGD + momentum** and run the same starting point. Watch it rocket down the ravine. Momentum is the fix for this exact failure mode.
+Along the ravine the ground bends gently, with a curvature of 1. Across it the curvature is 20. Each direction has its own number to be multiplied by, and there's one learning rate between them.
+
+The steep direction sets the limit. Above $\frac{2}{20} = 0.1$ the walk flies apart, however gentle the ground is the other way. And below 0.1 the gentle direction loses a tenth of its distance per step at most. From the starting point we gave you, the best there is takes 34 steps, at a rate of about 0.094, and it bounces off the walls all the way there.
+
+Look at the first step, too. Module 6 warned you that a gradient has no idea where the bottom is. On the side of a ravine the steepest way down is almost straight across.
+
+How lopsided the ground is, 20 to 1 here, is called its **condition number**. Double it, and plain descent needs about twice the steps.
 </Step>
 
 <StepCheck
-  id="minimize-a-function#condition-number-100"
-  title="Condition number"
-  prompt="κ = "
-  answer={100}
-  tolerance={0}
-  hint="κ = λ_max / λ_min = 100 / 1."
+  id="minimize-a-function#steps-to-halve-the-flat-way"
+  title="The slow direction"
+  prompt="steps ="
+  answer={69}
+  tolerance={2}
+  hint="What does one step multiply the distance by, along the flat direction? Then ask which power of that is a half. A logarithm finds it, and so does trying a few powers on a calculator."
+  why="Each step keeps $1 - 0.01 \times 1 = 0.99$ of the distance, and $0.99^{69}$ is almost exactly a half. In the steep direction the same rate gets there in one step."
+  mistakes={{
+    50: "That takes off 1% of the starting distance every time. Each step takes 1% of what's left, so the steps keep getting shorter.",
+    1: "That's the steep direction, where $1 - 0.01 \\times 100$ is 0. Along the flat one you keep 99% each time.",
+    100: "After 100 steps you'd have 37% left. You only have to get down to 50%."
+  }}
 >
-A 2D quadratic's Hessian has eigenvalues $\lambda_{\min} = 1$ and $\lambda_{\max} = 100$. Compute the **condition number** $\kappa = \lambda_{\max} / \lambda_{\min}$.
-
-(The bigger this number, the more GD struggles. A transformer's loss-landscape condition number is typically astronomical.)
+A ravine has a curvature of 1 along it and 100 across it. You pick a learning rate of 0.01, half the limit. About how many steps does it take to cover half the distance along the ravine?
 </StepCheck>
 
-<Step title="The whole module, in one sentence">
-Gradient descent has two problems:
+<Step title="And with 206,016 weights?">
+Close to the bottom of a valley, any smooth loss looks like one of these bowls, with a direction for every weight. Its shape is the table of second derivatives, the Hessian $H$. Write $\mathbf{e}$ for the arrow from the bottom to where you are, and one step does this to it:
 
-1. **Vanilla GD is bad at anisotropic landscapes.** Fix: momentum (Lesson 10.3), adaptive per-parameter step sizes (Lesson 10.4).
-2. **You can't afford to compute the full gradient.** Fix: stochastic/mini-batch gradient estimation (Lesson 10.2).
+$$
+\mathbf{e} \leftarrow \mathbf{e}\,(I - \eta H)
+$$
 
-Everything else in this module (Adam, AdamW, cosine schedules, warmup, gradient clipping) is engineering on top of those two fixes. By the end you'll read nanoGPT's `configure_optimizers` and understand every line.
+Count in the eigenvectors of $H$, as in Module 7, and every direction goes its own way, multiplied by $1 - \eta\lambda$ with its own $\lambda$. The largest eigenvalue sets the limit. The small ones set the pace.
+
+We tried this on the model you'll train at the end. When its training was over, we measured the loss on 256 pieces of its text, and the steepest direction had a curvature of 126. So plain descent from there ought to come loose at about $\frac{2}{126} = 0.016$. At 0.013 the loss slid down smoothly. At 0.03 it shot up from 1.6 to 2.9 within five steps.
+
+Then it calmed down and went on falling. A real loss is only a bowl up close, and the walk had thrown itself out of one valley and into another. We measured the curvature there too. It was 66, and the most that a rate of 0.03 can stand is $\frac{2}{0.03} \approx 67$.
+
+That wasn't luck. In 2021 Cohen and colleagues found that plain descent on a network usually ends up right at this edge, with the loss wobbling a little as it falls.
 </Step>

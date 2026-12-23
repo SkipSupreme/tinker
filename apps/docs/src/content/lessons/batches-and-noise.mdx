@@ -1,8 +1,9 @@
 ---
-title: Batches, Stochastic, and the Noise Ball
+title: Batches and noise
 module: m10-optimization
-summary: Real datasets are too big to gradient-check every step. Use a sample. You introduce noise, which turns out to help, not hurt, in ways that matter.
-estimatedMinutes: 16
+summary: The exact slope costs a trip through all the data, so training guesses it from a small batch. Every guess misses a little, and the walk never quite stands still.
+transformer: "Each of your 2,000 steps guesses the slope from 32 pieces of text, 64 characters each. One exact slope would cost as much as 490 of those guesses, so the whole run would pay for four."
+estimatedMinutes: 13
 order: 2
 prereqs:
   - minimize-a-function
@@ -15,118 +16,141 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import GradientNoiseBall from '../../components/demos/GradientNoiseBall.svelte';
 
-<Step title="The cost of a full-batch step">
-To compute the exact gradient of a neural-network loss, you need to run every training example through the model and average the per-example gradients. For GPT-2 trained on OpenWebText, that's roughly 300 billion tokens. One full-batch step would take weeks on a single GPU.
+<Step title="A walk that can't stand still">
+<GradientNoiseBall client:visible />
 
-You don't have weeks.
+A round bowl this time, and last lesson's rule with a rate of 0.2. Only the slope is new. Each step guesses it from a few examples, and every guess misses a little, in a random direction.
 
-So you approximate. Pick a small random batch of training examples, compute the gradient on just those, use it as a stand-in for the true gradient. Noisy, but the average of enough noisy estimates converges to the right thing. And each noisy estimate is *much* cheaper.
+Far from the bottom the guesses are good enough, and the walk heads for the middle. Once it's there the true slope is close to zero, and the misses are all that's left. So it wanders around in a cloud for as long as you let it run.
+
+A bigger batch makes better guesses and a smaller cloud. When the batch is everything, the walk goes straight in and stops. But look at the last row. Every notch reads four times as much, and the last one reads everything there is, at every step.
 </Step>
 
-<Step title="The stochastic gradient estimator">
-Formally: the loss is an average over training examples,
+<Step title="What an exact slope costs">
+The loss of a network is an average. You add up the loss on every example and divide by how many there are. So its slope is an average too, and to get it exactly you have to read everything:
 
 $$
-L(\mathbf{w}) \;=\; \frac{1}{N} \sum_{i=1}^{N} \ell_i(\mathbf{w}).
+\nabla L = \frac{1}{N}\big(\mathbf{g}_1 + \mathbf{g}_2 + \dots + \mathbf{g}_N\big)
 $$
 
-Pick a random mini-batch $B$ of $|B|$ examples. The **stochastic gradient estimator** is
+Here $\mathbf{g}_1$ is the gradient of the loss on the first example, and so on down the line.
 
-$$
-\hat{\mathbf{g}} \;=\; \frac{1}{|B|} \sum_{i \in B} \nabla \ell_i(\mathbf{w}).
-$$
+For the model you'll train at the end, that's a million characters of Shakespeare for a single step. A batch is 2,048 of them. One exact slope costs as much as 490 batches, and a whole run of 2,000 steps would pay for four.
 
-Two facts about $\hat{\mathbf{g}}$:
+So you average over a few examples, picked at random. That handful is a **batch**, or a minibatch when people are being careful, and walking downhill on guesses like these is **stochastic gradient descent**, or SGD. *Stochastic* comes from a Greek word for aiming, and later for guessing.
 
-- It's **unbiased**: $\mathbb{E}[\hat{\mathbf{g}}] = \nabla L(\mathbf{w})$. On average, it's the true gradient.
-- It has **variance** proportional to $1/|B|$. Bigger batches → less noisy estimates.
-
-Use $\hat{\mathbf{g}}$ in the GD update exactly where $\nabla L$ used to go:
-
-$$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta\, \hat{\mathbf{g}}_t.
-$$
-
-That's stochastic gradient descent.
+The guess misses, but it doesn't lean. Average all the guesses you might have drawn and you get the exact slope back.
 </Step>
 
 <StepCheck
   id="batches-and-noise#average-minibatch-gradient"
-  title="Compute an estimate"
-  prompt="ĝ_x = "
+  title="Make a guess"
+  prompt="slope ="
   answer={2.5}
   tolerance={0.01}
-  hint="Average the four per-example gradients: (1 + 2 + 3 + 4) / 4 = 10/4 = 2.5."
+  hint="The loss of the batch is the average of four losses. What does that make its slope?"
+  why="The slope of an average is the average of the slopes, and $\frac{10}{4} = 2.5$."
+  mistakes={{
+    10: "That's the sum. If you stepped along that, a batch twice as big would take a step twice as long.",
+    4: "That's the steepest one. Every example in the batch gets the same say."
+  }}
 >
-A mini-batch of $|B| = 4$ examples has per-example gradients along the $x$-axis of $(1, 2, 3, 4)$. What is the stochastic gradient estimate $\hat g_x$?
+A batch has four examples in it. For one of the weights, their slopes are 1, 2, 3 and 4. Which slope does the step use?
 </StepCheck>
 
-<Step title="Three regimes: batch, mini-batch, pure SGD">
-Three sizes of batch, three tradeoffs:
+<Step title="How far off is a guess?">
+The slope from a single example misses the true one by some typical amount. Call it $\sigma$. You know from Module 8 what averaging does to a miss. With $B$ independent examples in the batch,
 
-- **Full batch** ($|B| = N$): the entire dataset. Zero variance per estimate. Infeasibly slow.
-- **Pure SGD** ($|B| = 1$): one example at a time. Maximum noise, each step as cheap as possible.
-- **Mini-batch** ($|B| \sim 32$–$2048$): somewhere in between. Hardware-friendly (GPUs vectorize well), variance tamed by $1/|B|$.
+$$
+\text{typical miss} = \frac{\sigma}{\sqrt{B}}
+$$
 
-Mini-batch is what everyone actually uses. It's the sweet spot. Pure SGD is too noisy; full batch is too slow. Typical: 64–512 for language models.
+Four times the batch buys a guess that's twice as good. The hundredth example helps far less than the first one did, and that's why nobody reads all the data before taking a step. You'd have one very good step where you could have had 490 decent ones.
+
+We measured it on the model you'll train. At the first step, the true slope is about four times as long as a batch's miss. By the last step it's the other way around, and the miss is more than twice as long as the slope. Training goes on working all the same, because the misses point every which way and the slope keeps pointing downhill.
 </Step>
 
 <StepCheck
   id="batches-and-noise#variance-scaling-batch-25"
-  title="Variance scaling"
-  prompt="variance at |B|=25 = "
+  title="Twenty-five at a time"
+  prompt="variance ="
   answer={0.04}
   tolerance={0.001}
-  hint="Variance scales as 1/|B|. If |B|=1 gives variance 1.0, then |B|=25 gives 1/25 = 0.04."
+  hint="When you average $B$ independent things, the variance gets divided by $B$. The square root only comes in when you want the typical miss."
+  why="$\frac{1}{25} = 0.04$. Its square root, 0.2, is the typical miss."
+  mistakes={{
+    0.2: "That's the typical miss, the standard deviation. The variance is its square.",
+    25: "Averaging makes the variance smaller. This is what adding would do."
+  }}
 >
-If pure SGD ($|B| = 1$) has estimator variance $1.0$, what's the estimator variance at $|B| = 25$?
+With one example per batch, the guessed slope has a variance of 1. What's the variance with 25 examples?
 </StepCheck>
 
-<Step title="The noise ball">
-Here's the consequence that surprises people. With a fixed learning rate $\eta$ and stochastic gradients, **SGD does not converge to a point**. It converges to a *ball* around the minimum, a region within which it keeps bouncing, because every step has residual noise.
+<Step title="How big is the cloud?">
+<GradientNoiseBall client:visible show="rule" />
 
-Below: 120 SGD runs from the same starting point on the same quadratic, plotted as a scatter of endpoints. The blue circle is the theoretical noise-ball radius, $\eta \sigma_g / \sqrt{|B|}$. Adjust the controls and watch the cloud breathe.
+They won't disagree by much, because the formula comes out of what each step does. This bowl has a curvature of 1 whichever way you go, so along any one direction a step multiplies your distance to the middle by $1 - \eta$. Then the miss, which is about $\frac{1}{\sqrt{B}}$ here, knocks you off again by $\eta$ times as much. The two are independent, so their variances add. And once the cloud has settled, a step leaves its variance $s^2$ as it was:
 
-<GradientNoiseBall client:visible />
+$$
+s^2 = (1 - \eta)^2 s^2 + \frac{\eta^2}{B}
+$$
 
-Three ways to shrink the ball:
+Solve for $s^2$ and you get $\frac{\eta}{B\,(2 - \eta)}$. The picture has two directions, so the squared distance is twice that. Take the square root and you have the formula in the widget.
 
-- Smaller learning rate $\eta$ → smaller residual noise per step.
-- Bigger batch $|B|$ → less noisy estimates.
-- Or: start with a large ball for exploration, shrink the ball (by shrinking $\eta$) when close to the minimum. That's what a learning-rate schedule does (Lesson 10.5).
-
-Important consequence: **you cannot use "the gradient is zero" as a stopping criterion** in practice; the stochastic gradient is never exactly zero even at the minimum.
+When the learning rate is small, $2 - \eta$ is nearly 2, and the typical distance is close to $\sqrt{\frac{\eta}{B}}$. So the two sliders pull against each other. Halving the learning rate shrinks the cloud as much as doubling the batch does, and you pay for it with a slower walk.
 </Step>
 
 <StepCheck
-  id="batches-and-noise#noise-ball-radius"
-  title="Estimate the noise ball radius"
-  prompt="radius ≈ "
-  answer={0.0025}
-  tolerance={0.0005}
-  hint="Radius ≈ η · σ_g / √|B| = 0.01 · 0.5 / √4 = 0.005 / 2 = 0.0025."
+  id="batches-and-noise#same-cloud-bigger-batch"
+  title="A bigger GPU"
+  prompt="learning rate ≈"
+  answer={0.08}
+  tolerance={0.004}
+  hint="For small rates the size of the cloud depends on $\frac{\eta}{B}$. The batch got 8 times as big. What keeps that fraction the same?"
+  why="Eight times the batch and eight times the rate leave $\frac{\eta}{B}$ alone. People do this all the time when they get a bigger machine. It's a rule of thumb, and it breaks once the rate gets near last lesson's limit."
+  mistakes={{
+    0.00125: "That's 8 times smaller, which makes the cloud smaller still. The bigger batch already did some shrinking, so you have room to go faster.",
+    0.0283: "That's $\\sqrt{8}$ times the rate. The rate and the batch are under the same square root, so it cancels.",
+    0.01: "With the same rate and 8 times the batch, the cloud gets about 2.8 times smaller."
+  }}
 >
-With $\eta = 0.01$, per-example gradient standard deviation $\sigma_g = 0.5$, and mini-batch size $|B| = 4$, estimate the noise-ball radius $\eta \sigma_g / \sqrt{|B|}$.
+A run uses a learning rate of 0.01 and batches of 32. You get a bigger GPU and switch to batches of 256. About which learning rate gives you a cloud of the same size?
 </StepCheck>
 
-<Step title="Noise is a feature">
-Counterintuitively: **the noise in SGD is helpful**, not just a cost you pay for cheap gradients.
+<Step title="Is the noise good for you?">
+You'll hear that it is. Some of that is solid and some of it isn't.
 
-First, it helps escape saddle points. At a saddle, the exact gradient is zero and full-batch GD stalls forever. A noisy gradient estimate almost never points exactly at zero, so SGD gets nudged off the saddle and keeps moving.
+It does get you off a ridge. A walk with exact slopes can come to rest on a saddle, balanced, and a random nudge tips it off. You'll see one in Lesson 5.
 
-Second, it acts as an implicit regularizer. SGD tends to converge to **flat minima** (wide, shallow basins where the loss is low over a large region). Those generalize better than sharp, narrow minima, which full-batch GD is happy to fall into. There's a whole subfield of "SGD generalization" devoted to explaining this empirical fact.
+The bigger claim is that noise shakes a walk out of narrow holes and into wide ones, and that the wide ones do better on new data. In 2016 Keskar and colleagues found that large batches ended up in sharper places and did worse on new data. A year later Dinh and colleagues showed that you can rescale a network's weights so that it computes exactly the same thing from a spot as sharp as you like. And in 2021 Geiping and colleagues trained an image network with no batch noise at all, and matched the usual result once they'd put some other penalties in its place.
 
-This is why "just use full-batch if you can afford it" turns out to be wrong advice for deep learning. You want some noise. You just don't want the noise from a mini-batch of 1.
+So the shape of the hole may well matter. "The noise finds the good one for you" isn't settled.
+
+The plain reason to use small batches is the one you've seen. They're cheap.
 </Step>
 
-<Step title="Stopping criteria in the stochastic world">
-Because the gradient never exactly zeros out, you need practical stopping criteria:
+<StepChoice
+  id="batches-and-noise#why-the-loss-dropped-again"
+  title="Stuck, then not"
+  single
+  hint="Think of the cloud. What does the learning rate do to it?"
+  why="The walk wasn't stuck. It was circling, as low as steps of that size allow. Shorter steps make a smaller cloud, and a smaller cloud sits lower in the bowl."
+>
+A run's loss came down for a while and then leveled off. Somebody makes the learning rate ten times smaller, and within a few hundred steps the loss drops again. What happened?
 
-- **Loss plateau:** track a moving average of training loss. When it stops decreasing for $N$ evaluations, stop.
-- **Validation metric plateau:** check a held-out set periodically; stop when it stops improving (this is **early stopping**, the most important criterion for generalization).
-- **Fixed budget:** run for $N$ steps or $T$ hours, then stop. Works when you've tuned the run before.
+<Choice correct>The walk was wandering around above the bottom, and shorter steps let it settle lower.</Choice>
+<Choice why="Then the loss would have climbed. This one came down first, and it's holding its height.">The old rate was past the limit, and the run was flying apart.</Choice>
+<Choice why="How good a guess is depends on the batch. The learning rate only decides how far to walk on it.">With a smaller rate, each batch gives a more accurate slope.</Choice>
+</StepChoice>
 
-In a real training loop, you use some combination of all three. nanoGPT uses "fixed step budget with a cosine schedule." You'll see why in Lesson 10.5.
+<Step title="When do you stop?">
+"When the slope is zero" won't do, because a guessed slope never is.
+
+Most runs go for a number of steps that somebody picked beforehand. Yours goes for 2,000, and its learning rate is planned around that number.
+
+The other way is to check every now and then how the model does on text it isn't learning from, and to stop when that stops getting better. The loss on the batches can't tell you. In Lesson 5 you'll meet a run that gets it down to 0.02 while it does worse and worse on everything else.
 </Step>

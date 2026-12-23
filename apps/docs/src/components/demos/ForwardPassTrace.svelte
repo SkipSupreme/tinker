@@ -1,187 +1,207 @@
 <script lang="ts">
   /**
-   * ForwardPassTrace — M11.5. Drag the input; watch a real 2-3-1 MLP run
-   * from input to output as a sequence of vectors. Every stage is a
-   * matmul + bias or an elementwise nonlinearity — nothing else. This is
-   * the worked example 2.4 from the M11 research brief.
+   * Two numbers in, three hidden neurons, one number out, drawn as a network and
+   * written as matrices. Press a neuron to see the sum behind it in both.
    */
-  import { Mafs, Coordinates, MovablePoint } from 'svelte-mafs';
+  import { Tex } from 'svelte-mafs';
+  import { factor, fmt } from './row-vectors';
 
-  // Fixed weights — the brief's canonical 2-3-1 net.
-  const W1 = [
-    [0.5, -0.2],
-    [0.1, 0.4],
-    [-0.3, 0.6],
-  ];
-  const b1 = [0, 0.1, -0.2];
-  const W2 = [1.0, -1.0, 0.5];
-  const b2 = 0;
+  // Small whole numbers, so every sum can be done in your head. The lesson does them for x = [2, 1].
+  const W1 = [[1, -2, 1], [2, 1, -1]];
+  const B1 = [-1, 1, 0];
+  const W2 = [[1], [3], [-2]];
+  const B2 = [1];
 
-  let x1 = $state(1);
+  let x1 = $state(2);
   let x2 = $state(1);
+  const x = $derived([x1, x2]);
 
-  const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
+  const layer = (row: number[], W: number[][], b: number[]) => b.map((bias, j) => row.reduce((sum, v, i) => sum + v * W[i][j], bias));
+  const z = $derived(layer(x, W1, B1));
+  const h = $derived(z.map((v) => Math.max(0, v)));
+  const y = $derived(layer(h, W2, B2));
 
-  const z1 = $derived([0, 1, 2].map((i) => W1[i][0] * x1 + W1[i][1] * x2 + b1[i]));
-  const h1 = $derived(z1.map(sigmoid));
-  const z2 = $derived(W2[0] * h1[0] + W2[1] * h1[1] + W2[2] * h1[2] + b2);
-  const yhat = $derived(z2);
+  /** The neuron being looked at: 0, 1 and 2 are hidden, 3 is the output. */
+  let picked = $state(0);
+  const isOutput = $derived(picked === 3);
+  /** Its weights are one column of a matrix, and it has one bias. */
+  const column = $derived(isOutput ? 0 : picked);
+  const work = $derived(isOutput ? { from: h, W: W2, b: B2, sum: y[0] } : { from: x, W: W1, b: B1, sum: z[picked] });
+  const weights = $derived(work.W.map((row) => row[column]));
 
-  type Stage = { label: string; kind: string; values: number[] };
-  const stages = $derived<Stage[]>([
-    { label: 'input  x', kind: 'the two numbers you feed in', values: [x1, x2] },
-    { label: 'z⁽¹⁾ = W⁽¹⁾x + b⁽¹⁾', kind: 'hidden pre-activation — one matmul plus a bias', values: z1 },
-    { label: 'h⁽¹⁾ = σ(z⁽¹⁾)', kind: 'hidden activation — sigmoid, applied to each entry', values: h1 },
-    { label: 'ŷ = W⁽²⁾h⁽¹⁾ + b⁽²⁾', kind: 'output — a second matmul, no activation (regression)', values: [yhat] },
+  const num = (v: number) => fmt(v, 0);
+  const spelled = $derived(
+    `${work.from.map((v, i) => `${i ? factor(v, 0) : num(v)} × ${factor(weights[i], 0)}`).join(' + ')} ${work.b[column] < 0 ? '−' : '+'} ${num(Math.abs(work.b[column]))} = ${num(work.sum)}`,
+  );
+
+  // Where things are in the drawing, in percent of its width and height.
+  const INPUTS = [[11, 28], [11, 72]];
+  const HIDDEN = [[50, 15], [50, 50], [50, 85]];
+  const OUTPUT = [89, 50];
+  /** `at` is how far along the wire its weight is written, clear of the wide neurons in the middle. */
+  const wires = $derived([
+    ...HIDDEN.flatMap((to, j) => INPUTS.map((from, i) => ({ from, to, w: W1[i][j], on: picked === j, at: 0.42 }))),
+    ...HIDDEN.map((from, i) => ({ from, to: OUTPUT, w: W2[i][0], on: isOutput, at: 0.58 })),
   ]);
-
-  let stage = $state(0);
-
-  // map a value to a fill: coral for negative, sea for positive, opacity ~ |v|
-  function cell(v: number): string {
-    const mag = Math.min(1, Math.abs(v) / 1.5);
-    const base = v >= 0 ? '--ink-sea' : '--ink-coral';
-    return `color-mix(in srgb, var(${base}) ${15 + mag * 70}%, transparent)`;
-  }
-  const fmt = (n: number) => (Object.is(n, -0) ? '0.000' : n.toFixed(3));
 </script>
 
-<div class="widget">
-  <div class="top">
-    <div class="input-stage">
-      <p class="cap">drag the input</p>
-      <div class="stage-box">
-        <Mafs width={240} height={220} viewBox={{ x: [-2.2, 2.2], y: [-2.2, 2.2] }}>
-          <Coordinates.Cartesian />
-          <MovablePoint bind:x={x1} bind:y={x2} color="var(--ink-red)" />
-        </Mafs>
-      </div>
-      <code class="xread">x = ({fmt(x1)}, {fmt(x2)})</code>
-    </div>
-
-    <div class="flow">
-      {#each stages as s, i (i)}
-        <div class="chip" class:active={i === stage} class:done={i < stage}>
-          <code class="chip-label">{s.label}</code>
-          <div class="cells">
-            {#each s.values as v, vi (vi)}
-              <span class="num" style="background:{cell(v)}">{fmt(v)}</span>
-            {/each}
-          </div>
-        </div>
-        {#if i < stages.length - 1}<span class="arrow">→</span>{/if}
+{#snippet matrix(rows: number[][], name: string, lit: (row: number, column: number) => boolean, ink = '')}
+  <span class="named">
+    <span class="name"><Tex math={name} /></span>
+    <span class="matrix" style:grid-template-columns="repeat({rows[0].length}, auto)">
+      {#each rows as row, r (r)}
+        {#each row as v, c (c)}<b class={[ink, { lit: lit(r, c) }]}>{num(v)}</b>{/each}
       {/each}
-    </div>
+    </span>
+  </span>
+{/snippet}
+
+<div class="widget">
+  <p class="try">Press a neuron to see how it got its number. Then change x and watch everything follow.</p>
+
+  <div class="net">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {#each wires as { from, to, on }, i (i)}
+        <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} class={{ on }} />
+      {/each}
+    </svg>
+    {#each wires.filter((wire) => wire.on) as { from, to, w, at }, i (i)}
+      <span class="weight" style:left="{from[0] + at * (to[0] - from[0])}%" style:top="{from[1] + at * (to[1] - from[1])}%">× {num(w)}</span>
+    {/each}
+    {#each INPUTS as at, i (i)}
+      <span class="node input" style:left="{at[0]}%" style:top="{at[1]}%">{num(x[i])}</span>
+    {/each}
+    {#each HIDDEN as at, j (j)}
+      <button type="button" class="node" aria-pressed={picked === j} aria-label="Hidden neuron {j + 1}: sum {num(z[j])}, after ReLU {num(h[j])}" style:left="{at[0]}%" style:top="{at[1]}%" onclick={() => (picked = j)}>
+        {num(z[j])} → {num(h[j])}
+      </button>
+    {/each}
+    <button type="button" class="node" aria-pressed={isOutput} aria-label="Output neuron: {num(y[0])}" style:left="{OUTPUT[0]}%" style:top="{OUTPUT[1]}%" onclick={() => (picked = 3)}>{num(y[0])}</button>
   </div>
 
-  <div class="explain">
-    <div class="walk">
-      <button onclick={() => (stage = Math.max(0, stage - 1))} disabled={stage === 0}>‹ back</button>
-      <span class="step-of">stage {stage + 1} / {stages.length}</span>
-      <button onclick={() => (stage = Math.min(stages.length - 1, stage + 1))} disabled={stage === stages.length - 1}>next ›</button>
+  <p class="status" role="status">
+    <code>{spelled}</code>
+    <span>
+      {#if isOutput}
+        No ReLU here, so {num(y[0])} is the answer.
+      {:else if work.sum > 0}
+        ReLU lets it through.
+      {:else if work.sum === 0}
+        ReLU leaves it at 0.
+      {:else}
+        ReLU turns that into 0.
+      {/if}
+    </span>
+  </p>
+
+  <div class="sliders">
+    <label><span><Tex math="x_1" /> = <b class="orange">{num(x1)}</b></span><input type="range" min="-3" max="3" bind:value={x1} aria-label="x1" /></label>
+    <label><span><Tex math="x_2" /> = <b class="orange">{num(x2)}</b></span><input type="range" min="-3" max="3" bind:value={x2} aria-label="x2" /></label>
+  </div>
+
+  <div class="sums">
+    <div class="sum">
+      {@render matrix([x], '\\mathbf{x}', () => !isOutput, 'orange')}
+      <span class="then">@ {@render matrix(W1, 'W_1', (_, c) => c === picked)}</span>
+      <span class="then">+ {@render matrix([B1], '\\mathbf{b}_1', (_, c) => c === picked)}</span>
+      <span class="then">= {@render matrix([z], '\\mathbf{z}', (_, c) => c === picked)}</span>
     </div>
-    <p class="desc">{stages[stage].kind}</p>
-    {#if stage === stages.length - 1}
-      <p class="punch">A forward pass is two matmuls and one sigmoid. There is no
-      magic here — it is arithmetic in a loop.</p>
-    {/if}
+    <div class="sum">
+      <span class="then">ReLU → {@render matrix([h], '\\mathbf{h}', (_, c) => isOutput || c === picked)}</span>
+    </div>
+    <div class="sum">
+      {@render matrix([h], '\\mathbf{h}', () => isOutput)}
+      <span class="then">@ {@render matrix(W2, 'W_2', () => isOutput)}</span>
+      <span class="then">+ {@render matrix([B2], '\\mathbf{b}_2', () => isOutput)}</span>
+      <span class="then">= {@render matrix([y], '\\mathbf{y}', () => isOutput)}</span>
+    </div>
   </div>
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
-  .top { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
-  .input-stage { display: flex; flex-direction: column; gap: 0.35rem; }
-  .cap {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--site-fg-muted);
-  }
-  .stage-box {
-    background: var(--demo-stage, var(--site-surface));
-    border-radius: 12px;
-    overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
-  }
-  .stage-box :global(svg) { display: block; width: 100%; height: auto; }
-  .xread { font-family: var(--font-mono); font-size: 0.82rem; color: var(--site-fg); }
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .orange { color: var(--ink-orange-text); }
 
-  .flow {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-    flex: 1 1 16rem;
-  }
-  .chip {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.55rem 0.6rem;
-    border-radius: 10px;
-    border: 1.5px solid var(--site-border);
-    background: var(--demo-stage, var(--site-surface));
-    opacity: 0.5;
-    transition: opacity 160ms ease, border-color 160ms ease;
-  }
-  .chip.active { opacity: 1; border-color: var(--ink-red); }
-  .chip.done { opacity: 0.82; }
-  .chip-label { font-family: var(--font-mono); font-size: 0.72rem; color: var(--site-fg); }
-  .cells { display: flex; flex-direction: column; gap: 0.22rem; }
-  .num {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
+  .net {
+    position: relative;
+    height: 13.5rem;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
     font-variant-numeric: tabular-nums;
-    padding: 0.16rem 0.4rem;
-    border-radius: 5px;
-    text-align: right;
-    color: var(--site-fg);
-    min-width: 4.2rem;
   }
-  .arrow { color: var(--site-fg-muted); font-size: 1.1rem; }
+  .net svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  line { stroke: color-mix(in srgb, var(--site-fg) 24%, transparent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  line.on { stroke: var(--ink-sea); stroke-width: 3; }
+  .weight, .node { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-weight: 600; }
+  .weight { padding: 0 0.35rem; border-radius: var(--radius-sm); background: var(--demo-stage); color: var(--ink-sea-text); }
+  .node {
+    display: grid;
+    place-content: center;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    padding: 0 0.7rem;
+    border: 2px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+  }
+  .input { border-color: var(--ink-orange); color: var(--ink-orange-text); }
+  button { cursor: pointer; font-size: 1rem; }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--ink-sea); box-shadow: 0 0 0 2px var(--ink-sea); }
 
-  .explain {
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 0.7rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
+  .sliders { display: grid; gap: 0.25rem 1.5rem; font-variant-numeric: tabular-nums; }
+  .sliders label { display: grid; grid-template-columns: 5rem 1fr; align-items: center; }
+  @media (min-width: 640px) {
+    .sliders { grid-template-columns: 1fr 1fr; }
   }
-  .walk { display: flex; align-items: center; gap: 0.6rem; }
-  .walk button {
-    font-family: var(--font-body);
-    font-size: 0.8rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg);
-    cursor: pointer;
+
+  .sums { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2rem; }
+  /* The names hang above the matrices, so there is room for them over every line, also where a sum wraps. */
+  .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 1.8rem 0.5rem; padding: 1.8rem 0 0.4rem; }
+  .then { display: flex; align-items: center; gap: 0.5rem; }
+  .named { position: relative; }
+  .name { position: absolute; inset: auto 0 100%; color: var(--site-fg-muted); text-align: center; line-height: 1.6; }
+  .matrix {
+    position: relative;
+    display: grid;
+    justify-items: end;
+    gap: 0.1rem;
+    padding: 0.2rem 0.45rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.6;
   }
-  .walk button:disabled { opacity: 0.35; cursor: not-allowed; }
-  .step-of { font-family: var(--font-mono); font-size: 0.78rem; color: var(--site-fg-muted); }
-  .desc { margin: 0; font-size: 0.92rem; line-height: 1.5; color: var(--site-fg); }
-  .punch {
-    margin: 0;
-    font-size: 0.9rem;
-    line-height: 1.5;
-    color: var(--site-fg);
-    font-style: italic;
+  .matrix::before, .matrix::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    width: 0.35rem;
+    border: 2px solid var(--site-fg-muted);
   }
+  .matrix::before { left: 0; border-right: 0; }
+  .matrix::after { right: 0; border-left: 0; }
+  .matrix b { justify-self: stretch; padding: 0 0.25rem; border-radius: var(--radius-sm); font-weight: 600; text-align: right; white-space: nowrap; }
+  .lit { background: color-mix(in srgb, var(--ink-sun) 28%, transparent); }
+
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 1rem; }
+  /* The sliders are right below, so this may not grow and shrink. The words get their own line wherever
+     they might not fit beside the longest sum, and on a phone that sum closes up to stay on one line. */
+  @media (max-width: 720px) {
+    .status span { flex-basis: 100%; }
+  }
+  @media (max-width: 640px) {
+    code { word-spacing: -0.25em; }
+  }
+  code { font-size: clamp(0.85rem, 3.6vw, 1rem); }
 </style>

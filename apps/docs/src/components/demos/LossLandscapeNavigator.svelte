@@ -1,477 +1,351 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { Mafs, Coordinates, Circle, Ellipse, Plot, Point, Line, MovablePoint, Vector } from 'svelte-mafs';
-
   /**
-   * LossLandscapeNavigator: mandatory keystone widget for Module 10.
-   *
-   * Drag the START point. Pick a landscape. Pick an optimizer. Hit Run.
-   * Watch the trajectory descend (or fail to, for educational reasons).
-   *
-   * v1 scope: 3 landscapes (bowl, ravine, saddle), 2 optimizers (SGD, momentum).
-   * Adam + RMSProp + Rosenbrock are queued for v2.
+   * Gradient descent, drawn all at once. The whole walk follows the sliders as
+   * they move, so one number can be felt changing every step of it.
    */
+  import { Coordinates, Ellipse, Mafs, MovablePoint, Plot, Tex, type Constraint, type Vec2 } from 'svelte-mafs';
+  import { celebrateCorrect } from '../../lib/celebrate';
+  import { clamp, fmt, tenths } from './row-vectors';
 
-  type Landscape = 'bowl' | 'ravine' | 'saddle';
-  type Optimizer = 'sgd' | 'momentum';
-
-  interface LandscapeDef {
-    name: string;
-    f: (x: number, y: number) => number;
-    grad: (x: number, y: number) => [number, number];
-    levels: number[];
-    drawLevel: 'circle' | 'ellipse' | 'hyperbola';
-    ellipseRadii?: (c: number) => [number, number];
+  interface Props {
+    /**
+     * dial      one weight, and three things a learning rate can do to it
+     * bend      the same, in a valley the learner can make steeper
+     * ravine    two directions, with one learning rate between them
+     * momentum  the ravine again, for a walk with a memory
+     * saddle    a flat spot that is not a bottom
+     */
+    show?: 'dial' | 'bend' | 'ravine' | 'momentum' | 'saddle';
   }
+  let { show = 'ravine' }: Props = $props();
+  const oneWeight = $derived(show === 'dial' || show === 'bend');
 
-  const LANDSCAPES: Record<Landscape, LandscapeDef> = {
-    bowl: {
-      name: 'convex bowl · f = x² + y²',
-      f: (x, y) => x * x + y * y,
-      grad: (x, y) => [2 * x, 2 * y],
-      levels: [0.25, 1, 2.25, 4, 6.25],
-      drawLevel: 'circle',
-    },
-    ravine: {
-      name: 'narrow ravine · f = 0.5x² + 10y²',
-      f: (x, y) => 0.5 * x * x + 10 * y * y,
-      grad: (x, y) => [x, 20 * y],
-      levels: [0.5, 2, 4.5, 8, 12.5],
-      drawLevel: 'ellipse',
-      ellipseRadii: (c) => [Math.sqrt(2 * c), Math.sqrt(c / 10)],
-    },
-    saddle: {
-      name: 'saddle · f = x² − y²',
-      f: (x, y) => x * x - y * y,
-      grad: (x, y) => [2 * x, -2 * y],
-      levels: [-2, -0.5, 0.5, 2],
-      drawLevel: 'hyperbola',
-    },
+  const ASKS = {
+    dial: 'Slide the learning rate. Can you make all three of these happen?',
+    bend: 'Leave the learning rate alone and bend the valley. When does the walk fly apart?',
+    ravine: 'Find the learning rate that gets to the ring in the fewest steps.',
+    momentum: 'Turn up the memory. Then try both sliders. How few steps does it take to reach the ring and stay in it?',
+    saddle: 'The walk stops in the middle. Now drag its start a little way off the line.',
   };
 
-  // --- state ---
-  let landscape = $state<Landscape>('ravine');
-  let optimizer = $state<Optimizer>('sgd');
-  let lr = $state(0.05);
-  let beta = $state(0.9);
+  // svelte-ignore state_referenced_locally
+  let rate = $state({ dial: 0.05, bend: 0.4, ravine: 0.02, momentum: 0.09, saddle: 0.1 }[show]);
+  let bend = $state(2);
+  let memory = $state(0);
 
-  // Start point (MovablePoint). Default varies by landscape.
-  let startX = $state(1.8);
-  let startY = $state(0.5);
+  /** How sharply the loss curves: along the chart, then up it. The bottom is at 0 both ways. */
+  const curves = $derived<Vec2>(show === 'saddle' ? [1, -1] : oneWeight ? [show === 'bend' ? bend : 2, 0] : [1, 20]);
+  const loss = (w: number) => (curves[0] / 2) * w * w;
 
-  // Current optimizer state.
-  let trajectory = $state<[number, number][]>([]);
-  let velX = 0;
-  let velY = 0;
-  let isRunning = $state(false);
-  let timerId: number | null = null;
-  let stepCount = $state(0);
+  // The chart, and how far out the start can go.
+  const view = $derived(oneWeight ? { x: 4, low: -2.6, high: 14, tall: 400 } : show === 'saddle' ? { x: 3.4, low: -1.9, high: 1.9, tall: 414 } : { x: 3.4, low: -1.35, high: 1.35, tall: 294 });
+  const reach = $derived<Vec2>(oneWeight ? [show === 'bend' ? 1.6 : 2.8, 0] : [3, view.high - 0.25]);
+  // svelte-ignore state_referenced_locally
+  let x = $state({ dial: 2.5, bend: 1.6, ravine: -2.8, momentum: -2.8, saddle: -2.8 }[show]);
+  // svelte-ignore state_referenced_locally
+  let y = $state(show === 'saddle' ? 0 : 0.8);
+  const start = $derived<Vec2>(oneWeight ? [x, 0] : [x, y]);
+  const keep: Constraint = (p) => [clamp(tenths(p[0]), -reach[0], reach[0]), clamp(tenths(p[1]), -reach[1], reach[1])];
 
-  const MAX_STEPS = 300;
-  const STEP_INTERVAL_MS = 40;
+  const MOST = 400;
+  /** One direction after every step. On a surface like these, the two never affect each other. */
+  function walk(from: number, curve: number, eta: number, beta: number): number[] {
+    const at = [from];
+    let v = 0;
+    for (let k = 0; k < MOST; k++) {
+      v = beta * v + curve * at[k];
+      at.push(at[k] - eta * v);
+    }
+    return at;
+  }
+  function walk2(eta: number, beta: number): Vec2[] {
+    const up = walk(start[1], curves[1], eta, beta);
+    return walk(start[0], curves[0], eta, beta).map((along, k) => [along, up[k]]);
+  }
+  const RING = 0.1;
+  /** The step after which it stays inside the ring, or null if it never does. */
+  function arrival(path: Vec2[]): number | null {
+    const last = path.findLastIndex((p) => !(Math.hypot(...p) <= RING));
+    return last === path.length - 1 ? null : last + 1;
+  }
 
-  const ldef = $derived(LANDSCAPES[landscape]);
-  const current = $derived<[number, number]>(
-    trajectory.length > 0 ? trajectory[trajectory.length - 1] : [startX, startY],
+  const path = $derived(walk2(rate, memory));
+  const arrived = $derived(arrival(path));
+  /** What one step multiplies each direction by. Without a memory, that's all a step does. */
+  const by = $derived<Vec2>([1 - rate * curves[0], 1 - rate * curves[1]]);
+  /** Below 0 it settles, above 0 it flies apart, and at 0 it bounces forever. */
+  const excess = $derived(rate * Math.max(...curves) - 2 * (1 + memory));
+
+  /** The best a walk without a memory can do between these two curves. */
+  const plain = $derived(show === 'momentum' ? walk2(2 / (curves[0] + curves[1]), 0) : []);
+  const plainArrived = $derived(arrival(plain));
+
+  // Drawing
+  let width = $state(740);
+  const perPx = $derived<Vec2>([(2 * view.x) / width, (view.high - view.low) / ((width * view.tall) / 740)]);
+  const onChart = ([along, up]: Vec2): Vec2 => (oneWeight ? [along, loss(along)] : [along, up]);
+  /** As much of a walk as there is to see: until it arrives, or one step past the edge. */
+  function visible(whole: Vec2[], until: number | null): Vec2[] {
+    const out = whole.findIndex(([along, up]) => Math.abs(along) > view.x || Math.abs(up) > view.high);
+    const end = Math.min(until ?? MOST, out === -1 ? MOST : out, oneWeight ? 24 : MOST);
+    return whole.slice(0, end + 1).map(onChart);
+  }
+  const line = (points: Vec2[]) => (points.length > 1 ? `M${points.map((p) => p.join(' ')).join('L')}` : '');
+  /** Dots that touch would smear into a thick line, so short steps get none. */
+  const dots = (points: Vec2[]) =>
+    points.slice(1).filter(([a, b], k) => Math.hypot((a - points[k][0]) / perPx[0], (b - points[k][1]) / perPx[1]) > 7);
+  const drawn = $derived(visible(path, arrived));
+  const drawnPlain = $derived(visible(plain, plainArrived));
+
+  // dial
+  const GOALS = [
+    { says: 'Get to the bottom in one step', met: () => by[0] === 0 },
+    { says: 'Jump across the valley and still settle', met: () => by[0] < 0 && by[0] > -1 },
+    { says: 'Fly apart', met: () => by[0] < -1 },
+  ];
+  let done = $state([false, false, false]);
+  let stage: HTMLDivElement;
+  /** On letting go, so that sliding past something does not count as finding it. */
+  function look() {
+    const at = GOALS.findIndex((goal, i) => !done[i] && goal.met());
+    if (show !== 'dial' || x === 0 || at === -1) return;
+    done[at] = true;
+    celebrateCorrect(stage);
+  }
+
+  const lanes = $derived(
+    oneWeight ? [{ name: 'w', by: by[0], ink: 'orange' }] : [{ name: show === 'saddle' ? 'sideways' : 'along', by: by[0], ink: 'sea' }, { name: show === 'saddle' ? 'up' : 'across', by: by[1], ink: 'red' }],
   );
-  const curGrad = $derived(ldef.grad(current[0], current[1]));
-  const curLoss = $derived(ldef.f(current[0], current[1]));
-  const curGradMag = $derived(Math.hypot(curGrad[0], curGrad[1]));
+  // The parts of the saddle below each level, highest first. Drawn over each other they get bluer going down.
+  const HEIGHTS = Array.from({ length: 25 }, (_, k) => k / 6 - 2);
+  const WIDTHS = Array.from({ length: 35 }, (_, k) => k / 5 - 3.4);
+  const between = (c: number) => `M${HEIGHTS.map((h) => `${-Math.sqrt(c + h * h)} ${h}`).join('L')}L${HEIGHTS.toReversed().map((h) => `${Math.sqrt(c + h * h)} ${h}`).join('L')}Z`;
+  const beyond = (c: number) => [1, -1].map((side) => `M${WIDTHS.map((w) => `${w} ${side * Math.sqrt(c + w * w)}`).join('L')}L3.4 ${4 * side}L-3.4 ${4 * side}Z`).join('');
+  const SADDLE = [...[6.25, 4, 2.25, 1, 0.25].map(between), ...[0.25, 1, 2.25].map(beyond)];
 
-  function resetState() {
-    trajectory = [];
-    velX = 0;
-    velY = 0;
-    stepCount = 0;
-  }
-
-  function stepOnce() {
-    const [x, y] = current;
-    const [gx, gy] = ldef.grad(x, y);
-
-    let nx: number, ny: number;
-    if (optimizer === 'sgd') {
-      nx = x - lr * gx;
-      ny = y - lr * gy;
-    } else {
-      // momentum: v ← β v + g ; w ← w − η v
-      velX = beta * velX + gx;
-      velY = beta * velY + gy;
-      nx = x - lr * velX;
-      ny = y - lr * velY;
-    }
-
-    // Bound check: stop if we've flown off the viewport.
-    if (Math.abs(nx) > 6 || Math.abs(ny) > 4) {
-      stop();
-      return;
-    }
-    trajectory = [...trajectory, [nx, ny]];
-    stepCount++;
-    if (stepCount >= MAX_STEPS) stop();
-  }
-
-  function run() {
-    if (isRunning) return;
-    if (trajectory.length === 0) trajectory = [[startX, startY]];
-    isRunning = true;
-    timerId = window.setInterval(stepOnce, STEP_INTERVAL_MS);
-  }
-
-  function stop() {
-    isRunning = false;
-    if (timerId !== null) {
-      clearInterval(timerId);
-      timerId = null;
-    }
-  }
-
-  function resetAll() {
-    stop();
-    resetState();
-  }
-
-  function singleStep() {
-    if (isRunning) return;
-    if (trajectory.length === 0) trajectory = [[startX, startY]];
-    stepOnce();
-  }
-
-  // When user drags the start point OR switches landscape/optimizer, reset.
-  $effect(() => {
-    // Read startX, startY, landscape, optimizer; re-run effect on change.
-    startX; startY; landscape; optimizer;
-    resetAll();
-  });
-
-  onDestroy(stop);
-
-  // Hyperbola parametrization for saddle: x² − y² = c.
-  function hyperbolaBranch(c: number, branch: 1 | -1) {
-    if (c > 0) {
-      // Opens left/right. x = ±√(c + y²), y ∈ [-2, 2]
-      return (t: number): [number, number] => [branch * Math.sqrt(c + t * t), t];
-    } else {
-      // Opens up/down. y = ±√(−c + x²), x ∈ [-3, 3]
-      return (t: number): [number, number] => [t, branch * Math.sqrt(-c + t * t)];
-    }
-  }
-
-  const fmt = (n: number, d = 2) => (Number.isFinite(n) ? (n >= 0 ? '+' : '') + n.toFixed(d) : 'n/a');
+  const LANE = 1.5;
+  const percent = (v: number) => 50 + (50 * clamp(v, -LANE, LANE)) / LANE;
 </script>
 
+{#snippet hops(points: Vec2[], ink: string)}
+  <path d={line(points)} fill="none" stroke={ink} stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+  {#each dots(points) as [cx, cy], k (k)}
+    <ellipse {cx} {cy} rx={3.5 * perPx[0]} ry={3.5 * perPx[1]} fill={ink} />
+  {/each}
+{/snippet}
+
 <div class="widget">
-  <header class="header">
-    <div class="selectors">
-      <label>
-        <span>landscape</span>
-        <select bind:value={landscape}>
-          <option value="bowl">convex bowl</option>
-          <option value="ravine">narrow ravine</option>
-          <option value="saddle">saddle</option>
-        </select>
-      </label>
-      <label>
-        <span>optimizer</span>
-        <select bind:value={optimizer}>
-          <option value="sgd">SGD</option>
-          <option value="momentum">SGD + momentum</option>
-        </select>
-      </label>
-    </div>
-    <p class="landscape-formula">{ldef.name}</p>
-  </header>
+  <p class="try">{ASKS[show]}</p>
 
-  <div class="stage">
-    <Mafs width={620} height={440} viewBox={{ x: [-3, 3], y: [-2, 2] }}>
-      <Coordinates.Cartesian />
-
-      <!-- Level curves for the selected landscape. -->
-      {#if ldef.drawLevel === 'circle'}
-        {#each ldef.levels as c}
-          <Circle
-            center={[0, 0]}
-            radius={Math.sqrt(c)}
-            color="var(--ink-red)"
-            weight={1.2}
-            opacity={0.32}
-          />
-        {/each}
-      {:else if ldef.drawLevel === 'ellipse'}
-        {#each ldef.levels as c}
-          {@const radii = ldef.ellipseRadii!(c)}
-          <Ellipse
-            center={[0, 0]}
-            radius={radii}
-            color="var(--ink-red)"
-            weight={1.2}
-            opacity={0.32}
-          />
-        {/each}
-      {:else if ldef.drawLevel === 'hyperbola'}
-        {#each ldef.levels as c}
-          {@const range = c > 0 ? ([-1.8, 1.8] as [number, number]) : ([-2.8, 2.8] as [number, number])}
-          <Plot.Parametric
-            xy={hyperbolaBranch(c, 1)}
-            t={range}
-            color="var(--ink-red)"
-            weight={1.2}
-            opacity={0.32}
-          />
-          <Plot.Parametric
-            xy={hyperbolaBranch(c, -1)}
-            t={range}
-            color="var(--ink-red)"
-            weight={1.2}
-            opacity={0.32}
-          />
-        {/each}
-      {/if}
-
-      <!-- Trajectory as a chain of Line.Segments. -->
-      {#each trajectory as pt, i}
-        {#if i > 0}
-          <Line.Segment
-            point1={trajectory[i - 1]}
-            point2={pt}
-            color="var(--ink-coral)"
-            weight={1.75}
-            opacity={0.85}
-          />
-        {/if}
-      {/each}
-
-      <!-- Gradient arrow at the current point (scaled down to fit). -->
-      {#if curGradMag > 0.02}
-        {@const scale = Math.min(0.25, 0.8 / curGradMag)}
-        <Vector
-          tail={current}
-          tip={[current[0] - curGrad[0] * scale, current[1] - curGrad[1] * scale]}
-          color="var(--ink-sea)"
-          weight={2}
-          opacity={0.8}
-        />
-      {/if}
-
-      <!-- Start point (draggable). -->
-      <MovablePoint bind:x={startX} bind:y={startY} color="var(--ink-red)" />
-
-      <!-- Current (coral) trajectory head, distinct from start. -->
-      {#if trajectory.length > 0}
-        <Point x={current[0]} y={current[1]} color="var(--ink-coral)" />
-      {/if}
-    </Mafs>
-  </div>
-
-  <div class="controls">
-    <div class="slider-row">
-      <label class="slider">
-        <span class="label">
-          <em>η</em> (learning rate)
-          <span class="val">{lr.toFixed(3)}</span>
-        </span>
-        <input type="range" min="0.005" max="0.3" step="0.005" bind:value={lr} />
-      </label>
-      {#if optimizer === 'momentum'}
-        <label class="slider">
-          <span class="label">
-            <em>β</em> (momentum)
-            <span class="val">{beta.toFixed(2)}</span>
-          </span>
-          <input type="range" min="0" max="0.99" step="0.01" bind:value={beta} />
-        </label>
-      {/if}
-    </div>
-    <div class="buttons">
-      {#if !isRunning}
-        <button type="button" class="primary" onclick={run}>▶ Run</button>
-        <button type="button" onclick={singleStep}>Step</button>
+  <div>
+    <p class="caption">
+      {#if oneWeight}
+        <span>height: the loss, <Tex math={show === 'bend' ? 'L = \\tfrac{1}{2}\\lambda w^2' : 'L = w^2'} /></span><span>across: the weight <Tex math="w" /></span>
       {:else}
-        <button type="button" class="primary stop" onclick={stop}>⏸ Stop</button>
+        <span>A map of the loss, seen from above. The bluer, the lower.</span>
       {/if}
-      <button type="button" onclick={resetAll}>Reset</button>
+    </p>
+    <div class="stage" bind:this={stage} bind:clientWidth={width}>
+      <Mafs width={740} height={view.tall} viewBox={{ x: [-view.x, view.x], y: [view.low, view.high] }} preserveAspectRatio={!oneWeight} label={oneWeight ? 'The loss for each value of one weight, and the steps down it' : 'A map of the loss, and the steps across it'}>
+        {#if oneWeight}
+          <Coordinates.Cartesian yAxis={false} />
+          <Plot.OfX y={loss} color="var(--ink-sea)" weight={3} />
+        {:else if show === 'saddle'}
+          {#each SADDLE as d (d)}
+            <path {d} class="level" />
+          {/each}
+        {:else}
+          {#each [5.4, 4.5, 3.6, 2.7, 1.8, 0.9] as r (r)}
+            <Ellipse center={[0, 0]} radius={[r, r / Math.sqrt(20)]} color="var(--ink-sea)" weight={1} opacity={0.4} fillColor="var(--ink-sea)" fillOpacity={0.06} />
+          {/each}
+          <Ellipse center={[0, 0]} radius={[RING, RING]} color="var(--ink-teal)" weight={2.5} fillColor="var(--demo-stage)" fillOpacity={1} />
+        {/if}
+
+        {@render hops(drawnPlain, 'var(--ink-sea)')}
+        {@render hops(drawn, 'var(--ink-orange)')}
+        {#if oneWeight}
+          <MovablePoint bind:x y={loss(x)} constrain={([along]) => [keep([along, 0])[0], loss(along)]} color="var(--ink-orange)" label="Where the weight starts" />
+        {:else}
+          <MovablePoint bind:x bind:y constrain={keep} color="var(--ink-orange)" label="Where the walk starts" />
+        {/if}
+      </Mafs>
     </div>
   </div>
 
-  <dl class="readout">
-    <div><dt>step</dt><dd>{stepCount}</dd></div>
-    <div><dt>x, y</dt><dd>({fmt(current[0])}, {fmt(current[1])})</dd></div>
-    <div><dt>L(x, y)</dt><dd>{fmt(curLoss, 3)}</dd></div>
-    <div><dt>‖∇L‖</dt><dd>{fmt(curGradMag, 3)}</dd></div>
-  </dl>
+  {#if show !== 'saddle'}
+    <div class="sliders">
+      <label>
+        <span>learning rate <Tex math="\eta" /> = {rate.toFixed(oneWeight ? 2 : 3)}</span>
+        {#if oneWeight}
+          <input type="range" min="0.05" max="1.2" step="0.05" bind:value={rate} onchange={look} aria-label="Learning rate" />
+        {:else}
+          <input type="range" min="0.01" max={show === 'momentum' ? 0.2 : 0.11} step="0.002" bind:value={rate} aria-label="Learning rate" />
+        {/if}
+      </label>
+      {#if show === 'bend'}
+        <label><span>curvature <Tex math="\lambda" /> = {fmt(bend)}</span><input type="range" min="0.5" max="6" step="0.5" bind:value={bend} aria-label="Curvature of the valley" /></label>
+      {:else if show === 'momentum'}
+        <label><span>memory <Tex math="\beta" /> = {memory.toFixed(2)}</span><input type="range" min="0" max="0.95" step="0.05" bind:value={memory} aria-label="Memory" /></label>
+      {/if}
+    </div>
+  {/if}
+
+  {#if show === 'dial'}
+    <div class="numbers">
+      <span>step</span>{#each [0, 1, 2, 3, 4, 5] as k (k)}<span>{k}</span>{/each}
+      <span><Tex math="w" /></span>{#each [0, 1, 2, 3, 4, 5] as k (k)}<b>{fmt(path[k][0], 2)}</b>{/each}
+    </div>
+    <ul class="goals">
+      {#each GOALS as goal, i (goal.says)}
+        <li class={{ met: done[i] }}><span class="tick" aria-hidden="true">{done[i] ? '✓' : ''}</span>{goal.says}<span class="sr-only">{done[i] ? ', done' : ', not yet'}</span></li>
+      {/each}
+    </ul>
+  {:else if show === 'momentum'}
+    <dl>
+      <div><dt><i class="orange"></i>your walk</dt><dd><span role="status">{arrived === null ? (excess > 1e-9 ? 'flies apart' : 'never settles') : `${arrived} steps`}</span></dd></div>
+      <div><dt><i class="sea"></i>no memory, best learning rate</dt><dd>{plainArrived} steps</dd></div>
+    </dl>
+  {:else}
+    <div class="lanes">
+      <p>{oneWeight ? 'Each step multiplies the distance to the bottom by' : 'Each step multiplies the distance to the middle by'}</p>
+      {#each lanes as { name, by, ink } (name)}
+        <span class="{ink} name">{#if oneWeight}<Tex math="1 - \eta\lambda" />{:else}{name}{/if}</span>
+        <span class="lane"><i class="zone"></i><i class="dot" style:left="{percent(by)}%" style:background="var(--ink-{ink})"></i></span>
+        <b class={ink}>{fmt(by, 2)}</b>
+      {/each}
+      <span class="ticks" aria-hidden="true">{#each [-1, 0, 1] as v (v)}<span style:left="{percent(v)}%"><Tex math={String(v)} /></span>{/each}</span>
+    </div>
+    <p class="status" role="status">
+      {#if show === 'saddle'}
+        {#if x === 0 && y === 0}
+          It's standing on the level spot. There's no slope to follow, so it stays.
+        {:else if y === 0}
+          It walked to the middle and stopped. The ground is level there, so there's no slope to follow.
+        {:else if drawn.findIndex((p) => Math.hypot(...p) < 1) > 0}
+          It slowed down near the middle and then slid away. It left the map after {drawn.length - 1} steps.
+        {:else}
+          It slid down the side and left the map after {drawn.length - 1} steps.
+        {/if}
+      {:else if excess > 1e-9}
+        {oneWeight ? 'Every step lands further out than the last.' : 'Across the ravine, every step lands further out than the last.'} It flies apart.
+      {:else if excess > -1e-9}
+        It bounces from wall to wall and never settles.
+      {:else if oneWeight}
+        {by[0] > 0 ? 'It settles without ever crossing the bottom.' : by[0] < 0 ? 'It jumps across the bottom every time, and still settles.' : 'One step, and it is there.'}
+      {:else}
+        It takes <strong>{arrived}</strong> steps to get to the ring.
+      {/if}
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    background: var(--demo-card);
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
     border: 1px solid var(--demo-card-border);
-    border-radius: 20px;
-    padding: clamp(1rem, 2vw, 1.5rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-coral) 45%, transparent);
-  }
-
-  .header {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .selectors {
-    display: flex;
-    gap: 1rem;
-    flex-wrap: wrap;
-  }
-  .selectors label {
-    display: inline-flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--site-fg-muted);
-  }
-  .selectors label span {
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-  }
-  select {
-    padding: 0.4rem 0.6rem;
-    font-family: var(--font-body);
-    font-size: 0.9rem;
-    border: 1px solid var(--site-border);
-    border-radius: 8px;
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    color: var(--site-fg);
+    box-shadow: var(--shadow-card);
   }
-  .landscape-formula {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.86rem;
-    color: var(--site-fg);
-  }
-
+  p, dl, dd { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--site-fg-muted); }
   .stage {
-    width: 100%;
-    background: var(--demo-stage);
-    border-radius: 12px;
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
   }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  .stage :global(svg) { width: 100%; height: auto; }
+  .level {
+    fill: var(--ink-sea);
+    fill-opacity: 0.06;
+    stroke: var(--ink-sea);
+    stroke-opacity: 0.4;
+    vector-effect: non-scaling-stroke;
+  }
 
-  .controls {
-    display: flex;
-    gap: 1rem;
-    flex-wrap: wrap;
-    align-items: center;
-    padding-top: 0.4rem;
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 12%, transparent);
+  .orange { color: var(--ink-orange-text); }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+
+  .sliders { display: grid; gap: 0.25rem 1.5rem; font-variant-numeric: tabular-nums; }
+  .sliders label { display: grid; grid-template-columns: 12.5rem 1fr; align-items: center; }
+  @media (max-width: 30rem) {
+    .sliders label { grid-template-columns: 1fr; }
   }
-  .slider-row {
-    flex: 1 1 16rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .slider {
+
+  .numbers {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.8rem;
-    align-items: center;
-  }
-  .slider .label {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--site-fg);
-    min-width: 10rem;
-  }
-  .slider .label em {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 1.1em;
-    color: var(--ink-coral);
-  }
-  .slider .val {
-    margin-left: 0.6rem;
-    color: var(--site-fg-muted);
-    font-weight: 600;
-  }
-  input[type="range"] {
-    -webkit-appearance: none; appearance: none;
-    width: 100%; height: 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--site-fg) 18%, transparent);
-    outline: none;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; appearance: none;
-    width: 20px; height: 20px; border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    cursor: grab;
-  }
-  input[type="range"]::-moz-range-thumb {
-    width: 20px; height: 20px; border-radius: 999px;
-    background: var(--ink-coral);
-    border: 2px solid var(--demo-card);
-    cursor: grab;
-  }
-
-  .buttons { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-  .buttons button {
-    padding: 0.5rem 0.95rem;
-    font: inherit;
-    font-size: 0.88rem;
-    font-weight: 600;
-    border-radius: 999px;
-    border: 1px solid var(--site-border);
-    background: var(--demo-card);
-    color: var(--site-fg);
-    cursor: pointer;
-  }
-  .buttons button:hover { border-color: var(--ink-coral); color: var(--ink-coral); }
-  .buttons .primary {
-    background: var(--cta);
-    border-color: var(--cta);
-    color: var(--cta-fg);
-  }
-  .buttons .primary:hover {
-    background: var(--cta-hover);
-    border-color: var(--cta-hover);
-    color: var(--cta-fg);
-  }
-  .buttons .primary.stop {
-    background: var(--ink-coral);
-    border-color: var(--ink-coral);
-    color: var(--band-dark-fg);
-  }
-
-  .readout {
-    margin: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 0.5rem 1rem;
-    padding: 0.55rem 0.75rem;
-    background: color-mix(in srgb, var(--site-fg) 4%, transparent);
-    border-radius: 10px;
-    font-family: var(--font-mono);
-  }
-  .readout > div { display: flex; flex-direction: column; gap: 0.1rem; }
-  .readout dt {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--site-fg-muted);
-  }
-  .readout dd {
-    margin: 0;
+    grid-template-columns: auto repeat(6, 1fr);
+    gap: 0.1rem clamp(0.3rem, 1.6vw, 0.5rem);
+    max-width: 30rem;
+    /* Six numbers as long as −13.45 have to fit on a phone. */
+    font-size: clamp(0.75rem, 3.6vw, 1rem);
     font-variant-numeric: tabular-nums;
-    color: var(--site-fg);
-    font-weight: 600;
+    text-align: right;
   }
+  .numbers > :first-child, .numbers > :nth-child(8) { text-align: left; }
+  .numbers span { color: var(--site-fg-muted); }
+  b { font-weight: 600; }
+
+  .goals { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+  .goals li { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
+  .tick {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+  .met { color: var(--ok-text); font-weight: 600; }
+  .met .tick { border-color: var(--ok-text); }
+
+  .lanes {
+    display: grid;
+    grid-template-columns: auto 1fr 3.6rem;
+    align-items: center;
+    gap: 0.45rem 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .lanes p { grid-column: 1 / -1; }
+  .lanes b { text-align: right; }
+  .name { font-weight: 600; }
+  .lane {
+    position: relative;
+    height: 12px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ink-red) 22%, transparent);
+  }
+  /* From -1 to 1, on a lane that runs from -1.5 to 1.5. */
+  .zone {
+    position: absolute;
+    inset: 0 calc(100% / 6);
+    background: color-mix(in srgb, var(--ink-teal) 45%, var(--demo-card));
+  }
+  .dot {
+    position: absolute;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--demo-card);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .ticks { position: relative; grid-column: 2; height: 1.2rem; font-size: 0.875rem; color: var(--site-fg-muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+
+  .status { min-height: 3.4rem; }
+  .status strong, dd { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  dl { display: grid; gap: 0.35rem; }
+  dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+  dt { display: flex; align-items: center; gap: 0.6rem; }
+  dd { white-space: nowrap; }
+  dt i { flex: none; width: 18px; height: 3px; border-radius: 2px; background: var(--ink-orange); }
+  dt i.sea { background: var(--ink-sea); }
 </style>

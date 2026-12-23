@@ -1,8 +1,9 @@
 ---
-title: 'Momentum: Gradient Descent with a Memory'
+title: Momentum, or descent with a memory
 module: m10-optimization
-summary: Teach gradient descent to remember its past moves. Persistent directions amplify; oscillating ones cancel. Ravines stop being slow.
-estimatedMinutes: 18
+summary: Keep a fading total of the slopes and step along that. Slopes that agree add up, slopes that take turns cancel, and the ravine gets a lot shorter.
+transformer: "Adam has this built in. For each of your model's 206,016 weights it keeps a running average of the slopes with $\\beta = 0.9$, so a push that keeps pointing the same way survives and most of the batch noise cancels."
+estimatedMinutes: 11
 order: 3
 prereqs:
   - batches-and-noise
@@ -13,103 +14,147 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import LossLandscapeNavigator from '../../components/demos/LossLandscapeNavigator.svelte';
 
-<Step title="The problem we're trying to fix">
-Module 10 Lesson 1 showed you the ravine problem. In a loss landscape like $f(x, y) = \tfrac{1}{2} x^2 + 50 y^2$, vanilla SGD zig-zags across the $y$-axis (bouncing, because curvature is high there) while crawling along the $x$-axis (slow, because curvature is low). It spends almost all its energy on the axis that doesn't matter.
+<Step title="The ravine again, with a memory">
+<LossLandscapeNavigator client:visible show="momentum" />
 
-The fix is so simple it's almost cheating. Give gradient descent a short-term memory. The gradient at step $t$ is a fresh observation; blend it with the running average of past gradients and use the blend as your step direction.
+This is the ravine from Lesson 1, and the same starting point. The blue walk has no memory, and its 34 steps are the best that plain descent can do here.
+
+Give the orange walk some memory and the zigzag calms down. With a memory of 0.5 and a learning rate around 0.13 it gets there in 9. (One lucky setting does it in 8, if you like a hunt.) Give it too much memory and it sails past the middle, turns around, and sails past it again.
 </Step>
 
-<Step title="Exponential moving average: a 60-second refresher">
-An **exponential moving average** (EMA) of a scalar sequence $x_1, x_2, \ldots$ is
+<Step title="What it remembers">
+Plain descent forgets everything after each step. **Momentum** keeps a total of the slopes so far, $\mathbf{v}$, and steps along that:
 
 $$
-\bar{y}_t \;=\; \beta \, \bar{y}_{t-1} \;+\; (1 - \beta)\, x_t.
+\begin{aligned}
+\mathbf{v} &\leftarrow \beta\,\mathbf{v} + \nabla L(\mathbf{w}) \\
+\mathbf{w} &\leftarrow \mathbf{w} - \eta\,\mathbf{v}
+\end{aligned}
 $$
 
-At each step, take $\beta$ (typically 0.9 or 0.99) fraction of the previous average and add the new observation weighted by $1 - \beta$. Older observations decay exponentially: the weight of $x_{t-k}$ in $\bar{y}_t$ is $(1-\beta)\beta^k$.
+The memory is $\beta$ (beta), a number from 0 to a little under 1. Before a new slope goes in, the old total fades to $\beta$ of what it was. So the last few slopes count for a lot, and the one from fifty steps back for next to nothing. With $\beta = 0$ you're back at plain descent.
 
-The **effective window** (how far back the average "remembers") is roughly $1/(1-\beta)$. $\beta = 0.9$ remembers about the last 10 observations; $\beta = 0.99$ about the last 100; $\beta = 0.999$ about the last 1000.
-</Step>
-
-<StepCheck
-  id="momentum#ema-effective-window-beta-099"
-  title="EMA by hand"
-  prompt="effective window at β = 0.99 = "
-  answer={100}
-  tolerance={0}
-  hint="Effective window ≈ 1 / (1 − β) = 1 / 0.01 = 100."
->
-For an EMA with $\beta = 0.99$, what is the approximate effective window?
-</StepCheck>
-
-<Step title="The momentum update">
-Now apply the EMA idea to gradients. Keep a **velocity** vector $\mathbf{v}$ that is an EMA of past gradients:
-
-$$
-\mathbf{v}_t \;=\; \beta\, \mathbf{v}_{t-1} \;+\; \nabla L(\mathbf{w}_t).
-$$
-
-*(Note: this form doesn't include the $(1-\beta)$ factor. It's the convention used in most ML libraries for momentum, and it means the effective step size becomes $\eta \cdot 1/(1-\beta)$ along persistent directions, amplifying them. Sue the conventions, they all work.)*
-
-Then update weights using the velocity instead of the raw gradient:
-
-$$
-\mathbf{w}_{t+1} \;=\; \mathbf{w}_t \;-\; \eta\, \mathbf{v}_t.
-$$
-
-What this does: along the ravine's **steep, oscillating** axis, the gradient flips sign every step. Successive $\mathbf{v}$ updates partially cancel, and the velocity along that axis stays small. Along the ravine's **shallow, persistent** axis, the gradient has the same sign every step. Successive updates *add*, and the velocity compounds.
-
-Result: momentum naturally **damps oscillations and accelerates consistent motion**. It is the exact right tool for ravines.
+People like to picture a heavy ball rolling downhill, and $\mathbf{v}$ is often called the velocity. It's a good picture. Heavy balls sail past the bottom too.
 </Step>
 
 <StepCheck
   id="momentum#velocity-after-three-steps"
-  title="Momentum by hand"
-  prompt="v_3 = "
+  title="Three steps by hand"
+  prompt="$v$ ="
   answer={2.71}
-  tolerance={0.02}
-  hint="v₀ = 0. v₁ = 0.9·0 + 1 = 1. v₂ = 0.9·1 + 1 = 1.9. v₃ = 0.9·1.9 + 1 = 2.71."
+  tolerance={0.01}
+  hint="Go one step at a time. Fade the old total first, then add the new slope."
+  why="It goes 1, then $0.9 + 1 = 1.9$, then $1.71 + 1 = 2.71$. The oldest slope has faded twice and still counts for 0.81."
+  mistakes={{
+    3: "That's $1 + 1 + 1$, a memory that never fades. Here the old total shrinks to 0.9 of itself before each new slope goes in.",
+    1.9: "That's after two steps. One more.",
+    0.271: "That takes only a tenth of each slope. In this rule the whole slope goes in."
+  }}
 >
-With $\beta = 0.9$, $\mathbf{v}_0 = 0$, and gradient history $g_1 = g_2 = g_3 = 1$ along one axis, compute $\mathbf{v}_3$ using $\mathbf{v}_t = \beta \mathbf{v}_{t-1} + g_t$.
+$\beta$ is 0.9 and $v$ starts at 0. Along one direction the slope is 1, three times in a row. What is $v$ after the third one?
 </StepCheck>
 
-<Step title="Race it yourself">
-Pull up the navigator. Pick the **narrow ravine**. Drag the start point off-axis, somewhere like $(1.8, 0.5)$. Set $\eta = 0.02$. Run SGD. Watch it zig-zag.
+<Step title="Slopes that agree and slopes that argue">
+Going along the ravine, the slope points the same way at every step, and the total builds up:
 
-Now switch to **SGD + momentum** with $\beta = 0.9$. Hit Reset, then Run. Watch it glide.
+$$
+\begin{gathered}
+1 + 0.9 + 0.81 + \dots \\
+= \frac{1}{1 - 0.9} = 10
+\end{gathered}
+$$
 
-<LossLandscapeNavigator client:visible />
+That's the sum that never ends, from Module 4. With $\beta = 0.9$, steps that keep agreeing end up ten times as long.
 
-You'll see: the momentum trajectory overshoots a bit at first (it accumulates too much velocity in the wrong direction), then settles into a fast, smooth descent. That's the behavior you want.
+Going across it, you jump over the middle every time, so the slope keeps changing sign:
 
-Try $\beta = 0.5$ (short memory, mild damping) vs $\beta = 0.95$ (long memory, aggressive acceleration) and feel the difference. There's no single right $\beta$; you tune it per problem.
+$$
+\begin{gathered}
+1 - 0.9 + 0.81 - \dots \\
+= \frac{1}{1 + 0.9} \approx 0.53
+\end{gathered}
+$$
+
+Those steps come out about half as long. So the walk strides out where the slopes agree and holds back where they argue, and nobody had to tell it which direction was which.
+
+It also explains why you could push the learning rate past Lesson 1's limit. The direction that comes loose first is the one that flips back and forth, and momentum shortens exactly those steps. The limit goes from $\frac{2}{\lambda}$ up to $\frac{2(1 + \beta)}{\lambda}$, which is never more than double.
 </Step>
 
-<Step title="What β actually controls">
-Pedagogical warning: **$\beta = 0.9$ does NOT mean "90% of the update is the previous update."** It means "90% of the velocity is the previous velocity, plus the new gradient." The recursion is on velocity, not on position.
+<StepCheck
+  id="momentum#steady-slope-beta-08"
+  title="A slope that never changes"
+  prompt="$v$ ="
+  answer={5}
+  tolerance={0.01}
+  hint="Once it has settled, fading and adding cancel out. Which $v$ is the same again after you take $0.8v$ and add 1?"
+  why="5 fades to 4 and gets its 1 back. In general it's $\frac{1}{1 - \beta}$ times the slope."
+  mistakes={{
+    1.8: "That's after two steps. It goes on growing for a while.",
+    1.25: "That's $\\frac{1}{0.8}$. What matters is how much gets lost each time, which is $1 - 0.8$.",
+    10: "That's for $\\beta = 0.9$. A memory of 0.8 fades faster."
+  }}
+>
+Now $\beta$ is 0.8, and the slope along one direction is 1 at every step. What does $v$ settle at?
+</StepCheck>
 
-One consequence: along a direction where the gradient is constant, the velocity approaches $g / (1 - \beta)$ in the limit. So the effective step along that direction is $\eta \cdot g / (1 - \beta)$, which for $\beta = 0.9$ is $10 \eta g$, ten times the vanilla SGD step. That's where the "acceleration" comes from.
+<Step title="The same thing as an average">
+Adam, in the next lesson, uses a tidier version. It takes in only a share of each new slope, so that the total stays about the size of one slope:
 
-Along a direction where the gradient flips sign every step, the velocity is dominated by cancellation. It stays small. That's where the "damping" comes from.
+$$
+m \leftarrow \beta m + (1 - \beta)\,g
+$$
+
+You've met this one, at the end of a lesson in Module 4. With $\beta = 0.9$ the newest slope counts for 0.1, the one before it for 0.09, then 0.081, and all of them together add up to 1. So it's an average that leans toward what happened lately. The full name is **exponential moving average**, and in code it's usually `ema`.
+
+How far back does it look? There's no sharp edge, but $\frac{1}{1 - \beta}$ steps is a good rule of thumb. For $\beta = 0.9$ that's the last 10, which make up about two thirds of the average.
 </Step>
 
-<Step title="The formal convergence story">
-For a quadratic loss with Hessian eigenvalues in $[\lambda_\min, \lambda_\max]$:
+<StepCheck
+  id="momentum#ema-effective-window-beta-099"
+  title="A longer memory"
+  prompt="steps ≈"
+  answer={100}
+  tolerance={1}
+  hint="How much of the average is lost at each step? The rule of thumb is 1 divided by that."
+  why="It loses a hundredth of itself each time, so it looks back about 100 steps. Going from 0.9 to 0.99 looks like a small change, and it makes the memory ten times as long."
+  mistakes={{
+    10: "That's for 0.9. Here only 0.01 of it fades each time.",
+    1.01: "That's $\\frac{1}{0.99}$. Divide by what gets lost, $1 - 0.99$."
+  }}
+>
+You keep a running average with $\beta = 0.99$. About how many steps back does it look?
+</StepCheck>
 
-- **Vanilla GD** converges for $\eta < 2 / \lambda_\max$. Effective rate along the slowest direction: $1 - \eta \lambda_\min$. For condition number $\kappa = \lambda_\max / \lambda_\min = 100$, you crawl.
-- **Momentum** converges for $\eta < (2 + 2\beta) / \lambda_\max$. It raises the ceiling on $\eta$ by a factor of $\approx 20$ for $\beta = 0.9$. *And* it changes the effective rate: the slowest direction's contraction improves from $1 - \eta \lambda_\min$ to roughly $1 - \sqrt{\eta \lambda_\min}$. That square root is the theorem: momentum gives you asymptotically better conditioning.
+<Step title="When memory pays">
+In the ravine above a memory of 0.9 was a mess, and yet 0.9 is what most people use. That ravine is only 20 to 1. Make it 100 to 1 and plain descent needs 168 steps at its best, where momentum needs 19.
 
-You don't need the proof. You need the picture: momentum turns the ravine from "nearly uncrossable" into "merely narrow."
+Make a ravine four times as lopsided and plain descent needs about four times the steps. With both dials set well, momentum needs about twice. The more lopsided the ground, the more a memory is worth, and the loss of a real network is far more lopsided than anything you can draw.
 
-Distill's *Why Momentum Really Works* by Gabriel Goh is the canonical visual write-up. Read it when you want more.
+A long memory is less fussy, too. With $\beta = 0.9$, every direction whose $\eta\lambda$ lies between about 0.003 and 3.8 dies away at the same pace, $\sqrt{0.9} \approx 0.95$ a step. That covers a ravine of 1,000 to 1 with no direction lagging behind. Gabriel Goh's [Why Momentum Really Works](https://distill.pub/2017/momentum/) lets you play with all of this, and shows where the square root comes from.
 </Step>
 
-<Step title="Limitations of plain momentum">
-Momentum fixes the zig-zag along curvature-axis pairs. But it uses *one* learning rate for all parameters.
+<StepChoice
+  id="momentum#what-to-try-first"
+  title="You switched it on"
+  single
+  hint="What did the memory do to steps that keep agreeing?"
+  why="Steps that agree are now up to ten times as long, so a rate that used to be fine can be far too much. When people add momentum, they usually bring the rate down with it."
+>
+A run with plain descent is going well. You switch on momentum with $\beta = 0.9$, change nothing else, and the loss starts leaping around. What do you try first?
 
-In a neural network, different parameters live at different gradient scales. The weights of an embedding table that sees the word "the" get nudged by large gradients every step; the weights of an embedding that sees a rare word get tiny gradients rarely. A single $\eta$ forces you to choose: big enough for the rare gradients (diverges on "the"), or small enough for "the" (crawls on the rare word).
+<Choice correct>Turn the learning rate down.</Choice>
+<Choice why="A longer memory makes steps that agree longer still, up to a hundred times.">Raise $\beta$ to 0.99, to smooth things out.</Choice>
+<Choice why="Smaller batches make noisier guesses, and the steps would be as long as before.">Use smaller batches.</Choice>
+</StepChoice>
 
-The fix is **per-parameter adaptive step sizes**. That's what RMSProp does. Then combine momentum and RMSProp and you have Adam. Next lesson.
+<Step title="One rate for everybody">
+Momentum still has one learning rate for all the weights, and they don't all want the same one.
+
+Take the table of embeddings in the model you'll train, with one row of numbers for each character. There's a space every six or seven characters, so the space's row gets a strong push in every batch. The training text has only 161 capital Zs in it, out of a million characters. Halfway through training, the slopes in the space's row are about 120 times the size of the ones in Z's.
+
+A rate that's right for one of them is hopeless for the other. The next lesson gives every weight its own.
 </Step>

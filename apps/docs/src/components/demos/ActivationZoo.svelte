@@ -1,190 +1,294 @@
 <script lang="ts">
   /**
-   * ActivationZoo — M11.4. The four activations worth knowing, each shown
-   * with its derivative so the vanishing-gradient story is visible, not
-   * asserted. ReLU is hands-on: drag its kink along the x-axis and watch
-   * the bias follow (the kink sits at x = −b/w).
+   * The functions that go between layers. Each one with its slope underneath,
+   * what eight of those slopes multiply to, the GELU taken apart, and a curve
+   * built from nothing but ReLUs.
    */
-  import { Mafs, Coordinates, Line, MovablePoint, Text } from 'svelte-mafs';
+  import { untrack } from 'svelte';
+  import { Line, Mafs, MovablePoint, Plot, Point, Polygon, Tex, Text, type Vec2 } from 'svelte-mafs';
+  import { areaUnder, bell } from './chance';
+  import { clamp, fmt, tenths } from './row-vectors';
 
-  type Kind = 'relu' | 'sigmoid' | 'tanh' | 'gelu';
-  let kind = $state<Kind>('relu');
-
-  // ReLU is draggable by its kink. Slope is fixed at 1 so the one thing
-  // moving is the corner — and the bias is just minus the corner's x.
-  let kinkX = $state(0);
-  let kinkY = $state(0);
-  // Keep the kink pinned to the x-axis however the learner drags it.
-  $effect(() => {
-    if (kinkY !== 0) kinkY = 0;
-  });
-  const reluB = $derived(-kinkX); // w = 1, so b = −kinkX
-
-  const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
-  function gelu(x: number): number {
-    const c = Math.sqrt(2 / Math.PI);
-    return 0.5 * x * (1 + Math.tanh(c * (x + 0.044715 * x * x * x)));
+  type Kind = 'ReLU' | 'sigmoid' | 'tanh' | 'GELU';
+  interface Props {
+    /**
+     * slope  a point to drag along the curve, and the slope at every z below it
+     * deep   what is left after multiplying one slope per layer, eight layers deep
+     * gelu   the share of the bell curve to the left of z, times z
+     * bends  a wiggly curve drawn with as many ReLUs as you like
+     */
+    show?: 'slope' | 'deep' | 'gelu' | 'bends';
+    /** Which ones to choose from. The first one shows. */
+    kinds?: Kind[];
   }
-  function fn(x: number): number {
-    switch (kind) {
-      case 'relu': return Math.max(0, x + reluB);
-      case 'sigmoid': return sigmoid(x);
-      case 'tanh': return Math.tanh(x);
-      case 'gelu': return gelu(x);
-    }
-  }
-  function deriv(x: number): number {
-    switch (kind) {
-      case 'relu': return x + reluB > 0 ? 1 : 0;
-      case 'sigmoid': { const s = sigmoid(x); return s * (1 - s); }
-      case 'tanh': { const t = Math.tanh(x); return 1 - t * t; }
-      case 'gelu': { const h = 1e-4; return (gelu(x + h) - gelu(x - h)) / (2 * h); }
-    }
-  }
+  let { show = 'slope', kinds = ['ReLU', 'sigmoid', 'tanh', 'GELU'] }: Props = $props();
 
-  const VBX: [number, number] = [-5, 5];
-  const VBY: [number, number] = [-1.6, 3.4];
-  const N = 121;
-  const xs = Array.from({ length: N }, (_, i) => VBX[0] + ((VBX[1] - VBX[0]) * i) / (N - 1));
-  const curve = $derived(xs.map((x) => [x, fn(x)] as [number, number]));
-  const dcurve = $derived(xs.map((x) => [x, deriv(x)] as [number, number]));
-
-  // The largest slope this activation ever has — the number that decides
-  // whether gradients survive a deep stack.
-  const maxSlope = $derived(Math.max(...xs.map((x) => deriv(x))));
-
-  const FACTS: Record<Kind, { name: string; note: string }> = {
-    relu: { name: 'ReLU(x) = max(0, x + b)', note: 'Slope is exactly 1 wherever it is active — gradients pass through undamped. The modern default for hidden layers.' },
-    sigmoid: { name: 'σ(x) = 1 / (1 + e⁻ˣ)', note: 'Slope tops out at 0.25. Stack eight of them and the gradient is scaled by 0.25⁸ ≈ 0.000015. This is the vanishing gradient.' },
-    tanh: { name: 'tanh(x)', note: 'A zero-centered sigmoid, slope up to 1 at the origin. Still saturates in the tails. micrograd uses this one.' },
-    gelu: { name: 'GELU(x) = x · Φ(x)', note: 'A smooth ReLU that lets a sliver of gradient through the negative tail. The activation inside GPT-2 and BERT feed-forward blocks.' },
+  const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
+  /** The share of the bell curve to the left of z. */
+  const share = (z: number) => 0.5 + areaUnder(bell, 0, z);
+  const KINDS: Record<Kind, { f: (z: number) => number; slope: (z: number) => number }> = {
+    ReLU: { f: (z) => Math.max(0, z), slope: (z) => (z > 0 ? 1 : 0) },
+    sigmoid: { f: sigmoid, slope: (z) => sigmoid(z) * (1 - sigmoid(z)) },
+    tanh: { f: Math.tanh, slope: (z) => 1 - Math.tanh(z) ** 2 },
+    GELU: { f: (z) => z * share(z), slope: (z) => share(z) + z * bell(z) },
   };
-  const fmt = (n: number) => n.toFixed(2);
+
+  let kind = $state(untrack(() => kinds[0]));
+  const { f, slope } = $derived(KINDS[kind]);
+  let z = $state(untrack(() => ({ slope: -3, deep: 0, gelu: 1, bends: 0 })[show]));
+
+  // slope and gelu
+  const WIDE: Vec2 = [-4.4, 4.4];
+  const reach = $derived<Vec2>(show === 'gelu' ? [-3.5, 3] : [-4, 4]);
+  const along = (curve: (z: number) => number) => ([at]: Vec2): Vec2 => {
+    const next = clamp(tenths(at), ...reach);
+    return [next, curve(next)];
+  };
+  const corner = $derived(kind === 'ReLU' && z === 0);
+  /** ReLU and GELU keep climbing. The other two stay between -1 and 1, and on their own they get a closer look. */
+  const paperFor = $derived<{ y: Vec2; heights: number[]; under: number }>(
+    kinds.some((k) => k === 'ReLU' || k === 'GELU') ? { y: [-1.3, 4.5], heights: [-1, 1, 2, 3, 4], under: -0.55 } : { y: [-1.35, 1.6], heights: [-1, 1], under: -0.25 },
+  );
+  const shaded = $derived.by((): Vec2[] => {
+    const edge = Array.from({ length: 61 }, (_, k) => WIDE[0] + (k / 60) * (z - WIDE[0]));
+    return [[WIDE[0], 0], ...edge.map((x): Vec2 => [x, bell(x)]), [z, 0]];
+  });
+
+  // deep
+  const LAYERS = [1, 2, 3, 4, 5, 6, 7, 8];
+  const left = $derived(LAYERS.map((n) => slope(z) ** n));
+  /** Three digits after the zeros, however many zeros there are. */
+  function small(v: number): string {
+    if (v === 0 || v > 0.9995) return fmt(v, 0);
+    return v < 1e-6 ? '< 0.000001' : v.toFixed(2 - Math.floor(Math.log10(v)));
+  }
+
+  // bends
+  const TARGET_X: Vec2 = [0, 10];
+  const target = (x: number) => 1.5 * Math.sin(0.75 * x) + 0.4 * Math.sin(2.2 * x + 0.6) + 0.08 * x;
+  let neurons = $state(3);
+  /** One ReLU per piece. Each one starts where the last piece ends and changes the slope from there on. */
+  const joints = $derived(Array.from({ length: neurons + 1 }, (_, k): Vec2 => [(10 * k) / neurons, target((10 * k) / neurons)]));
+  const miss = $derived.by(() => {
+    let worst = 0;
+    for (let k = 0; k <= 1000; k++) {
+      const x = k / 100;
+      const at = Math.min(neurons - 1, Math.floor((x * neurons) / 10));
+      const [[x0, y0], [x1, y1]] = [joints[at], joints[at + 1]];
+      worst = Math.max(worst, Math.abs(target(x) - (y0 + ((x - x0) * (y1 - y0)) / (x1 - x0))));
+    }
+    return worst;
+  });
+
+  const ASKS = {
+    slope: 'Drag the point along the curve and watch its slope.',
+    deep: 'Every layer multiplies by its slope. Move the slider and look for a z where all eight bars stay long.',
+    gelu: 'Drag the point on the bell curve. The shaded share decides how much of z gets through.',
+    bends: 'The gray curve is the target. Add ReLU neurons and watch the straight pieces close in on it.',
+  };
 </script>
 
+{#snippet line(from: Vec2, to: Vec2, faint = false)}
+  <Line.Segment point1={from} point2={to} color={faint ? 'var(--mafs-grid-color)' : 'var(--mafs-line-color)'} weight={1} />
+{/snippet}
+
+<!-- A line at every whole z, a line at each of these heights, and the two axes. -->
+{#snippet paper(y: Vec2, heights: number[], named: number[] = heights, places = 0)}
+  {#each [-4, -3, -2, -1, 1, 2, 3, 4] as at (at)}{@render line([at, y[0]], [at, y[1]], true)}{/each}
+  {#each heights as at (at)}{@render line([WIDE[0], at], [WIDE[1], at], true)}{/each}
+  {@render line([WIDE[0], 0], [WIDE[1], 0])}
+  {@render line([0, y[0]], [0, y[1]])}
+  {#each named as at (at)}<Text x={-0.46} y={at} latex={fmt(at, places)} size={14} />{/each}
+{/snippet}
+
+{#snippet guide(from: number, to: number)}
+  <Line.Segment point1={[z, from]} point2={[z, to]} color="var(--site-fg-muted)" weight={1.5} svg={{ 'stroke-dasharray': '4 4' }} />
+{/snippet}
+
+{#snippet hole(at: Vec2, ink: string)}
+  <Point x={at[0]} y={at[1]} color="var(--demo-stage)" svg={{ stroke: ink, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }} />
+{/snippet}
+
 <div class="widget">
-  <div class="tabs" role="group" aria-label="Choose an activation">
-    {#each (['relu', 'sigmoid', 'tanh', 'gelu'] as Kind[]) as k (k)}
-      <button class:on={kind === k} onclick={() => (kind = k)}>{k}</button>
-    {/each}
-  </div>
+  <p class="try">{ASKS[show]}</p>
 
-  <div class="stage">
-    <Mafs width={560} height={360} viewBox={{ x: VBX, y: VBY }}>
-      <Coordinates.Cartesian />
-      <!-- derivative, dashed and faint -->
-      {#each dcurve.slice(0, -1) as p, i (i)}
-        <Line.Segment
-          point1={p}
-          point2={dcurve[i + 1]}
-          color="var(--ink-sea)"
-          weight={1.5}
-          opacity={0.55}
-        />
+  {#if (show === 'slope' || show === 'deep') && kinds.length > 1}
+    <div class="chips" role="group" aria-label="Activation function">
+      {#each kinds as k (k)}
+        <button type="button" aria-pressed={kind === k} onclick={() => (kind = k)}>{k}</button>
       {/each}
-      <!-- the activation itself -->
-      {#each curve.slice(0, -1) as p, i (i)}
-        <Line.Segment point1={p} point2={curve[i + 1]} color="var(--ink-red)" weight={3} />
-      {/each}
-      {#if kind === 'relu'}
-        <MovablePoint bind:x={kinkX} bind:y={kinkY} color="var(--ink-red)" />
-        <Text x={kinkX} y={-0.55} size={12} color="var(--site-fg-muted)" latex={`x=${fmt(kinkX)}`} />
-      {/if}
-    </Mafs>
-  </div>
-
-  <div class="legend">
-    <span><span class="swatch red"></span>activation</span>
-    <span><span class="swatch sea"></span>its derivative (slope)</span>
-  </div>
-
-  <div class="readout">
-    <code class="title">{FACTS[kind].name}</code>
-    <p class="note">{FACTS[kind].note}</p>
-    <div class="slope-row" class:warn={maxSlope < 0.3}>
-      steepest slope anywhere: <b>{fmt(maxSlope)}</b>
-      {#if kind === 'relu'}<span class="muted">· bias b = {fmt(reluB)} · kink at x = −b</span>{/if}
     </div>
-  </div>
+  {/if}
+
+  {#if show === 'slope'}
+    <div>
+      <p class="caption"><span>what comes out</span><span class="sea">{kind}({fmt(z)}) = {fmt(f(z), 3)}</span></p>
+      <div class="stage tall">
+        <Mafs width={680} height={250} viewBox={{ x: WIDE, y: paperFor.y }} preserveAspectRatio={false} label="{kind}, with its tangent line at the point">
+          {@render paper(paperFor.y, paperFor.heights)}
+          {#each [-4, -2, 2, 4] as at (at)}<Text x={at} y={paperFor.under} latex={String(at)} size={14} />{/each}
+          {@render guide(f(z), paperFor.y[0])}
+          {#if kind === 'ReLU'}
+            <Line.Segment point1={[WIDE[0], 0]} point2={[0, 0]} color="var(--ink-sea)" weight={3} />
+            <Line.Segment point1={[0, 0]} point2={[4.5, 4.5]} color="var(--ink-sea)" weight={3} />
+          {:else}
+            <Plot.OfX y={f} color="var(--ink-sea)" weight={3} />
+          {/if}
+          {#if !corner}<Line.ThroughPoints point1={[z, f(z)]} point2={[z + 1, f(z) + slope(z)]} color="var(--ink-orange)" weight={2} />{/if}
+          <MovablePoint bind:x={z} y={f(z)} constrain={along(f)} color="var(--ink-orange)" label="Point on the curve" />
+        </Mafs>
+      </div>
+    </div>
+    <div>
+      <p class="caption"><span>its slope</span><span class="red" aria-live="polite">{corner ? 'a corner, so no slope' : `slope at ${fmt(z)} = ${fmt(slope(z), 3)}`}</span></p>
+      <div class="stage">
+        <Mafs width={680} height={180} viewBox={{ x: WIDE, y: [-0.3, 1.35] }} preserveAspectRatio={false} label="The slope of {kind} at every z">
+          {@render paper([-0.3, 1.35], [0.25, 0.5, 0.75, 1], [0.5, 1], 1)}
+          {@render guide(1.35, corner ? -0.3 : slope(z))}
+          {#if kind === 'ReLU'}
+            <Line.Segment point1={[WIDE[0], 0]} point2={[0, 0]} color="var(--ink-red)" weight={3} />
+            <Line.Segment point1={[0, 1]} point2={[WIDE[1], 1]} color="var(--ink-red)" weight={3} />
+            {@render hole([0, 0], 'var(--ink-red)')}
+            {@render hole([0, 1], 'var(--ink-red)')}
+          {:else}
+            <Plot.OfX y={slope} color="var(--ink-red)" weight={3} />
+          {/if}
+          {#if !corner}<Point x={z} y={slope(z)} color="var(--ink-red)" />{/if}
+        </Mafs>
+      </div>
+    </div>
+  {:else if show === 'deep'}
+    <label class="slider">
+      <span>every layer gets <Tex math="z" /> = <b>{fmt(z)}</b></span>
+      <input type="range" min="-4" max="4" step="0.1" bind:value={z} aria-label="z in every layer" />
+    </label>
+    <ol class="bars">
+      {#each left as v, k (k)}
+        <li>
+          <span>{k + 1} {k ? 'layers' : 'layer'}</span>
+          <span class="track"><i style:width="{100 * v}%"></i></span>
+          <b>{small(v)}</b>
+        </li>
+      {/each}
+    </ol>
+    <p class="status" role="status">
+      {#if kind === 'ReLU'}
+        {z > 0 ? 'The slope is 1. Multiply by 1 as often as you like and nothing gets lost.' : 'The slope is 0, so nothing gets through at all. This neuron is switched off.'}
+      {:else if z === 0}
+        The slope of the {kind} is {fmt(slope(0), kind === 'tanh' ? 0 : 2)} here. That's as steep as it gets.
+      {:else}
+        The slope of the {kind} is {fmt(slope(z), 3)} here.
+      {/if}
+    </p>
+  {:else if show === 'gelu'}
+    <div>
+      <p class="caption"><span>how much of the bell curve is shaded</span><span class="sea"><Tex math="\Phi(z)" /> = {fmt(share(z), 4)}</span></p>
+      <div class="stage">
+        <Mafs width={680} height={200} viewBox={{ x: WIDE, y: [-0.06, 0.46] }} preserveAspectRatio={false} label="The bell curve, shaded to the left of z">
+          {@render paper([-0.06, 0.46], [0.2, 0.4], [])}
+          <Polygon points={shaded} color="none" fillColor="var(--ink-sea)" fillOpacity={0.3} />
+          <Plot.OfX y={bell} color="var(--site-fg)" weight={2} />
+          {@render guide(bell(z), -0.06)}
+          <MovablePoint bind:x={z} y={bell(z)} constrain={along(bell)} color="var(--ink-orange)" label="z, on the bell curve" />
+        </Mafs>
+      </div>
+    </div>
+    <div>
+      <p class="caption"><span>GELU, and ReLU dashed</span><span class="sea">{fmt(z)} × {fmt(share(z), 4)} = {fmt(KINDS.GELU.f(z), 4)}</span></p>
+      <div class="stage tall">
+        <Mafs width={680} height={250} viewBox={{ x: WIDE, y: [-0.75, 3.3] }} preserveAspectRatio={false} label="GELU against ReLU">
+          {@render paper([-0.75, 3.3], [1, 2, 3])}
+          {#each [-3, -2, -1, 1, 2, 3] as at (at)}<Text x={at} y={-0.45} latex={String(at)} size={14} />{/each}
+          {@render guide(3.3, KINDS.GELU.f(z))}
+          <Line.Segment point1={[WIDE[0], 0]} point2={[0, 0]} color="var(--site-fg-muted)" weight={2} svg={{ 'stroke-dasharray': '6 5' }} />
+          <Line.Segment point1={[0, 0]} point2={[3.4, 3.4]} color="var(--site-fg-muted)" weight={2} svg={{ 'stroke-dasharray': '6 5' }} />
+          <Plot.OfX y={KINDS.GELU.f} color="var(--ink-sea)" weight={3} />
+          <Point x={z} y={KINDS.GELU.f(z)} color="var(--ink-sea)" />
+        </Mafs>
+      </div>
+    </div>
+  {:else}
+    <div class="stage tall">
+      <Mafs width={680} height={280} viewBox={{ x: [-0.3, 10.3], y: [-1.35, 2.55] }} preserveAspectRatio={false} label="A wavy curve and the straight pieces that follow it">
+        <Plot.OfX y={target} domain={TARGET_X} color="var(--site-fg-muted)" weight={5} opacity={0.45} />
+        {#each joints.slice(1) as to, k (k)}<Line.Segment point1={joints[k]} point2={to} color="var(--ink-sea)" weight={2.5} />{/each}
+        {#each joints.slice(0, -1) as [x, y], k (k)}<Point {x} {y} color="var(--ink-sea)" />{/each}
+      </Mafs>
+    </div>
+    <label class="slider">
+      <span>ReLU neurons: <b>{neurons}</b></span>
+      <input type="range" min="1" max="24" bind:value={neurons} aria-label="ReLU neurons" />
+    </label>
+    <p class="status" role="status">
+      {neurons === 1 ? '1 straight piece' : `${neurons} straight pieces`}, made from {3 * neurons + 1} numbers. At its worst it misses by {fmt(miss, 2)}.
+    </p>
+  {/if}
 </div>
 
 <style>
   .widget {
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
+    display: grid;
+    gap: 0.9rem;
+    padding: clamp(0.9rem, 2.5vw, 1.4rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
     background: var(--demo-card);
-    border: 1px solid var(--demo-card-border, var(--site-border));
-    border-radius: 20px;
-    padding: clamp(0.9rem, 2vw, 1.25rem);
-    box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.04),
-      0 24px 48px -28px color-mix(in srgb, var(--ink-red) 50%, transparent);
+    box-shadow: var(--shadow-card);
   }
-  .tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-  .tabs button {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    padding: 0.35rem 0.85rem;
-    border-radius: var(--radius-pill, 999px);
-    border: 1px solid var(--site-border);
-    background: var(--site-surface);
-    color: var(--site-fg-muted);
+  p { margin: 0; }
+  .try { font-weight: 600; line-height: 1.5; }
+  .stage {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--demo-stage);
+  }
+  .stage :global(svg) { width: 100%; height: auto; }
+  /* These charts draw to whatever size they are given, so a phone gets taller ones. */
+  @media (max-width: 640px) {
+    .stage :global(svg) { height: 130px; }
+    .stage.tall :global(svg) { height: 190px; }
+  }
+
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 1rem;
+    margin-bottom: 0.35rem;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Always two lines. If it only wrapped now and then, the chart would jump under your finger. */
+  @media (max-width: 640px) {
+    .caption { flex-direction: column; }
+  }
+  .sea, .red { font-weight: 700; }
+  .sea { color: var(--ink-sea-text); }
+  .red { color: var(--ink-red-text); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  button {
+    padding: 0.4rem 1rem;
+    border: 1.5px solid var(--input-border);
+    border-radius: var(--radius-pill);
+    background: var(--demo-card);
+    color: var(--site-fg);
+    font-weight: 600;
     cursor: pointer;
   }
-  .tabs button.on {
-    background: color-mix(in srgb, var(--ink-red) 14%, transparent);
-    border-color: color-mix(in srgb, var(--ink-red) 45%, transparent);
-    color: var(--ink-red);
-    font-weight: 700;
-  }
-  .stage {
-    background: var(--demo-stage, var(--site-surface));
-    border-radius: 12px;
-    overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
-  }
-  .stage :global(svg) { display: block; width: 100%; height: auto; max-width: 100%; }
+  button:hover { border-color: var(--river); }
+  button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
 
-  .legend {
-    display: flex;
-    gap: 1.1rem;
-    font-family: var(--font-mono);
-    font-size: 0.76rem;
-    color: var(--site-fg-muted);
+  .slider { display: grid; gap: 0 1.5rem; align-items: center; font-variant-numeric: tabular-nums; }
+  @media (min-width: 640px) {
+    .slider { grid-template-columns: 13rem 1fr; }
   }
-  .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
-  .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-  .swatch.red { background: var(--ink-red); }
-  .swatch.sea { background: var(--ink-sea); }
 
-  .readout {
-    border-top: 1px solid color-mix(in srgb, var(--site-fg) 14%, transparent);
-    padding-top: 0.65rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .title {
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--site-fg);
-  }
-  .note {
-    margin: 0;
-    font-size: 0.9rem;
-    line-height: 1.5;
-    color: var(--site-fg);
-  }
-  .slope-row {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--site-fg-muted);
-  }
-  .slope-row b { color: var(--site-fg); font-size: 1rem; }
-  .slope-row.warn b { color: var(--ink-coral); }
-  .muted { color: var(--site-fg-muted); }
+  .bars { display: grid; grid-template-columns: auto 1fr auto; gap: 0.35rem 0.75rem; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+  .bars li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0; }
+  .bars b { min-width: 6.2rem; }
+  .track { height: 1.1rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--site-fg) 8%, transparent); }
+  .track i { display: block; height: 100%; border-radius: var(--radius-sm); background: var(--ink-red); }
+
+  .status { min-height: 2.75rem; }
 </style>

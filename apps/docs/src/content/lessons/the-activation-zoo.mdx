@@ -1,8 +1,9 @@
 ---
 title: ReLU, and the activation zoo
 module: m11-neural-networks
-summary: Four activation functions are worth knowing. ReLU is the modern default for hidden layers, and the reason why comes down to one number, the slope of its competitor.
-estimatedMinutes: 18
+summary: Four functions you can put between layers. Their slopes are what sets them apart, because training multiplies one slope per layer.
+transformer: "The MLP in every block runs 256 numbers per character through a GELU. The code uses a quick formula for it, made from a tanh, that is never off by more than 0.0005."
+estimatedMinutes: 19
 order: 4
 prereqs:
   - linear-layers-collapse
@@ -20,109 +21,203 @@ import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import ActivationZoo from '../../components/demos/ActivationZoo.svelte';
 
-<Step title="The one you'll use most">
-The activation that goes between hidden layers, almost always, in 2026, is **ReLU**, the rectified linear unit:
+<Step title="One corner, two slopes">
+You've used **ReLU** for two lessons now. Here it is by itself, with its slope underneath.
+
+<ActivationZoo client:visible kinds={['ReLU']} />
 
 $$
-\text{ReLU}(z) = \max(0, z).
+\text{ReLU}(z) = \max(0, z)
 $$
 
-Negative input, output zero. Positive input, output unchanged. That is the entire function. Geometrically it is a flat floor that turns into a 45° ramp at a single corner, the **kink**.
+Left of 0 it's flat, so the slope is 0. Right of 0 it goes up exactly as fast as $z$ does, so the slope is 1. There's nothing in between. Right on the corner there is no slope, and the software picks one. PyTorch goes with 0.
 
-The widget below starts on ReLU. Grab the kink and drag it along the x-axis.
-
-<ActivationZoo client:visible />
-
-As you drag, the bias readout tracks you: the kink sits at $x = -b$. A ReLU neuron isn't an abstract "activation," it's a hinge, and the bias is the one number that says where the hinge folds.
+A neuron with a ReLU is either off or on. When it's on, it hands $z$ over untouched.
 </Step>
 
 <StepCheck
   id="the-activation-zoo#relu-sum-neg-3-and-2-5"
-  title="Run ReLU by hand"
-  prompt="sum = "
+  title="Off and on"
+  prompt="sum ="
   answer={2.5}
   tolerance={0.01}
-  hint="ReLU(−3): the input is negative, so the output is 0. ReLU(2.5): the input is positive, so the output is 2.5. Add them."
+  hint="Do each one by itself. Which of the two is off?"
+  why="$\text{ReLU}(-3)$ is 0 and $\text{ReLU}(2.5)$ is 2.5."
+  mistakes={{
+    "-0.5": "That's $-3 + 2.5$. ReLU turns the $-3$ into 0 before anything gets added.",
+    5.5: "That's $3 + 2.5$. ReLU doesn't drop the minus sign, it drops the whole number.",
+    0: "That adds first and then takes the ReLU. Here each number goes through on its own.",
+  }}
 >
-ReLU clamps negatives to zero and passes positives through untouched.
-
-**Compute $\text{ReLU}(-3) + \text{ReLU}(2.5)$.**
+What is $\text{ReLU}(-3) + \text{ReLU}(2.5)$?
 </StepCheck>
 
-<Step title="Why ReLU won: look at its slope">
-ReLU's appeal is not its shape, it's its *derivative*. In the widget, the faint blue curve is the slope of the activation at every point. For ReLU that slope is a clean step: exactly **0** on the dead side, exactly **1** on the active side.
+<StepCheck
+  id="the-activation-zoo#corner-of-relu-2x-minus-3"
+  title="Move the corner"
+  prompt="$x =$"
+  answer={1.5}
+  tolerance={0.01}
+  hint="The corner is where whatever is inside the ReLU gets to 0."
+  why="$2x - 3$ is 0 at $x = 1.5$. In general the corner of $\text{ReLU}(wx + b)$ is at $-\frac{b}{w}$, so the bias slides it along, and the weight says how steep the climb is."
+  mistakes={{
+    3: "That's where $x - 3$ gets to 0. The 2 counts as well.",
+    0: "That's the corner of a plain $\\text{ReLU}(x)$. This neuron has a weight and a bias.",
+    1: "At $x = 1$ the inside is $-1$, so the neuron is still off.",
+  }}
+>
+A neuron with one input works out $\text{ReLU}(2x - 3)$. At which $x$ does its graph have a corner?
+</StepCheck>
 
-That `1` is the whole story. When a network learns, gradients are sent backward through every layer as a long product of slopes (you'll build this in Module 12). Multiply by 1 and the gradient passes through undamped. ReLU, on its active half, is gradient-transparent.
-
-Compare that to the function ReLU replaced.
-</Step>
-
-<Step title="Sigmoid: the squash">
-Switch the widget to **sigmoid**. The function $\sigma(z) = 1/(1+e^{-z})$ takes any real number and squashes it into the open interval $(0, 1)$. Big negative input goes near 0, big positive goes near 1, and it crosses $0.5$ at the origin.
+<StepCheck
+  id="the-activation-zoo#sigmoid-at-zero"
+  title="The sigmoid at 0"
+  prompt="$\sigma(0) =$"
+  answer={0.5}
+  tolerance={0.01}
+  hint="What is $e^0$?"
+  why="$e^0 = 1$, so it's $\frac{1}{1 + 1}$. A big negative $z$ gives almost 0, a big positive one almost 1, and 0 is right in the middle."
+  mistakes={{
+    1: "That's $e^0$. It still goes into $\\frac{1}{1 + e^0}$.",
+    0: "$e^0$ is 1, so the bottom of the fraction is 2.",
+    0.25: "That's how steep the sigmoid is at 0. The question is how high it is.",
+  }}
+>
+Before ReLU, most networks used the **sigmoid** from Module 5, which squeezes any number in between 0 and 1:
 
 $$
 \sigma(z) = \frac{1}{1 + e^{-z}}
 $$
 
-For decades this was *the* activation, the squash felt biological, an "on/off-ness." But look at its slope, the blue curve. It is a gentle bump that peaks at the origin and is near-flat everywhere else.
+What is $\sigma(0)$?
+</StepCheck>
+
+<Step title="Two that squeeze">
+**tanh** is a sigmoid stretched to run from $-1$ to 1. Here are both, with their slopes.
+
+<ActivationZoo client:visible kinds={['sigmoid', 'tanh']} />
+
+Far out on either side they go flat. In the middle the sigmoid climbs with a slope of $\frac{1}{4}$, as you worked out in Module 5, and it's never steeper than that. tanh gets up to 1, but only right at 0.
+</Step>
+
+<Step title="Eight layers deep">
+To train a network you have to know how the output changes when you move a weight in the first layer. That change runs through every layer on the way, so the chain rule multiplies all their slopes. Let's see what eight activation functions do to that product.
+
+<ActivationZoo client:visible show="deep" kinds={['sigmoid', 'tanh', 'ReLU']} />
+
+This is the best that eight sigmoids can do:
+
+$$
+\left(\tfrac{1}{4}\right)^8 = \frac{1}{65{,}536} \approx 0.0000153
+$$
+
+The first layer hardly feels a thing, so it hardly learns. That's called the **vanishing gradient**.
+
+tanh does better, as long as $z$ stays close to 0. At $z = 1$ its slope is down to 0.42, and eight of those make 0.000968.
+
+A ReLU that's on multiplies by 1, however many of them there are. In 2012 the people behind AlexNet, the network that got everyone excited about deep learning, trained a small network both ways. With ReLUs it got to the same training error six times faster than with tanh.
+
+The chain rule multiplies by the weights as well, and they can make this better or worse. Module 13 is about keeping that product in a good range.
 </Step>
 
 <StepCheck
-  id="the-activation-zoo#sigmoid-at-zero"
-  title="Evaluate the squash"
-  prompt="σ(0) = "
-  answer={0.5}
-  tolerance={0.01}
-  hint="σ(0) = 1 / (1 + e^0) = 1 / (1 + 1) = 1/2."
+  id="the-activation-zoo#three-sigmoid-slopes"
+  title="Only three layers"
+  prompt="at most"
+  answer={0.015625}
+  tolerance={0.0005}
+  hint="How steep can one sigmoid be, at best? The chain rule wants three of those."
+  why="$\frac{1}{4} \times \frac{1}{4} \times \frac{1}{4} = \frac{1}{64}$, which is about 0.016. Three layers in, more than 98% is gone."
+  mistakes={{
+    0.75: "That adds the three slopes. The chain rule multiplies them.",
+    0.125: "That's $\\frac{1}{2}$ three times. The sigmoid is $\\frac{1}{2}$ high at 0, but only $\\frac{1}{4}$ steep.",
+    0.0625: "That's two sigmoids. There's one more.",
+    0.25: "That's one sigmoid.",
+  }}
 >
-The sigmoid is $\sigma(z) = \dfrac{1}{1 + e^{-z}}$.
-
-**What is $\sigma(0)$?**
+A signal goes through three sigmoids, one after another. What's the biggest their three slopes can multiply to?
 </StepCheck>
-
-<Step title="The vanishing gradient">
-Read the widget's slope readout on the sigmoid tab: the steepest the sigmoid ever gets is **0.25**. Not near zero, not in the tails, *anywhere*. Its maximum slope is a quarter.
-
-Now recall that gradients travel backward as a product of slopes, one factor per layer. Stack eight sigmoid layers and the gradient reaching the first layer is multiplied by *at most*
-
-$$
-0.25^{8} \approx 0.000015.
-$$
-
-The signal is gone before it arrives. The early layers get a gradient so faint they effectively stop learning. This is the **vanishing gradient problem**, and it is why deep sigmoid networks were, for years, nearly untrainable. ReLU's slope of 1 is the fix: a product of 1s does not vanish.
-</Step>
 
 <StepChoice
   id="the-activation-zoo#why-sigmoid-lost-hidden-layer"
-  title="Why sigmoid lost the hidden layer"
+  title="Why the sigmoid had to go"
   single
-  hint="Sigmoid's derivative never exceeds 0.25. Backpropagation multiplies one such factor per layer, so in a deep stack the gradient shrinks geometrically and the early layers stop learning."
+  hint="What does the chain rule do with its slope?"
+  why="A sigmoid's slope is $\frac{1}{4}$ at best, and the chain rule multiplies by it at every layer. In a deep network next to nothing reaches the first layers."
 >
-**Why is sigmoid no longer the default activation for hidden layers in deep networks?**
+Why did people stop putting sigmoids between the layers of deep networks?
 
-<Choice>It is too slow to compute.</Choice>
-<Choice correct>Its slope never exceeds 0.25, so gradients vanish exponentially as they pass back through a deep stack.</Choice>
-<Choice>It is not a smooth function.</Choice>
-<Choice>It can output negative numbers, which breaks training.</Choice>
+<Choice why="It does cost more than a ReLU, but people would have paid that for a network that learns.">It takes too long to work out.</Choice>
+<Choice why="That's ReLU. The sigmoid is smooth all the way along.">It has a corner at 0.</Choice>
+<Choice correct>Every layer shrinks what the first layers need to learn from.</Choice>
+<Choice why="It never does. What comes out is always between 0 and 1.">It gives negative numbers.</Choice>
 </StepChoice>
 
-<Step title="Two more worth knowing: tanh and GELU">
-ReLU is the default, but it is not the only animal in the zoo. Two more earn their names.
+<StepChoice
+  id="the-activation-zoo#output-for-a-probability"
+  title="Still good for something"
+  single
+  hint="Which numbers can a probability be?"
+  why="A probability is between 0 and 1, and the sigmoid never leaves that range. At the very end of a network there's only one of them, so nothing piles up."
+>
+A network has to say how likely it is that a photo has a cat in it. Which function belongs on its last neuron?
 
-**tanh** (the widget's third tab) is a sigmoid shifted to be *zero-centered*: it squashes into $(-1, 1)$ instead of $(0, 1)$, and its slope reaches 1 at the origin. Zero-centered outputs make the next layer's job a little easier. It is the activation Karpathy's micrograd uses, and you will meet it again in Module 12.
+<Choice why="A ReLU can give you 7. That's a lot of cat, but it's no probability.">ReLU</Choice>
+<Choice correct>sigmoid</Choice>
+<Choice why="tanh goes down to $-1$, and nothing is less likely than 0.">tanh</Choice>
+<Choice why="GELU goes up forever, like ReLU, and it dips a little below 0.">GELU</Choice>
+</StepChoice>
 
-**GELU** (the fourth tab) is a smooth ReLU. It looks almost identical to ReLU but lets a thin sliver of gradient leak through the negative side instead of hard-zeroing it. That sliver matters at scale: it is the activation inside the feed-forward blocks of GPT-2 and BERT. You will see exactly where in Module 16.
+<Step title="Sand the corner down">
+Your model uses the **GELU**. It's built from the bell curve you met in Module 8.
+
+<ActivationZoo client:visible show="gelu" />
+
+ReLU asks whether $z$ is above 0, and lets all of it through or none of it. GELU asks how much of the bell curve is to the left of $z$. That share is called $\Phi(z)$, and it's how much of $z$ gets through:
+
+$$
+\text{GELU}(z) = z \cdot \Phi(z)
+$$
+
+| $z$ | $\Phi(z)$ | GELU | slope |
+|---|---|---|---|
+| $-2$ | 0.023 | $-0.046$ | $-0.085$ |
+| $-1$ | 0.159 | $-0.159$ | $-0.083$ |
+| 0 | 0.500 | 0 | 0.500 |
+| 1 | 0.841 | 0.841 | 1.083 |
+| 2 | 0.977 | 1.954 | 1.085 |
+
+Below 0 it dips. It gets down to about $-0.17$ near $z = -0.75$, and further left it creeps back up to 0. Above 0 it has to catch up with ReLU, so for a while its slope is a little more than 1.
+
+Compare that with a ReLU neuron that's off for every input it ever sees. Its slope is 0 for all of them, so training has nothing to tell it. People call that a **dead ReLU**. It only comes back if the layers before it change what it gets. A GELU is only flat at the very bottom of its dip, so everywhere else its neurons get at least a small nudge.
 </Step>
 
-<Step title="A short answer key">
-You do not need to memorize a zoo. You need four functions and the one job each is for:
+<Step title="The formula in the code">
+For $\Phi$ you need the area under a bell curve, and that takes a while when you need it millions of times a second. So a lot of code uses a formula with a tanh in it:
 
-- **ReLU** — the default between hidden layers. Slope 1 where active, so gradients survive depth.
-- **sigmoid** — for a *binary-probability output*, where you genuinely want a number in $(0,1)$. Not for hidden layers.
-- **tanh** — zero-centered, still common in small models; the micrograd choice.
-- **GELU** — the modern default inside transformers.
+$$
+\begin{gathered}
+\text{GELU}(z) \approx \frac{z}{2}\left(1 + \tanh(u)\right) \\
+u = \sqrt{\tfrac{2}{\pi}}\left(z + 0.044715\, z^3\right)
+\end{gathered}
+$$
 
-One caution before you go. A ReLU neuron whose input is negative for *every* training example outputs zero forever, and its slope is zero forever too, so it never learns. That is a **dead ReLU**. It is rare, fixable, and worth knowing the name of.
-
-Next lesson: you assemble these pieces, linear layers and activations, into a full network and run it end to end.
+Nobody expects you to see where that comes from. It was fitted to the real curve, and the two are never more than 0.0005 apart. GPT-2 used it, and so does the model you'll train. In PyTorch it's `nn.GELU(approximate='tanh')`.
 </Step>
+
+<StepCheck
+  id="the-activation-zoo#gelu-at-minus-1"
+  title="Below zero"
+  prompt="$\text{GELU}(-1) =$"
+  answer={-0.16}
+  tolerance={0.005}
+  hint="The bell curve looks the same on both sides of 0. If 0.84 of it is to the left of 1, how much is to the left of $-1$?"
+  why="What's left of $-1$ is as much as what's right of 1, and that's $1 - 0.84 = 0.16$. So GELU gives $-1 \times 0.16$. A ReLU would have said 0."
+  mistakes={{
+    "-0.84": "That uses the share to the left of 1. To the left of $-1$ there's only the thin end.",
+    0: "That's what ReLU says. GELU lets a little of it through.",
+    "-1.16": "$\\Phi$ gets multiplied by $z$. It doesn't get added.",
+  }}
+>
+$\text{GELU}(z)$ is $z \cdot \Phi(z)$, where $\Phi(z)$ is the share of the bell curve to the left of $z$. To the left of 1 that's $\Phi(1) = 0.84$. What is $\text{GELU}(-1)$?
+</StepCheck>

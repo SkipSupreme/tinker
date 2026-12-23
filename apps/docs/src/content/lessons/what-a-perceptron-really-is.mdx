@@ -1,7 +1,8 @@
 ---
 title: What's a perceptron, really?
 module: m11-neural-networks
-summary: A single neuron is three numbers and a threshold. It computes a weighted sum, compares it to zero, and answers yes or no. Geometrically, it draws a line.
+summary: A neuron multiplies, adds and asks one question. Drawn on paper it's a straight line, with a yes on one side and a no on the other.
+transformer: "The MLP in every block has a layer of 256 neurons. Each one works out a weighted sum like the ones on this page, with 64 weights instead of two and no bias. The yes or no at the end is gone, and a GELU stands in its place."
 estimatedMinutes: 15
 order: 1
 conceptsCovered:
@@ -15,115 +16,130 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import PerceptronLine from '../../components/demos/PerceptronLine.svelte';
 
-<Step title="Three numbers and a threshold">
-You've heard a neural network is made of "neurons," and you've probably seen the cartoon: a blob with wires going in, modelled on a brain cell. Set the biology aside right now. A real cortical neuron has thousands of synapses, dendritic compartments, and messy chemistry. The thing in a neural network is not that.
-
-The thing in a neural network is this: take some input numbers, multiply each by a weight, add them up, add one more number, and check whether the result cleared zero. That's the whole unit. It's called a **perceptron**, and the only reason it's called a "neuron" is that someone in 1943 thought the analogy was cute. The analogy will cost you later. Drop it now.
-
-What's left is arithmetic. Let's look at it.
-</Step>
-
-<Step title="The weighted sum">
-A perceptron with two inputs holds three numbers: two **weights** $w_1, w_2$ and a **bias** $b$. Hand it an input $x = (x_1, x_2)$ and it computes one scalar:
-
-$$
-z \;=\; w_1 x_1 + w_2 x_2 + b \;=\; w \cdot x + b.
-$$
-
-That's a dot product plus an offset. Nothing you haven't seen. We'll call $z$ the **pre-activation**: the number the neuron has before it decides anything.
-
-Below, the four corners of the unit square are a tiny dataset. Three are class 0, one is class 1 (this is the logical AND). The red line is the perceptron's boundary. Drag its two handles around and watch the weights and bias change.
+<Step title="Drag a line until it does AND">
+AND takes two numbers, each 0 or 1. It answers 1 when both of them are 1, and 0 otherwise. So there are four possible inputs, and here they are as dots.
 
 <PerceptronLine client:visible />
 
-Notice you never typed a weight. You moved a *line*, and $w_1, w_2, b$ came along for the ride. Hold onto that.
+Everything on the arrow's side of the line gets a 1, and everything behind it gets a 0. Once $[1, 1]$ has the blue side to itself, your line does AND.
+
+Three numbers changed under the picture while you dragged. They're the whole machine. The arrow is two of them, $w_1$ and $w_2$, and the third one, $b$, puts the line where it is.
+</Step>
+
+<Step title="The machine is called a neuron">
+A **neuron** multiplies each input by a **weight**, adds up what it gets, and adds one more number, its **bias**:
+
+$$
+z = w_1 x_1 + w_2 x_2 + b
+$$
+
+The first part is a dot product, so $z = \mathbf{w} \cdot \mathbf{x} + b$ says the same thing. If $z$ is 0 or more, the neuron says 1. If it's less, it says 0.
+
+The name goes back to 1943, when Warren McCulloch and Walter Pitts described brain cells as tiny machines that say yes or no. Some fifteen years later Frank Rosenblatt built one that could learn its own weights, and called it the **perceptron**. There's about as much brain in it as there is bird in a paper plane. But the paper plane does fly.
 </Step>
 
 <StepCheck
   id="what-a-perceptron-really-is#preactivation-AND-1-1"
-  title="Compute a pre-activation"
-  prompt="z = "
+  title="Work out z"
+  prompt="$z =$"
   answer={0.5}
   tolerance={0.01}
-  hint="z = w₁x₁ + w₂x₂ + b = (1)(1) + (1)(1) + (−1.5). Add it up."
+  hint="Multiply the pairs, add them up, then add the bias. The bias is negative."
+  why="$1 + 1 - 1.5 = 0.5$, and that's above 0, so the neuron says 1. At the other three inputs $z$ is $-0.5$ or $-1.5$. This neuron does AND."
+  mistakes={{
+    2: "That's $\\mathbf{w} \\cdot \\mathbf{x}$. The bias still has to go on.",
+    3.5: "That adds 1.5. The bias is $-1.5$, so $z$ goes down.",
+    1: "That's what the neuron says in the end. The question is about $z$, the number it looks at first.",
+    "-0.5": "That's $z$ at $[1, 0]$. Here both inputs are 1.",
+  }}
 >
-A perceptron has weights $w = (1, 1)$ and bias $b = -1.5$. You feed it the input $x = (1, 1)$.
-
-**What is the pre-activation $z = w \cdot x + b$?**
+A neuron has weights $[1, 1]$ and bias $-1.5$, and it gets the input $[1, 1]$. What is $z$, the number it works out before it says 0 or 1?
 </StepCheck>
 
-<Step title="The threshold turns a number into a decision">
-The pre-activation $z$ is just a number. The perceptron's actual output is a yes/no, and it gets there with a hard threshold at zero:
+<Step title="The sum behind every dot">
+OR answers 1 when at least one of its inputs is 1. This time you can see the sum for each dot.
+
+<PerceptronLine client:visible show="sums" gate="OR" />
+
+Pick one row and drag the line across its dot. $z$ shrinks, gets to 0 as the line reaches the middle of the dot, and comes out negative on the other side. So the line is where
 
 $$
-y \;=\; \text{step}(z) \;=\; \begin{cases} 1 & z \ge 0 \\ 0 & z < 0 \end{cases}
+w_1 x_1 + w_2 x_2 + b = 0
 $$
 
-So the input $(1,1)$ with $z = 0.5$ comes out as class **1**. The other three corners of the AND square produce a negative $z$ and come out as class **0**. One neuron, four inputs, correct on all of them.
+The arrow always stands at a right angle to it. Walk along the line and $z$ stays at 0, so your steps have a dot product of 0 with $\mathbf{w}$, and that's what a right angle is.
 
-The threshold is doing something quietly important: it splits every possible input into exactly two camps, the ones that clear zero and the ones that don't. The dividing wall between those camps is where the next idea lives.
-</Step>
+Now pull the arrow longer without turning it. The line stays where it was, but every $z$ gets further from 0.
 
-<Step title="A perceptron is a line">
-The wall is the set of inputs where the perceptron is exactly on the fence: $z = 0$, that is
-
-$$
-w \cdot x + b = 0.
-$$
-
-In two dimensions, that equation is a **straight line**. (In three dimensions it's a plane; in $n$ dimensions, a hyperplane. Same object, more axes.) Everything on one side is class 1, everything on the other is class 0. The shaded region in the widget is the class-1 side.
-
-This is the whole geometric story of a single neuron: **it picks a line and answers "which side are you on?"** The weights $w$ control the line's *tilt* (the vector $w$ points perpendicular to it). The bias $b$ controls how far the line sits from the origin.
-
-Drag the handles again, this time watching only the line. Every position is a different perceptron.
+With three inputs the line becomes a flat sheet. With 64 there's nothing left to draw, but it's the same sum, and it still cuts the space in two.
 </Step>
 
 <StepCheck
   id="what-a-perceptron-really-is#bias-for-boundary-through-half-half"
-  title="Place the boundary"
-  prompt="b = "
+  title="Put the line somewhere"
+  prompt="$b =$"
   answer={-1}
   tolerance={0.01}
-  hint="On the boundary, w·x + b = 0. With w = (1,1) and x = (0.5, 0.5): 0.5 + 0.5 + b = 0."
+  hint="On the line, what do the weighted sum and the bias come to together?"
+  why="$0.5 + 0.5 + b$ has to be 0, so $b = -1$. That line runs through $[1, 0]$ and $[0, 1]$ too."
+  mistakes={{
+    1: "Then it all adds up to 2 at $[0.5, 0.5]$. The bias has to cancel the weighted sum.",
+    0: "That puts the line through $[0, 0]$.",
+    "-0.5": "That cancels one of the two halves. The weighted sum is $0.5 + 0.5$.",
+  }}
 >
-You keep the weights $w = (1, 1)$ and want the decision boundary to pass exactly through the point $(0.5,\ 0.5)$.
-
-A point is *on* the boundary when $w \cdot x + b = 0$.
-
-**What bias $b$ puts the boundary through $(0.5, 0.5)$?**
+A neuron with two inputs says 1 on one side of a straight line and 0 on the other. Its weights are $[1, 1]$. Which bias puts the line through $[0.5, 0.5]$?
 </StepCheck>
 
-<Step title="Why the bias is not optional">
-A tempting instinct: "$b$ is a small correction, start it at zero." Try it. Set $b = 0$ in $w \cdot x + b = 0$ and the boundary becomes $w \cdot x = 0$, which is the set of points perpendicular to $w$ *through the origin*. The line is now nailed to $(0,0)$.
+<Step title="Take the bias away">
+Here's AND again, for a neuron with no bias. You can turn the arrow, but the line is nailed to the corner.
 
-A line forced through the origin **cannot** separate the AND dataset. The one class-1 point is the far corner $(1,1)$; the three class-0 points include $(0,0)$ itself. No line through the origin puts $(1,1)$ alone on one side. The bias is the only knob that lets the boundary *miss* the origin, and AND needs it to.
+<PerceptronLine client:visible show="no-bias" />
 
-So $b$ is not a correction. It's the parameter that decides whether the neuron can solve the problem at all.
+Two out of four is as good as it gets. At $[0, 0]$ the weights have nothing to multiply, so $z$ is the bias and nothing else. Without one, $z$ is 0 there. That counts as a yes, and AND wants a no.
+
+The bias is what lets the line leave the corner.
 </Step>
 
 <StepCheck
   id="what-a-perceptron-really-is#classify-origin-input"
-  title="Read off a classification"
-  prompt="class (0 or 1): "
+  title="Nothing in"
+  prompt="it says"
   answer={1}
   tolerance={0.01}
-  hint="Compute z = 3·0 + (−2)·0 + 1 = 1. Then step(z): is z ≥ 0?"
+  hint="Both inputs are 0. What's left of the sum?"
+  why="Both products are 0, so all that's left is the bias, 1. That's more than 0, so the neuron says 1."
+  mistakes={{
+    0: "The inputs are 0, but the neuron adds its bias all the same.",
+    2: "That's $3 - 2 + 1$, which is the sum at $[1, 1]$. Here both inputs are 0.",
+  }}
 >
-A perceptron has weights $w = (3, -2)$ and bias $b = 1$. You feed it the input $x = (0, 0)$.
-
-Compute $z$, then apply the threshold.
-
-**Which class does it output, 0 or 1?**
+A neuron has weights $[3, -2]$ and bias 1. What does it say to the input $[0, 0]$, 0 or 1?
 </StepCheck>
 
-<Step title="Training is just moving the line">
-Step back and look at what you've built. A perceptron is three numbers. Those three numbers *are* a line. Classifying an input is checking which side of the line it landed on.
+<Step title="Let it move its own line">
+So far you did the moving. Rosenblatt's perceptron did its own, one dot at a time. If it gets the dot right, it changes nothing. If it says 0 and should have said 1, it adds a bit of that input to its weights and a bit to its bias. If it says 1 and should have said 0, it takes the same bits off.
 
-So what would it mean to "train" this thing? It would mean nudging the line until the two classes sit cleanly on opposite sides. That's it. No magic, no biology: training a perceptron is sliding a line into place.
+<PerceptronLine client:visible show="learn" />
 
-Try it directly. Switch the widget to **OR** and drag the handles until all four points are correct. You just trained a perceptron by hand.
+A fix can spoil a dot that was right before, and then that one gets its turn. For AND and OR it's over after a handful of fixes. There's a proof that it always ends, as long as there is a line that works.
 
-<PerceptronLine client:visible />
-
-Here's the catch that runs the rest of this module. A perceptron can only ever draw *one straight line*. Some datasets cannot be split by any straight line at all, no matter how you drag. The smallest, most famous such dataset broke the field's confidence for over a decade. Next lesson, you meet it.
+Now press XOR, which wants a 1 when exactly one of the inputs is 1. Keep fixing for as long as you like. The dotted line shows where it was before, and after a while you'll see it going around in circles. The next lesson is about why.
 </Step>
+
+<StepCheck
+  id="what-a-perceptron-really-is#bias-after-one-fix"
+  title="Do one fix by hand"
+  prompt="new bias ="
+  answer={-1.5}
+  tolerance={0.01}
+  hint="It says 1 and should say 0. Does its sum have to go up or down?"
+  why="Its sum was $1 - 1 = 0$, and that counts as a yes. The fix takes 0.5 off the first weight and 0.5 off the bias. Now the sum is $0.5 - 1.5 = -1$, so the neuron says 0."
+  mistakes={{
+    "-0.5": "That adds 0.5. It says 1 where it should say 0, so its sum is too high and has to come down.",
+    "-1": "That's the bias it had. Every fix moves the bias.",
+    "-2": "That takes off 1. One fix moves the bias by 0.5.",
+  }}
+>
+A neuron has weights $[1, 0.5]$ and bias $-1$. To the input $[1, 0]$ it says 1, but it should say 0. One fix either adds 0.5 times the input to its weights and 0.5 to its bias, or takes both off. What is its bias after the fix?
+</StepCheck>

@@ -148,7 +148,7 @@ export const CREDITS: { title: string; parts: Credit[] }[] = [
         job: 'Moves all 206,016 weights',
         shaders: ['adamwStep'],
         idea: 'Diederik Kingma and Jimmy Ba, 2014, then Ilya Loshchilov and Frank Hutter, 2017',
-        lesson: { slug: 'rmsprop-and-adam', title: 'Per-parameter Steps: RMSProp, and then Adam' },
+        lesson: { slug: 'rmsprop-and-adam', title: 'Adam, and a step size for every weight' },
       },
       { job: 'Stagehands', shaders: ['copyBuffer', 'zeroBuffer'] },
     ],

@@ -1,8 +1,9 @@
 ---
-title: Schedules, Pathologies, and What nanoGPT Actually Does
+title: The whole recipe, and how runs go wrong
 module: m10-optimization
-summary: Warmup, cosine decay, gradient clipping, saddle points, and the overparameterized regime. By the end you'll read nanoGPT's training loop and understand every line.
-estimatedMinutes: 18
+summary: The learning rate climbs and then falls, and a gradient that's too long gets cut short. This is the recipe you'll train with, what each part of it buys, and what a run looks like when something is broken.
+transformer: "In your run the rate climbs to 0.003 over 100 steps and follows a cosine down to 0.0003 at step 2,000. Any gradient longer than 1 gets cut back to 1, and in the run we recorded that happened at 924 of the steps."
+estimatedMinutes: 16
 order: 5
 prereqs:
   - rmsprop-and-adam
@@ -18,145 +19,213 @@ conceptsCovered:
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import ScheduleDesigner from '../../components/demos/ScheduleDesigner.svelte';
+import LossLandscapeNavigator from '../../components/demos/LossLandscapeNavigator.svelte';
 
-<Step title="Why a schedule at all?">
-Adam with default $\eta = 10^{-3}$ works out of the box, but for big models at scale, the learning rate isn't one number: it's a **function of time**.
-
-Two things go wrong with a constant $\eta$:
-
-1. **At the start**, the model is freshly initialized and bias-corrected statistics are still settling. Large steps in this regime can blow up the run.
-2. **At the end**, you want to fine-tune: smaller steps to zero in on a good minimum. A large $\eta$ keeps bouncing around in the noise ball.
-
-The fix: start small (warm up), peak, and decay. That's a learning-rate schedule.
-</Step>
-
-<Step title="Design one yourself.">
-Below: drag the warmup and decay endpoints, pick a decay shape, watch the curve. Three knobs decide a schedule:
-
-- **Warmup endpoint** $T_w$: how long to ramp up.
-- **Peak** $\eta_{\max}$: the highest LR you ever use.
-- **Decay shape**: cosine (modern), linear, step (classic).
-
+<Step title="Start fast, finish slow">
 <ScheduleDesigner client:visible />
 
-Try the three shapes back-to-back. Cosine spends most of its time at high LR (exploration) and tails off smoothly. Linear is symmetric. Step drops once near $0.6 T$: the old-school approach. Cosine wins for transformers.
+The grey run follows the recipe you'll train with at the end. Yours started out flat, at a rate of 0.0004.
+
+Raise a flat rate and the run comes down sooner, but it levels off higher. That's the cloud from Lesson 2, which grows with the rate. Lower it and the cloud is small, but the run hardly gets there in time. The best flat rate, about 0.0012, still leaves twice what the recipe leaves. Start high and finish low, and you get the speed first and the small cloud last.
+
+A plan like this for the learning rate is called a **schedule**.
+
+(The run is a toy. It's 64 noisy bowls, with Adam walking down all of them. What the same changes do to the real model comes a little further down.)
 </Step>
 
-<Step title="Linear warmup, in formulas">
-The simplest start: linearly ramp the learning rate from near-zero up to its peak over the first $T_w$ steps.
+<Step title="Down along a cosine">
+Say $p$ is how far along the way down you are, from 0 at the top to 1 at the end:
 
 $$
-\eta_t^{\text{warm}} \;=\; \eta_{\max} \cdot \frac{t}{T_w}, \qquad t \le T_w.
+\eta = \eta_{\min} + \frac{\eta_{\max} - \eta_{\min}}{2}\,\big(1 + \cos \pi p\big)
 $$
 
-At step 0, effective LR is near zero. At step $T_w$ (typically 1000–10,000 for a large model), it reaches peak. Warmup prevents early blowups, especially with Adam, where the first few bias-uncorrected steps can be erratic.
+You know that curve from Module 3. The cosine goes from 1 to $-1$, so the bracket goes from 2 to 0, and the rate goes from the top one to the bottom one. It leaves gently, drops fastest halfway, and comes in level. For your model $\eta_{\max}$ is 0.003 and $\eta_{\min}$ is 0.0003.
+
+There's nothing magic about it. A straight line does nearly as well in the toy, and you'll see that it does in the real model too. The cosine caught on because it works and because it leaves you nothing to tune except the two ends.
+</Step>
+
+<StepCheck
+  id="schedules-and-pathologies#cosine-halfway"
+  title="Halfway down"
+  prompt="learning rate ="
+  answer={0.00165}
+  tolerance={0.00006}
+  hint="What is $\cos \pi p$ when $p$ is a half?"
+  why="The cosine is 0 there, so you get the bottom plus half the drop, $0.0003 + \frac{0.0027}{2}$. That's the average of the two ends."
+  mistakes={{
+    0.0015: "That's half of the top one. The rate comes down to 0.0003, and not to 0.",
+    0.00135: "That's half the drop. Add the bottom one, 0.0003."
+  }}
+>
+Your model's learning rate follows a cosine from 0.003 down to 0.0003. What is it halfway down?
+</StepCheck>
+
+<Step title="Up along a straight line">
+Drag the end of the warmup all the way to the left, and the toy gets there sooner. A bowl has no use for a **warmup**.
+
+A network starts from random weights, though. Remember Adam's first step, where every weight moves a whole learning rate, however little its slope has to say. By the middle of the run a typical weight moves about 0.15 of one. So without a warmup, the longest steps of the whole run would be the first ones, taken when Adam has seen the least.
+
+That's the argument for starting near zero. Your rate climbs over 100 steps, and the first of them uses 0.00003.
 </Step>
 
 <StepCheck
   id="schedules-and-pathologies#linear-warmup-mid-lr"
-  title="Mid-warmup LR"
-  prompt="η at t = 500 = "
+  title="Partway up"
+  prompt="learning rate ="
   answer={0.00015}
-  tolerance={0.00001}
-  hint="η_t = η_max · t / T_w = 3e-4 · 500 / 1000 = 1.5e-4."
+  tolerance={0.000002}
+  hint="It climbs by the same amount at every step. What share of the climb is done?"
+  why="500 of 1,000 steps is half the climb, so it's half of 0.0003."
+  mistakes={{
+    0.0003: "That's the top, which it reaches at step 1,000.",
+    0.0000003: "That's how much it climbs in one step. It has taken 500 of those."
+  }}
 >
-With $T_w = 1000$ and $\eta_{\max} = 3 \times 10^{-4}$, what is $\eta_t$ at $t = 500$?
+A bigger model warms up in a straight line, from 0 to 0.0003 over its first 1,000 steps. What's its learning rate at step 500?
 </StepCheck>
 
-<Step title="Cosine decay: the post-warmup workhorse">
-After warmup, decay smoothly from $\eta_{\max}$ to a small $\eta_{\min}$ following a cosine curve:
+<Step title="What each part buys">
+We trained the real model again and again, with one thing changed each time. This is the loss at the end, on text it had never seen.
 
-$$
-\eta_t^{\text{cos}} \;=\; \eta_{\min} + \tfrac{1}{2}(\eta_{\max} - \eta_{\min}) \!\left(1 + \cos\!\left(\pi \cdot \tfrac{t - T_w}{T - T_w}\right)\right).
-$$
+| What we changed | Loss |
+|---|---|
+| Nothing | 1.79 |
+| No warmup | 1.80 |
+| A straight line down | 1.80 |
+| No way down, 0.003 to the end | 1.82 |
+| 0.0003 all the way | 2.07 |
+| A top rate of 0.001 | 1.94 |
+| A top rate of 0.01 | 1.72 |
+| A top rate of 0.03 | 1.74 |
 
-Why cosine? Three reasons:
+The height of the top matters most, and ours isn't the best there is. In the last module you can change it. Try 0.01.
 
-- It's parameter-free beyond the peak and the horizon: no fiddly drop points.
-- It spends most of the budget at high LR, the exploration phase.
-- It tails off smoothly, avoiding the abrupt jolts of step decay.
+Coming down at the end is worth about 0.03. The warmup turned out to be worth nothing here. The run without it came down faster at first, had one jump to 5.0, and finished level. That fits with what Xiong and colleagues found in 2020. A transformer with its LayerNorms in front of each layer, like yours, can do without a warmup, and the older kind with them behind can't. People keep it anyway, because it costs next to nothing.
 
-nanoGPT, GPT-3, PaLM, and Llama all use warmup followed by cosine decay. It's become the reference schedule for transformer training.
+Start from other random weights and these numbers move by about 0.01, so don't read anything into the last digit.
 </Step>
 
-<Step title="Gradient clipping: the safety net for cliffs">
-Real loss landscapes have **cliffs**: regions where the gradient magnitude jumps by orders of magnitude over a short distance. Common in recurrent nets, occasional in transformers. One step through a cliff can throw the optimizer into the void.
-
-The fix, applied **after** computing the gradient but **before** the update: project the gradient onto a ball of radius $c$. If $\|g\| > c$, rescale to length $c$:
+<Step title="Cut a long gradient short">
+Now and then a gradient comes out far longer than usual. The batch was an odd one, or the walk has come to a cliff, where the loss suddenly gets steep. **Clipping** puts a limit on it. Take all 206,016 slopes as one arrow and measure its length. If it's longer than 1, shrink the whole arrow to length 1:
 
 $$
-g \leftarrow g \cdot \min\!\left(1, \;\frac{c}{\|g\|}\right).
+\mathbf{g} \leftarrow \frac{\mathbf{g}}{\lVert\mathbf{g}\rVert} \quad \text{if } \lVert\mathbf{g}\rVert > 1
 $$
 
-nanoGPT uses $c = 1$. It almost never triggers during normal training, but when a freak batch produces a gradient 100× the typical magnitude, clipping saves the run.
+Every slope shrinks by the same share, so the arrow points where it pointed before.
+
+People will tell you that clipping almost never happens. In the run we recorded it happened in 924 of the 2,000 steps. It clipped the first 30, then hardly any for a few hundred steps, and by the end more than 9 in 10, because this model's gradients get longer as it learns.
+
+Adam's steps can't get long anyway, so clipping is there to protect $v$. One gradient 100 times the usual size would make $\sqrt{v}$ about 22 times too big, and the model would crawl for most of the next hundred steps. Our own run did no worse without clipping (1.78), so on a model this small it's insurance. When a run takes months, you buy the insurance.
 </Step>
 
-<Step title="Saddles dominate high dimensions">
-Time to earn the slogan from Lesson 6.3.
+<StepCheck
+  id="schedules-and-pathologies#clip-three-four"
+  title="Clip one by hand"
+  prompt="first slope ="
+  answer={0.6}
+  tolerance={0.001}
+  hint="How long is the arrow $[3, 4]$? Module 7 did this with Pythagoras."
+  why="The arrow is $\sqrt{9 + 16} = 5$ long, so everything gets divided by 5. It comes out as $[0.6, 0.8]$, which has length 1 and points the same way."
+  mistakes={{
+    1: "That cuts each slope off at 1 by itself, and then the arrow would point somewhere else. Shrink the whole arrow by one amount.",
+    0.4286: "That divides by $3 + 4$. The length of an arrow comes from Pythagoras.",
+    0.75: "That's the first slope compared with the second. Divide by the length of the arrow."
+  }}
+>
+A model with two weights has the gradient $[3, 4]$. You clip it to length 1. What is its first slope now?
+</StepCheck>
 
-In 1D, a random critical point is a min or a max with 50/50 odds. In 2D, the probability of *both* eigenvalues being positive (so it's a local min) is roughly $1/4$. Generalize: in $d$ dimensions, the probability of a random critical point being a local minimum (all $d$ eigenvalues positive) is roughly $2^{-d}$.
+<Step title="Where does it stop?">
+<LossLandscapeNavigator client:visible show="saddle" />
 
-At $d = 1000$ (a small neural network), this is astronomically small. The critical points you encounter in high-dimensional loss landscapes are **overwhelmingly saddles**, not minima.
+The middle of this map is level, and it's a saddle, like the ones in Module 6. Start exactly on the line and you walk to the middle and stay there. Start a little to one side and you slow down, hang around, and slide off. Every step multiplies one distance by 0.9 and the other by 1.1, and you know from Lesson 1 which of them wins.
 
-So when training "stalls" (loss barely dropping, gradient norm small) the prior should be: we're passing through a saddle, not sitting at a minimum. Momentum and Adam's adaptive scaling both help escape saddles by keeping the update non-zero even when the raw gradient is small. Vanilla SGD can get stuck at saddles for a long time. Dauphin et al. (2014) is the canonical reference.
+So what a saddle costs you is time. To get stuck for good you'd have to come in exactly along the ridge, and the noise of a batch would knock you off it.
+
+Module 5 pointed out that nobody checks whether training stops at a true bottom. We checked. After step 2,000 the true slope of our model was still about 0.45 long, down from 1.6 at the start, so it wasn't level. And there were still directions in which the loss curved downward. The run hadn't arrived anywhere. It ran out of steps.
+
+It writes something like Shakespeare all the same. You don't need the bottom, only somewhere low, and there seem to be plenty of low places. Start the same recipe from other random weights and it ends up somewhere else, with nearly the same loss.
 </Step>
 
-<Step title="The overparameterized regime">
-One more fact to rewire before we close out.
+<Step title="Four broken runs">
+In the last module you'll be handed runs that somebody has broken, and you'll have to say how. These are the four, and none of them crashes. They're all 300 steps long, and by then a healthy run is at about 2.3.
 
-Classical optimization frames training as "find the global minimum of $L(\mathbf{w})$." For deep networks, this picture is wrong. A modern transformer has more parameters than training examples. The loss surface has **infinitely many** zero-loss minima: entire manifolds of parameter settings that fit the training data perfectly.
+**A rate far too high.** At a learning rate of 1 the loss thrashes about, up to 10.6 at its worst, and then settles at about 3.35. That's what you score for knowing how common each character is and nothing else. It never turns into `NaN`, so nothing warns you.
 
-So "reaching the global minimum" isn't the goal. *Which* zero-loss minimum you reach determines how the model generalizes. Flat, wide minima generalize well. Sharp, narrow minima generalize badly. SGD's noise (Lesson 10.2) biases convergence toward flat minima, and that's a big part of why SGD-trained models generalize at all.
+**A rate far too low.** At 0.00003 the curve is smooth and points down, and it looks fine until you read the numbers. After 300 steps it has only got to 3.6.
 
-Practical implication: **validation metric** is the stopping criterion, not training loss. Stop when held-out performance plateaus, even if training loss is still dropping. Universal early-stopping rule.
+**Too little text.** Give it 145 characters and the loss on them falls to 0.02. On other text it climbs to 7.5, a lot worse than the 4.17 you'd get by guessing at random. A model with far more weights than examples is called **overparameterized**. It has room to learn every example by heart, and a low loss on those tells you nothing.
+
+**The answer in the question.** Line the targets up wrong by one character, and the model can see what it's supposed to predict. The loss falls to 0.000, and all it has learned is to repeat its input. When a loss looks too good, look for the answers.
+</Step>
+
+<StepChoice
+  id="schedules-and-pathologies#leak-or-too-little-text"
+  title="Two losses near zero"
+  single
+  hint="One model learned its text by heart. What would make that harder, and would it bother the other one?"
+  why="Nobody can learn a million characters by heart with this model, so its loss would stay well above 0. Copying an answer that's sitting in the input is as easy as ever."
+>
+Two runs both get their training loss down to almost 0. One has too little text, and the other can see the answers. How could you tell which is which?
+
+<Choice correct>Train both on far more text. Only the one that can see the answers still gets to 0.</Choice>
+<Choice why="Both do badly there. One knows its own text by heart, and the other has learned to copy an answer that isn't there anymore.">Try them on new text. Only one of them does badly.</Choice>
+<Choice why="Copying is about the easiest thing a network can learn. It manages at any sensible rate.">Lower the learning rate. Only the one with too little text still gets to 0.</Choice>
+</StepChoice>
+
+<Step title="All of it in one place">
+```python
+model = GPT()
+opt = torch.optim.AdamW(
+    model.parameters(), lr=3e-3,
+    betas=(0.9, 0.95), eps=1e-8,
+    weight_decay=0.1)
+top, low = 3e-3, 3e-4
+
+def rate(step):
+    if step < 100:
+        return top * (step + 1) / 100
+    p = (step - 100) / 1900
+    wave = 1 + math.cos(math.pi * p)
+    return low + (top - low)/2 * wave
+
+for step in range(2000):
+    for group in opt.param_groups:
+        group["lr"] = rate(step)
+    x, y = get_batch(32)
+    loss = F.cross_entropy(
+        model(x).flatten(0, 1),
+        y.flatten())
+    opt.zero_grad()
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(
+        model.parameters(), 1.0)
+    opt.step()
+```
+
+One thing in there is new, the `weight_decay=0.1`. Before each step, every weight gets multiplied by $1 - \eta \times 0.1$, which pulls it a tiny bit toward 0. Module 13 is about what that's good for. Add the pull to the slope and Adam would divide it by $\sqrt{\hat v}$ like everything else, so the weights with the biggest slopes would hardly feel it. **AdamW** keeps the two apart. The W is for weight decay.
+
+We didn't make these numbers up. The two memories, the 0.1, the clipping at 1 and a cosine that ends at a tenth of the top are all in the papers on GPT-3 and LLaMA. The learning rate is ours, because small models can take a bigger one. GPT-3's smallest version used ten times the rate of its largest.
 </Step>
 
 <StepCheck
   id="schedules-and-pathologies#adamw-weight-decay-delta"
-  title="Weight-decay contribution under AdamW"
-  prompt="Δw from weight decay = "
+  title="The pull toward zero"
+  prompt="change ="
   answer={-0.0001}
-  tolerance={0.00001}
-  hint="AdamW adds −η·λ·w directly to the update. −1e-3 · 0.1 · 1.0 = −1e-4."
+  tolerance={0.000001}
+  hint="What does the weight get multiplied by? Then compare it with what it was."
+  why="1 becomes $1 - 0.001 \times 0.1 = 0.9999$. It's tiny, and it happens at every step."
+  mistakes={{
+    "-0.1": "That's the decay on its own. It gets multiplied by the learning rate first.",
+    0.9999: "That's the weight afterward. How much did it change?",
+    "-0.001": "That leaves out the 0.1."
+  }}
 >
-In AdamW, with $\eta = 10^{-3}$, $\lambda = 0.1$, and $\mathbf{w} = 1.0$, what is the weight-decay contribution to $\Delta \mathbf{w}$? (Ignore the gradient term.)
+A weight is exactly 1. The learning rate is 0.001 and the weight decay is 0.1. How much does the decay alone change the weight in one step?
 </StepCheck>
-
-<Step title="Read nanoGPT's configure_optimizers">
-Everything in this module is now visible inside one production training loop. Karpathy's `configure_optimizers` in nanoGPT does this, annotated:
-
-```python
-# All parameters split into two groups: decay and no-decay.
-decay_params = [p for n, p in params if p.dim() >= 2]       # matmul weights
-no_decay_params = [p for n, p in params if p.dim() < 2]     # biases, LayerNorm
-
-# AdamW: weight decay is decoupled from the adaptive step.
-optimizer = torch.optim.AdamW(
-    [
-        {'params': decay_params, 'weight_decay': 0.1},        # regularize matmul weights
-        {'params': no_decay_params, 'weight_decay': 0.0},     # don't regularize biases
-    ],
-    lr=6e-4,                                                    # peak LR for GPT-2-small
-    betas=(0.9, 0.95),                                          # β₁ and β₂
-    eps=1e-8,                                                   # for numerical stability
-)
-
-# Warmup for 2000 steps, then cosine decay.
-# During training: torch.nn.utils.clip_grad_norm_(parameters, 1.0)   # gradient clipping
-```
-
-Every knob here is something you now understand. `AdamW` because of decoupled decay. `betas=(0.9, 0.95)`: $\beta_2 = 0.95$ instead of the default $0.999$ because transformer gradients are less stationary than generic problems, and a shorter memory for squared gradients is better. Weight decay $0.1$ on matmul weights only. Peak LR $6 \times 10^{-4}$ with warmup + cosine. Gradient clip at 1.0.
-
-Everything has a reason, and you know every reason.
-</Step>
-
-<Step title="What we didn't cover, and why not">
-A few things we skipped on purpose:
-
-- **Second-order methods** (Newton, quasi-Newton, L-BFGS). Beautiful convergence but require the Hessian, which is too big to store for neural nets. Rarely used at scale.
-- **Adaptive LR-free methods** (AdaBelief, LAMB, Sophia). Active research. Sometimes win on specific tasks; not universally better.
-- **Sharpness-aware minimization (SAM).** Actively seeks flat minima. Real effect, real cost: two forward/backward passes per step.
-
-You now have the core vocabulary to read any optimizer paper. The rest is empirical.
-</Step>

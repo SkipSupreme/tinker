@@ -1,8 +1,9 @@
 ---
 title: Forward pass, end to end
 module: m11-neural-networks
-summary: Assemble linear layers and activations into a full MLP, run it from input to output by hand, count its parameters, and take the universal approximation theorem exactly as seriously as it deserves.
-estimatedMinutes: 22
+summary: Run a small network from start to finish on whole numbers, count what a bigger one has to learn, and find out how much a wide enough one could do.
+transformer: "The MLP in each block is the network from this lesson with bigger matrices and a GELU. It goes from 64 numbers to 256 and back. That's 32,768 weights per block and 131,072 in four blocks, out of the 206,016 numbers in the whole model."
+estimatedMinutes: 14
 order: 5
 prereqs:
   - the-activation-zoo
@@ -18,102 +19,157 @@ import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
+import ActivationZoo from '../../components/demos/ActivationZoo.svelte';
 import ForwardPassTrace from '../../components/demos/ForwardPassTrace.svelte';
 import ParamCounter from '../../components/demos/ParamCounter.svelte';
 
-<Step title="The whole machine">
-You have every part now. A **linear layer** $Wx + b$ does a matmul and a shift. An **activation** $\phi$ bends the result so depth means something. A **multilayer perceptron** is just those two, alternating:
-
-$$
-\hat{y} = \phi\bigl(W^{(L)} \cdots \phi\bigl(W^{(2)} \phi\bigl(W^{(1)}x + b^{(1)}\bigr) + b^{(2)}\bigr) \cdots + b^{(L)}\bigr).
-$$
-
-That nested expression is intimidating only because it is written inside-out. Read it as a pipeline instead: input goes in, each layer does *matmul, add bias, apply activation*, and hands its output to the next. Running that pipeline once, input to prediction, is the **forward pass**.
-
-Let's run a real one.
-</Step>
-
-<Step title="Trace a forward pass">
-Here is a concrete 2-3-1 network: two inputs, a hidden layer of three sigmoid units, one linear output. The weights are fixed. Drag the input point and watch every intermediate vector update.
+<Step title="Follow the numbers through">
+Two numbers go in on the left. Three hidden neurons work on them, and one neuron at the end reads what those three have to say.
 
 <ForwardPassTrace client:visible />
 
-Step through the stages. The input is two numbers. The hidden pre-activation $z^{(1)}$ is one matmul plus a bias, three numbers out. The hidden activation $h^{(1)}$ is sigmoid applied to each. The output is a second matmul. That is the entire computation, and there is nothing in it but arithmetic.
+Every neuron does the sum from the first lesson of this module. The three in the middle put it through a ReLU, and the last one hands it over as it is.
+
+Going from input to output like this is called a **forward pass**. A network made of layers like these is a **multilayer perceptron**, or **MLP**.
+</Step>
+
+<Step title="Three lines of code">
+```python
+z = x @ W1 + b1
+h = np.maximum(0, z)
+y = h @ W2 + b2
+```
+
+These are the numbers you saw for $\mathbf{x} = [2, 1]$:
+
+| name | what it is | numbers |
+|---|---|---|
+| $\mathbf{z}$ | the three sums | $[3, -2, 1]$ |
+| $\mathbf{h}$ | after the ReLU | $[3, 0, 1]$ |
+| $\mathbf{y}$ | the output | $[2]$ |
+
+The second hidden neuron is column 2 of `W1`, which holds $-2$ and 1, and its bias is the second number in `b1`, which is 1. So it gets $2 \times (-2) + 1 \times 1 + 1 = -2$, and the ReLU makes that 0.
+
+You can run a hundred inputs without changing a line. Make them the rows of a matrix `X`, and every row comes out as its own row at the other end.
 </Step>
 
 <StepCheck
-  id="forward-pass-end-to-end#mlp-output-at-1-1"
-  title="Compute the output"
-  prompt="ŷ = "
-  answer={0.191}
+  id="forward-pass-end-to-end#output-at-1-neg-1"
+  title="Your turn"
+  prompt="$y =$"
+  answer={-3}
   tolerance={0.01}
-  hint="Set the input to exactly (1, 1). Step through to the last stage and read ŷ. It is about 0.19."
+  hint="Start with $\mathbf{x} W_1 + \mathbf{b}_1$, one number for each column of $W_1$. Then the ReLU, before you go on."
+  why="$\mathbf{x} W_1 + \mathbf{b}_1 = [-2, -2, 2]$. The ReLU leaves $[0, 0, 2]$, and $2 \times (-2) + 1 = -3$. Only one hidden neuron was on, so only one weight in $W_2$ got used."
+  mistakes={{
+    "-11": "That skips the ReLU. The first two hidden neurons get $-2$, and both of those have to become 0.",
+    "-4": "The last neuron has a bias too.",
+    1: "That's the last bias alone. The third hidden neuron is on.",
+  }}
 >
-Put the widget's input at $x = (1, 1)$ and walk it all the way through to the output stage.
+A small network works out $\mathbf{h} = \text{ReLU}(\mathbf{x} W_1 + \mathbf{b}_1)$ and then $\mathbf{y} = \mathbf{h} W_2 + \mathbf{b}_2$. It has these weights and biases:
 
-**What value does the network output, $\hat{y}$, to two decimals?**
+$$
+\begin{aligned}
+W_1 &= \begin{bmatrix} 1 & -2 & 1 \\ 2 & 1 & -1 \end{bmatrix} \\[0.6em]
+\mathbf{b}_1 &= [-1, 1, 0] \\[0.6em]
+W_2 &= \begin{bmatrix} 1 \\ 3 \\ -2 \end{bmatrix} \\[0.6em]
+\mathbf{b}_2 &= [1]
+\end{aligned}
+$$
+
+What comes out for $\mathbf{x} = [1, -1]$?
 </StepCheck>
 
-<Step title="Counting the cost">
-A network's size is its **parameter count**, the total number of learnable scalars. Every layer-to-layer connection contributes a weight matrix and a bias vector. A layer mapping $n$ inputs to $m$ outputs holds
+<StepCheck
+  id="forward-pass-end-to-end#switched-off-neuron-nudge"
+  title="Move one weight"
+  prompt="now it gives"
+  answer={2}
+  tolerance={0.01}
+  hint="What is that neuron's sum now, and what does the ReLU make of it?"
+  why="Its sum goes from $-2$ to $-1.8$, and the ReLU turns both into 0. Nothing after it can tell the difference. For this input the slope for that weight is 0, so it gives training no reason to move it."
+  mistakes={{
+    2.6: "That lets the change through to the output. The neuron was off, and it still is.",
+    2.2: "The neuron's sum does go up by 0.2, but it's still negative, and the ReLU turns it into 0.",
+    "-1.8": "That's the neuron's own sum. It still goes through the ReLU, and the question is about the whole network.",
+    0: "That's what this one neuron hands on. The rest of the network still does what it did.",
+  }}
+>
+For the input $[2, 1]$ a network gives 2. One of its hidden neurons has weights $[-2, 1]$, a bias of 1 and a ReLU. You raise that neuron's first weight from $-2$ to $-1.9$ and leave everything else alone. What does the network give for $[2, 1]$ now?
+</StepCheck>
 
-$$
-\#\text{params} = \underbrace{n \cdot m}_{\text{weights}} + \underbrace{m}_{\text{biases}}.
-$$
-
-The widget below lets you resize an MLP's layers and watch the total move. Drag the layer widths, add layers, and try the **MNIST net** preset.
+<Step title="What a layer costs">
+The network you ran had 13 numbers in it. Now make it bigger.
 
 <ParamCounter client:visible />
 
-Notice the bar chart: the parameters are not spread evenly. They pile up in the *widest matmul*. Make the first hidden layer huge and the count is almost entirely that one layer.
+A neuron has one weight for every number that comes in, plus a bias. So a layer with $n$ inputs and $m$ neurons has
+
+$$
+n \times m + m
+$$
+
+numbers to learn. The weights are a product, so the two widest neighbors eat up nearly everything, and the biases are small change.
 </Step>
 
 <StepCheck
   id="forward-pass-end-to-end#mnist-mlp-param-count"
-  title="Size a real network"
-  prompt="params = "
+  title="Read some handwriting"
+  prompt="numbers to learn"
   answer={109386}
-  tolerance={2}
-  hint="Three gaps: 784·128 + 128, then 128·64 + 64, then 64·10 + 10. Compute each (the widget's MNIST preset gets you the first three layers) and add. The total is just over 109,000."
+  tolerance={0}
+  hint="There are three layers, 784 to 128, 128 to 64 and 64 to 10. Every neuron brings one bias."
+  why="$100{,}480 + 8{,}256 + 650 = 109{,}386$. The first layer has 92% of them, because it has to look at every pixel."
+  mistakes={{
+    109184: "That's all the weights. The 202 biases are missing.",
+    100480: "That's the first layer. Two more to go.",
+    110170: "That gives the 784 inputs a bias each. They're only numbers coming in, and nothing gets added to them.",
+  }}
 >
-Consider an MLP with layer sizes $784 \to 128 \to 64 \to 10$, every layer with a bias.
-
-**How many learnable parameters does it have in total?**
+A network reads handwritten digits. It takes the 784 pixels of a small picture, has a hidden layer of 128 neurons and another of 64, and ends in 10 neurons, one for each digit. Every neuron has a bias. How many numbers does it have to learn?
 </StepCheck>
 
-<Step title="Where the parameters live">
-That 784-128-64-10 network has about 109,000 parameters, and roughly 100,000 of them, over 90%, sit in the very first matrix. The reason is simple: $784 \times 128$ is by far the largest product of adjacent widths.
+<Step title="Two thirds of your model">
+The MLP in each block of your model goes from 64 numbers to 256 and back to 64:
 
-Hold onto this fact. It returns in Module 16, where you'll see a transformer's feed-forward block deliberately expand to *four times* its width, $d \to 4d \to d$. That 4× expansion is exactly why most of a transformer's parameters live in its MLP blocks. Parameter budgeting is not bookkeeping; it is where the model's capacity is.
+$$
+64 \times 256 + 256 \times 64 = 32{,}768
+$$
+
+There are four blocks, so that's 131,072 of the model's 206,016 numbers, nearly two thirds.
+
+These MLPs have no biases. Right before each one there's a step called layer norm, which adds a learned number to each of the 64 inputs, and that does much the same job. You'll meet it in Module 13.
 </Step>
 
-<Step title="Universal approximation, taken at exactly face value">
-There is a famous theorem about MLPs, and it is famous partly for being oversold. The **universal approximation theorem** says: an MLP with a single hidden layer, wide enough, with a non-polynomial activation, can approximate *any* continuous function on a closed bounded region, to any accuracy you like.
+<Step title="How far could one layer go?">
+This network has one input, one hidden layer and one output. Every ReLU has a corner, so what comes out is made of straight pieces.
 
-That sounds like "MLPs can do anything." It is worth knowing precisely what it does *not* say.
+<ActivationZoo client:visible show="bends" />
 
-It is an **existence** theorem. It promises a network with the right weights exists. It gives you no method to find those weights, and no promise that gradient descent will. It says nothing about *how wide* the hidden layer must be, and for most useful functions that width grows explosively with the input dimension. And "continuous on a bounded region" is a real fine-print clause.
+With enough neurons you can get as close as you like. That's true for any curve you can draw without lifting your pen, and for any number of inputs, as long as those inputs stay within some limits. It's called the **universal approximation theorem**.
 
-The theorem is true. It is also much weaker than its name.
+It sounds like the end of the story, but look at who did the work. With 24 neurons the fit on your screen is good because we put every corner in its place. A network has to find those places on its own.
 </Step>
 
 <StepChoice
   id="forward-pass-end-to-end#universal-approximation-oversells"
-  title="What the theorem oversells"
-  hint="The universal approximation theorem is existence-only: it never tells you how to find the weights, nor whether training will. It also gives no bound on the hidden width, which can be enormous. It does not promise anything about data outside the region, or about discontinuous targets."
+  title="Read the small print"
+  hint="Two of these are true. Does the claim say how big the layer has to be? Does it say where its weights come from?"
+  why="The theorem says good weights exist. It doesn't say how many neurons that takes, and it doesn't say how to find them."
 >
-"Universal approximation proves a one-hidden-layer MLP can represent any continuous function to arbitrary precision." **Select every claim this oversells** (more than one is correct).
+"One hidden layer can get close to anything, so nobody needs a deep network." What does that leave out? Pick everything that applies.
 
-<Choice correct>It is existence-only — it never tells you how to find the weights, or whether training will.</Choice>
-<Choice correct>It gives no bound on the required hidden-layer width, which can be astronomically large.</Choice>
-<Choice>It proves the function must be a polynomial.</Choice>
-<Choice>It guarantees the network outputs a probability.</Choice>
+<Choice correct>It might take far more neurons than you could ever afford.</Choice>
+<Choice why="The first proofs were about sigmoids. By now it's proved for ReLU, tanh, GELU and nearly everything else that isn't a straight line.">It's only true for sigmoids.</Choice>
+<Choice correct>Good weights exist, but nobody has said how to find them.</Choice>
+<Choice why="It holds for any number of inputs, as long as they stay within some limits.">It's only true for functions with one input.</Choice>
 </StepChoice>
 
-<Step title="You've built the transformer's MLP">
-Step back and see what you have. You built a neuron, hit the wall of XOR, learned why depth needs a nonlinearity between its layers, met the four activations, and ran a full network forward by hand. That is the multilayer perceptron, complete.
+<Step title="Where do the weights come from?">
+Give somebody the weights and they can run any network by hand, if they have a free afternoon or a free century. In this module we always knew the weights, or you could find them by dragging.
 
-Here is the payoff. A transformer's feed-forward block, one of the two halves of every transformer layer, *is* a 2-layer MLP: a linear layer, a GELU, a linear layer. Same matmul, same bias, same nonlinearity you just used. You are not "preparing" to understand the transformer's MLP. You have already built it.
+A real network starts with random ones. It does a forward pass and gets a bad answer. Then every weight needs to know which way to move, and that takes one trip through the same numbers in the other direction, from the output back to the input.
 
-What you have *not* built is the part where the network finds its own weights, instead of you placing them by hand. That is Module 12: backpropagation. The forward pass you just traced is the structure. Next, you walk it backwards.
+That's the next module. It begins with a formula small enough to draw.
 </Step>
