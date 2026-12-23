@@ -160,7 +160,7 @@
     line-height: 1.3;
     cursor: pointer;
   }
-  .tab[aria-pressed='true'] { border-color: var(--site-fg); background: var(--site-fg); color: var(--site-bg); }
+  .tab[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
   .tick { position: absolute; top: 0.4rem; right: 0.6rem; font-weight: 700; }
 
   .stage { overflow: hidden; border-radius: var(--radius-lg); background: var(--demo-stage); }

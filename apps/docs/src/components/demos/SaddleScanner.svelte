@@ -263,7 +263,7 @@
   .misses p { display: grid; gap: 0.3rem; text-align: right; }
   .misses p:first-child { text-align: left; color: var(--site-fg-muted); }
   .misses .later { visibility: hidden; }
-  .misses strong { font-family: var(--font-mono); }
+  .misses strong { font-variant-numeric: tabular-nums; }
 
   label { display: grid; grid-template-columns: 11rem 1fr; align-items: center; gap: 0.5rem 1rem; }
   .test { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1.5rem; }

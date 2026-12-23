@@ -285,18 +285,18 @@
   }
   button.node:hover:enabled { border-color: var(--river); }
   button.node:disabled:not(.forward, .backward) { border-style: dashed; }
-  .middle { border-radius: 50%; padding: 0; font-family: var(--font-mono); font-weight: 700; }
+  .middle { border-radius: 50%; padding: 0; font-variant-numeric: tabular-nums; font-weight: 700; }
   .node.forward { border: 2.5px solid var(--ink-sea); color: var(--ink-sea-text); }
   .node.backward { border: 2.5px solid var(--ink-red); color: var(--ink-red-text); }
   .slope {
     padding: 0 0.3rem;
     border-radius: var(--radius-sm);
     background: var(--demo-stage);
-    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.9375rem;
   }
   .low strong { min-height: 1.3em; }
-  strong, .value { font-family: var(--font-mono); }
+  strong, .value { font-variant-numeric: tabular-nums; }
   .value { color: var(--site-fg); }
 
   .slopes {
@@ -314,7 +314,7 @@
     border-radius: var(--radius-md);
     background: var(--site-surface);
     box-shadow: inset 0 0 0 1px var(--input-border);
-    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .slopes b.forward { color: var(--ink-sea-text); box-shadow: inset 0 0 0 2px var(--ink-sea); }
   .slopes b.backward { color: var(--ink-red-text); box-shadow: inset 0 0 0 2px var(--ink-red); }

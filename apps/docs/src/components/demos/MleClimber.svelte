@@ -68,12 +68,12 @@
   </div>
 
   <div class="stage" bind:this={stage}>
-    <Mafs width={720} height={320} viewBox={{ x: [-0.2, 1.06], y: [-0.17 * chart.top, chart.top] }} preserveAspectRatio={false} label={show === 'product' ? 'The chance of these ten flips, for every p' : 'The average surprise of these ten flips, for every p'}>
+    <Mafs width={720} height={320} viewBox={{ x: [-0.27, 1.06], y: [-0.17 * chart.top, chart.top] }} preserveAspectRatio={false} label={show === 'product' ? 'The chance of these ten flips, for every p' : 'The average surprise of these ten flips, for every p'}>
       {#each chart.marks as { at, says } (at)}
         <Line.Segment point1={[0, at]} point2={[1.06, at]} color="var(--mafs-grid-color)" weight={1} />
-        <Text x={-0.1} y={at} latex={says} />
+        <Text x={-0.137} y={at} latex={says} />
       {/each}
-      <Text x={-0.1} y={0} latex="0" />
+      <Text x={-0.137} y={0} latex="0" />
       <Line.Segment point1={[0, 0]} point2={[1.06, 0]} color="var(--mafs-fg)" weight={1} />
       {#each [0, 0.2, 0.4, 0.6, 0.8, 1] as mark (mark)}<Text x={mark} y={-0.115 * chart.top} latex={String(mark)} />{/each}
       {#if found}
@@ -148,10 +148,10 @@
   .sea { --ink: var(--ink-sea); --words: var(--ink-sea-text); }
   .red { --ink: var(--ink-red); --words: var(--ink-red-text); }
   button b { font-size: 1.15rem; color: var(--words); }
-  button span { font-family: var(--font-mono); font-size: 0.875rem; }
+  button span { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 
   .readouts { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
   .readouts div { display: grid; }
   .readouts span { font-size: 0.875rem; color: var(--site-fg-muted); }
-  strong { font-family: var(--font-mono); font-size: 1.6rem; line-height: 1.2; }
+  strong { font-variant-numeric: tabular-nums; font-size: 1.6rem; line-height: 1.2; }
 </style>

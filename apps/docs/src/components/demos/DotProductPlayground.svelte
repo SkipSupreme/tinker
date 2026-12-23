@@ -195,7 +195,6 @@
   }
 
   strong {
-    font-family: var(--font-mono);
     font-size: 1.6rem;
     font-weight: 700;
     line-height: 1.2;
@@ -259,7 +258,6 @@
   }
   .working {
     margin: 0.35rem 0 0.25rem;
-    font-family: var(--font-mono);
     font-size: 0.95rem;
     font-variant-numeric: tabular-nums;
   }

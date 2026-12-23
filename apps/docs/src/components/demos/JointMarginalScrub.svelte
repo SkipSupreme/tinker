@@ -169,7 +169,7 @@
   /* On a phone, 1,000 has to fit a column made for three digits. */
   .margin { font-size: clamp(0.875rem, 3.8vw, 1rem); font-weight: 600; }
 
-  .working { font-family: var(--font-mono); font-size: 0.9375rem; white-space: nowrap; }
+  .working { font-variant-numeric: tabular-nums; font-size: 0.9375rem; white-space: nowrap; }
   strong { font-size: 1.25rem; }
   .slice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.35rem 0.75rem; }
   .slice p { grid-column: 1 / -1; }

@@ -176,7 +176,7 @@
   }
   p { margin: 0; }
   .try { font-weight: 600; line-height: 1.5; }
-  strong { font-family: var(--font-mono); }
+  strong { font-variant-numeric: tabular-nums; }
 
   .graph {
     position: relative;
@@ -205,7 +205,7 @@
     padding: 0 0.25rem;
     border-radius: var(--radius-sm);
     background: var(--demo-stage);
-    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 0.9375rem;
   }
   .slope:is(.sea, .red) { font-weight: 700; }
@@ -224,7 +224,7 @@
   .sum > div { display: grid; grid-template-columns: 6.5rem 1fr 4.5rem; align-items: baseline; padding: 0.2rem 0; }
   .sum .total { border-top: 1.5px solid var(--input-border); }
   .sum dt, .sum dd { margin: 0; }
-  .sum dd { font-family: var(--font-mono); }
+  .sum dd { font-variant-numeric: tabular-nums; }
   .sum dd:last-child { font-size: 1.2rem; font-weight: 700; text-align: right; }
 
   .tables { display: flex; align-items: center; justify-content: center; gap: 0.6rem; }
@@ -245,7 +245,7 @@
   button:hover { border-color: var(--river); }
   button[aria-pressed='true'] { border-color: var(--river); background: var(--river); color: var(--river-fg); }
   .sign { padding-top: 1.4rem; font-size: 1.2rem; color: var(--site-fg-muted); }
-  .working { min-height: 1.8rem; text-align: center; font-family: var(--font-mono); font-size: 1.1rem; }
+  .working { min-height: 1.8rem; text-align: center; font-variant-numeric: tabular-nums; font-size: 1.1rem; }
 
   @media (min-width: 640px) {
     .below { grid-template-columns: 1fr 1fr; }

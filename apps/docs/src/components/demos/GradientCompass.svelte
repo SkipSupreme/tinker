@@ -310,7 +310,7 @@
   .fog :global(.mafs-label) { background: none; }
 
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
-  strong { font-family: var(--font-mono); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  strong {  font-size: 1.4rem; font-variant-numeric: tabular-nums; }
   .sea { color: var(--ink-sea-text); }
   .red { color: var(--ink-red-text); }
   .teal { color: var(--ink-teal-text); }
@@ -345,7 +345,7 @@
   .sum > div { display: grid; grid-template-columns: 6.75rem 1fr 4rem; align-items: baseline; padding: 0.2rem 0; white-space: nowrap; }
   .sum .total { border-top: 1.5px solid var(--input-border); }
   .sum dt, .sum dd { margin: 0; }
-  .sum dd { font-family: var(--font-mono); }
+  .sum dd { font-variant-numeric: tabular-nums; }
   .sum dd:last-child { font-size: 1.2rem; font-weight: 700; text-align: right; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }

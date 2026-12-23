@@ -141,7 +141,7 @@
   .teal { color: var(--ink-teal-text); }
   .red { color: var(--ink-red-text); }
   .readouts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; line-height: 1.3; }
-  strong { min-width: 5ch; font-family: var(--font-mono); font-size: 1.6rem; }
+  strong { min-width: 5ch; font-variant-numeric: tabular-nums; font-size: 1.6rem; }
   .meter {
     position: relative;
     height: 12px;

@@ -263,7 +263,7 @@
   .readouts { display: flex; flex-wrap: wrap; gap: 0.5rem clamp(1rem, 5vw, 2.5rem); }
   .readouts div { display: grid; }
   .readouts span { font-size: 0.875rem; color: var(--site-fg-muted); }
-  strong { font-family: var(--font-mono); font-size: 1.6rem; line-height: 1.2; }
+  strong { font-variant-numeric: tabular-nums; font-size: 1.6rem; line-height: 1.2; }
   .slider { display: grid; grid-template-columns: 5rem 1fr; align-items: center; justify-self: stretch; font-weight: 600; }
   .working { white-space: nowrap; }
 </style>

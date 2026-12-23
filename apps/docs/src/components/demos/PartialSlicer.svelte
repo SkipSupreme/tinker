@@ -137,7 +137,7 @@
   }
   .slopes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.5rem; }
   .slopes p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
-  strong { font-family: var(--font-mono); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  strong {  font-size: 1.4rem; font-variant-numeric: tabular-nums; }
   .sea { color: var(--ink-sea-text); }
   .red { color: var(--ink-red-text); }
   @media (max-width: 640px) {

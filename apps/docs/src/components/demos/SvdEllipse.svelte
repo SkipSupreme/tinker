@@ -187,5 +187,5 @@
   .keep { display: grid; font-variant-numeric: tabular-nums; }
   dl { display: grid; gap: 0.25rem; }
   dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
-  dd { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  dd {  font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>
