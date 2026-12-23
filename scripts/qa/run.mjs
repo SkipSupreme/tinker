@@ -7,6 +7,13 @@ export const launch = (browser = 'chromium') => {
   return engine.launch();
 };
 
+/** One machine's part of the work. With 2/5 it's every fifth target, from the second one on. */
+export function share(targets, part = '1/1') {
+  const [mine, of] = part.split('/').map(Number);
+  if (!Number.isInteger(mine) || !Number.isInteger(of) || mine < 1 || mine > of) throw new Error(`--part has to look like 2/5, not ${part}`);
+  return targets.filter((_, i) => i % of === mine - 1);
+}
+
 /** Runs `job` on every target, a few at a time. Checking nothing is an error and not a pass. */
 export async function runAll(targets, workers, job) {
   const atOnce = Number(workers);

@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { exercise } from './exercise.mjs';
 import { compareIn } from './engines.mjs';
-import { collector, launch, picture, runAll } from './run.mjs';
+import { collector, launch, picture, runAll, share } from './run.mjs';
 
 let browser;
 let page;
@@ -150,4 +150,12 @@ test('checking nothing is not a pass', async () => {
   for (const workers of ['0', 'typo', '1.5']) await assert.rejects(runAll(['a'], workers, () => {}), /whole number/);
   const code = await new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('./lessons.mjs', import.meta.url)), '--workers', '0'], (e) => done(e?.code ?? 0)));
   assert.equal(code, 1);
+});
+
+test('machines that share a walk leave nothing out', () => {
+  const all = [...Array(14).keys()];
+  const walked = [1, 2, 3, 4].flatMap((n) => share(all, `${n}/4`));
+  assert.deepEqual(walked.sort((a, b) => a - b), all);
+  assert.deepEqual(share(all), all);
+  for (const part of ['5/4', '0/4', '2', 'typo']) assert.throws(() => share(all, part), /--part has to look like/);
 });

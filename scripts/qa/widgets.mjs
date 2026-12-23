@@ -2,17 +2,17 @@
 // Loads every widget on the bench, works every control on it, and reports what
 // broke. A widget that lessons use in several ways is checked in each of them.
 // Start the bench first with `pnpm bench`.
-//   node scripts/qa/widgets.mjs [--only A,B] [--lessons slug,slug] [--workers 4] [--out file.json] [--browser webkit]
+//   node scripts/qa/widgets.mjs [--only A,B] [--lessons slug,slug] [--workers 4] [--out file.json] [--browser webkit] [--part 2/6]
 //   node scripts/qa/widgets.mjs --only 'WaveLab&props={"show":"match"}'
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exercise, slide, tick } from './exercise.mjs';
 import { ROOT, targets, urlFor } from './on-bench.mjs';
-import { collector, launch, runAll } from './run.mjs';
+import { collector, launch, runAll, share } from './run.mjs';
 
 const str = { type: 'string' };
-const { values: args } = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, out: str, browser: str, workers: str } });
+const { values: args } = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, out: str, browser: str, workers: str, part: str } });
 
 async function sweep(browser, name) {
   const { issues, add } = collector();
@@ -95,7 +95,7 @@ async function dragByFinger(page, root, add) {
 
 const started = Date.now();
 const browser = await launch(args.browser);
-const results = await runAll(targets(args), args.workers ?? 4, (name) => sweep(browser, name));
+const results = await runAll(share(targets(args), args.part), args.workers ?? 4, (name) => sweep(browser, name));
 await browser.close();
 results.sort((a, b) => a.name.localeCompare(b.name));
 if (args.out) writeFileSync(args.out, JSON.stringify(results, null, 1));

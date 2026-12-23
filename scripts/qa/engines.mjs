@@ -10,12 +10,12 @@
 // highest, and with each option picked.
 //
 // Start the bench first with `pnpm bench`.
-//   node scripts/qa/engines.mjs [--only A,B] [--lessons slug,slug] [--workers 1] [--shots DIR]
+//   node scripts/qa/engines.mjs [--only A,B] [--lessons slug,slug] [--workers 1] [--shots DIR] [--part 2/6]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ROOT, targets, urlFor } from './on-bench.mjs';
-import { launch, runAll } from './run.mjs';
+import { launch, runAll, share } from './run.mjs';
 
 /** With fewer pixels than this there is no telling. A shape can be nearly hidden behind another one. */
 const ENOUGH = { word: 8, shape: 24 };
@@ -223,12 +223,12 @@ export async function compareIn(engines, judge, target) {
 let args = {};
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const str = { type: 'string' };
-  args = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, workers: str, shots: str } }).values;
+  args = parseArgs({ options: { only: { ...str, multiple: true }, lessons: str, workers: str, shots: str, part: str } }).values;
   if (args.shots) mkdirSync(args.shots, { recursive: true });
   const started = Date.now();
   const engines = await Promise.all([launch('chromium'), launch('webkit')]);
   const judges = [];
-  const results = await runAll(targets(args), args.workers ?? 1, async (target) => {
+  const results = await runAll(share(targets(args), args.part), args.workers ?? 1, async (target) => {
     const judge = judges.pop() ?? (await engines[0].newPage({ viewport: { width: 1430, height: 600 } }));
     const result = await compareIn(engines, judge, target);
     judges.push(judge);

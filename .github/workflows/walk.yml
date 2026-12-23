@@ -1,0 +1,104 @@
+name: Walk the site
+
+# Every lesson, every widget and one account, in Chromium and in Safari's engine,
+# on many machines at once. CI takes the lessons once on every push to main. This
+# is for before that, when a lot has changed. Push the work to a branch whose name
+# starts with walk/, or run it by hand:
+#   gh workflow run walk.yml --ref BRANCH
+on:
+  push:
+    branches: ['walk/**']
+  workflow_dispatch:
+
+concurrency:
+  group: walk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ASTRO_TELEMETRY_DISABLED: 1
+  DO_NOT_TRACK: 1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -F docs build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: apps/docs/dist
+          retention-days: 3
+
+  walk:
+    name: ${{ matrix.what }} ${{ matrix.part }} (${{ matrix.browser }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [lessons, widgets]
+        browser: [chromium, webkit]
+        part: [1, 2, 3, 4, 5, 6]
+        include:
+          - { what: engines, browser: both, part: 1 }
+          - { what: engines, browser: both, part: 2 }
+          - { what: engines, browser: both, part: 3 }
+          - { what: engines, browser: both, part: 4 }
+          - { what: engines, browser: both, part: 5 }
+          - { what: engines, browser: both, part: 6 }
+          - { what: account, browser: chromium, part: 1 }
+          - { what: account, browser: webkit, part: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: apps/docs/dist
+
+      - name: Start the site and the bench
+        run: |
+          node scripts/qa/serve.mjs &
+          pnpm bench &
+          for address in http://localhost:4330/ http://127.0.0.1:4400/; do
+            curl --retry 90 --retry-connrefused --retry-delay 1 -sf -o /dev/null $address
+          done
+
+      - name: Walk
+        env:
+          WHAT: ${{ matrix.what }}
+          BROWSER: ${{ matrix.browser }}
+          PART: ${{ matrix.part }}/6
+        run: |
+          case $WHAT in
+            lessons) node scripts/qa/lessons.mjs --base http://localhost:4330 --browser $BROWSER --part $PART --workers 3 --shots shots ;;
+            widgets) node scripts/qa/widgets.mjs --browser $BROWSER --part $PART --workers 3 ;;
+            engines) node scripts/qa/engines.mjs --part $PART --workers 2 --shots shots ;;
+            account) node scripts/qa/account.mjs --base http://localhost:4330 --browser $BROWSER --shots shots ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.what }}-${{ matrix.browser }}-${{ matrix.part }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 3

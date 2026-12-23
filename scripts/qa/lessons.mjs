@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Takes lessons the way a learner does: works every widget, gets every question
 // wrong and then right, and finishes. Then does the walk again on a phone.
-//   node scripts/qa/lessons.mjs [--base URL] [--only slug,slug] [--workers 4] [--browser webkit]
+//   node scripts/qa/lessons.mjs [--base URL] [--only slug,slug] [--workers 4] [--browser webkit] [--part 2/6]
 //     --quick        skip the widgets, only walk the steps and questions
 //     --shots DIR    save a picture of every step
 //     --out FILE     save the findings as JSON
@@ -11,10 +11,10 @@ import { parseArgs } from 'node:util';
 import { exercise, tick } from './exercise.mjs';
 import { answer } from './learner.mjs';
 import { lessons } from './lessons-in-repo.mjs';
-import { collector, launch, picture, runAll } from './run.mjs';
+import { collector, launch, picture, runAll, share } from './run.mjs';
 
 const str = { type: 'string' };
-const { values: args } = parseArgs({ options: { base: str, only: str, workers: str, browser: str, shots: str, out: str, quick: { type: 'boolean' } } });
+const { values: args } = parseArgs({ options: { base: str, only: str, workers: str, browser: str, shots: str, out: str, part: str, quick: { type: 'boolean' } } });
 const BASE = args.base ?? 'https://learntinker.com';
 const probe = { path: fileURLToPath(new URL('./probe.js', import.meta.url)) };
 const DESKTOP = { width: 1100, height: 1000 };
@@ -140,7 +140,7 @@ async function take(browser, { slug, widgets }) {
 
 const started = Date.now();
 const browser = await launch(args.browser);
-const results = await runAll(lessons(args.only?.split(',')), args.workers ?? 4, (lesson) => take(browser, lesson));
+const results = await runAll(share(lessons(args.only?.split(',')), args.part), args.workers ?? 4, (lesson) => take(browser, lesson));
 await browser.close();
 
 const linkedFrom = new Map();
