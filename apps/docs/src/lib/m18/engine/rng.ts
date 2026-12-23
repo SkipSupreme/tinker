@@ -1,8 +1,7 @@
 // sfc32 PRNG seeded by cyrb128. Adapted from
 // https://github.com/bryc/code/blob/master/jshash/PRNGs.md (public domain).
-// Slice 3 uses this for weight init + train batch indices so a convergence
-// run is reproducible within the slice. Slice 4 ships the full determinism
-// surface (dropout masks, sampler, twin-seed test).
+// The first weights, the choice of training text and the sampler all draw from
+// it, which is why the same seed gives the same model.
 
 export function cyrb128(str: string): [number, number, number, number] {
   let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
@@ -47,7 +46,7 @@ export function seededRng(seed: number | string): () => number {
 }
 
 // Box-Muller transform: converts two uniforms in (0, 1) to two
-// independent N(0, 1) samples. Used by the He / std=0.02 weight initializer.
+// independent N(0, 1) samples.
 export function boxMuller(rng: () => number): [number, number] {
   let u1 = rng(); if (u1 < 1e-300) u1 = 1e-300;
   const u2 = rng();

@@ -40,7 +40,7 @@ export interface KernelSources {
   geluBwd:         string;
   lnBwd:           string;
   lnBwdParams:     string;
-  softmaxCEBwd:    string;
+  softmaxCrossEntropyBwd: string;
   embeddingBwdWte: string;
   embeddingBwdWpe: string;
   sumOfSquares:    string;
@@ -64,7 +64,7 @@ export interface Pipelines {
   geluBwd:         GPUComputePipeline;
   lnBwd:           GPUComputePipeline;
   lnBwdParams:     GPUComputePipeline;
-  softmaxCEBwd:    GPUComputePipeline;
+  softmaxCrossEntropyBwd: GPUComputePipeline;
   embeddingBwdWte: GPUComputePipeline;
   embeddingBwdWpe: GPUComputePipeline;
   sumOfSquares:    GPUComputePipeline;
@@ -98,6 +98,7 @@ export class EngineCore {
   // queue.submit() + every readback await have resolved, after which the call
   // site invokes destroyTemps() to keep WebGPU memory bounded across long runs.
   private temps: GPUBuffer[] = [];
+  private dims = new Map<string, GPUBuffer>();
 
   constructor(device: GPUDevice, cfg: ModelConfig, sources: KernelSources) {
     this.device = device; this.cfg = cfg;
@@ -138,7 +139,7 @@ export class EngineCore {
       geluBwd:         compile(sources.geluBwd, 'geluBwd'),
       lnBwd:           compile(sources.lnBwd, 'lnBwd'),
       lnBwdParams:     compile(sources.lnBwdParams, 'lnBwdParams'),
-      softmaxCEBwd:    compile(sources.softmaxCEBwd, 'softmaxCEBwd'),
+      softmaxCrossEntropyBwd: compile(sources.softmaxCrossEntropyBwd, 'softmaxCrossEntropyBwd'),
       embeddingBwdWte: compile(sources.embeddingBwdWte, 'embeddingBwdWte'),
       embeddingBwdWpe: compile(sources.embeddingBwdWpe, 'embeddingBwdWpe'),
       sumOfSquares:    compile(sources.sumOfSquares, 'sumOfSquares'),
@@ -175,6 +176,31 @@ export class EngineCore {
     await readback.mapAsync(GPUMapMode.READ);
     const out = new Float32Array(readback.getMappedRange()).slice();
     readback.unmap();
+    readback.destroy();
+    return out;
+  }
+
+  /** Every weight in one array, in the order flattenParams uses. */
+  async readWeights(): Promise<F32> {
+    const p = this.params;
+    const tensors = [
+      p.wte, p.wpe,
+      ...p.blocks.flatMap((b) => [b.ln1Gamma, b.ln1Beta, b.wQKV, b.wAttnOut, b.ln2Gamma, b.ln2Beta, b.wFFN1, b.wFFN2]),
+      p.lnFGamma, p.lnFBeta,
+    ];
+    const readback = this.device.createBuffer({
+      size: tensors.reduce((sum, t) => sum + t.buffer.size, 0),
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const enc = this.device.createCommandEncoder();
+    let at = 0;
+    for (const { buffer } of tensors) {
+      enc.copyBufferToBuffer(buffer, 0, readback, at, buffer.size);
+      at += buffer.size;
+    }
+    this.device.queue.submit([enc.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const out = new Float32Array(readback.getMappedRange()).slice();
     readback.destroy();
     return out;
   }
@@ -278,12 +304,17 @@ export class EngineCore {
 
   // ── per-op dispatch helpers ────────────────────────────────────────────────
 
+  /** Dimensions for a kernel. Every step asks for the same few, so they are kept. */
   private uniform(values: number[]): GPUBuffer {
-    const buf = this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const arr = new Uint32Array(4);
-    for (let i = 0; i < 4; i++) arr[i] = values[i] ?? 0;
-    this.device.queue.writeBuffer(buf, 0, arr.buffer);
-    this.temps.push(buf);
+    const key = values.join();
+    let buf = this.dims.get(key);
+    if (!buf) {
+      buf = this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const arr = new Uint32Array(4);
+      arr.set(values);
+      this.device.queue.writeBuffer(buf, 0, arr);
+      this.dims.set(key, buf);
+    }
     return buf;
   }
 
@@ -448,7 +479,7 @@ export class EngineCore {
     this.destroyTensor(bk.dLn2);    this.destroyTensor(bk.dFfn2);
     this.destroyTensor(bk.dFfn1A);  this.destroyTensor(bk.dFfn1P);
     this.destroyTensor(bk.dLnF);    this.destroyTensor(bk.dEmb);
-    this.destroyTensor(bk.dResAcc);
+    this.destroyTensor(bk.dResAcc); this.destroyTensor(bk.lnStats);
     // Per-parameter grad / m / v buffers — owned by trainCtx, not params.
     this.disposeModelParams(c.grads);
     this.disposeModelParams(c.optM);
@@ -531,6 +562,7 @@ export class EngineCore {
       dLnF:    this.alloc([N, d]),
       dEmb:    this.alloc([N, d]),
       dResAcc: this.alloc([N, d]),     // helper for residual-add of LN-bwd output
+      lnStats: this.alloc([N, 2]),     // mean and 1/σ of each row, from lnBwd to lnBwdParams
     };
 
     // Per-parameter grads + AdamW (m, v) state.
@@ -666,7 +698,7 @@ export class EngineCore {
     {
       const pass = enc.beginComputePass();
       this.runForward(pass, B, N);
-      // Loss-only path: fire softmaxCEBwd just so lossPer fills, but we don't
+      // Loss-only path: fire softmaxCrossEntropyBwd just so lossPer fills, but we don't
       // care about dlogits or anything below. Cheap.
       this.dispatchSoftmaxCEBwd(pass, acts.logits, acts.tgt, back.dlogits, back.lossPer, N, this.cfg.vocabSize);
       pass.end();
@@ -850,12 +882,12 @@ export class EngineCore {
 
   private dispatchSoftmaxCEBwd(pass: GPUComputePassEncoder, logits: Tensor, targets: GPUBuffer, dlogits: Tensor, lossPer: Tensor, rows: number, V: number): void {
     const u = this.uniform([rows, V]);
-    const bg = this.bg(this.pipelines.softmaxCEBwd, [
+    const bg = this.bg(this.pipelines.softmaxCrossEntropyBwd, [
       { binding: 0, resource: logits.buffer }, { binding: 1, resource: targets },
       { binding: 2, resource: dlogits.buffer }, { binding: 3, resource: lossPer.buffer },
       { binding: 4, resource: u },
     ]);
-    pass.setPipeline(this.pipelines.softmaxCEBwd);
+    pass.setPipeline(this.pipelines.softmaxCrossEntropyBwd);
     pass.setBindGroup(0, bg);
     pass.dispatchWorkgroups(rows);
   }
@@ -876,7 +908,7 @@ export class EngineCore {
     const bg = this.bg(this.pipelines.lnBwd, [
       { binding: 0, resource: dy.buffer }, { binding: 1, resource: x.buffer },
       { binding: 2, resource: gamma.buffer }, { binding: 3, resource: dx.buffer },
-      { binding: 4, resource: u },
+      { binding: 4, resource: u }, { binding: 5, resource: this.trainCtx!.back.lnStats.buffer },
     ]);
     pass.setPipeline(this.pipelines.lnBwd);
     pass.setBindGroup(0, bg);
@@ -888,7 +920,7 @@ export class EngineCore {
     const bg = this.bg(this.pipelines.lnBwdParams, [
       { binding: 0, resource: dy.buffer }, { binding: 1, resource: x.buffer },
       { binding: 2, resource: dGamma.buffer }, { binding: 3, resource: dBeta.buffer },
-      { binding: 4, resource: u },
+      { binding: 4, resource: u }, { binding: 5, resource: this.trainCtx!.back.lnStats.buffer },
     ]);
     pass.setPipeline(this.pipelines.lnBwdParams);
     pass.setBindGroup(0, bg);
@@ -1018,6 +1050,7 @@ interface BackwardScratch {
   dLn1: Tensor; dLn2: Tensor; dFfn2: Tensor; dFfn1A: Tensor; dFfn1P: Tensor;
   dLnF: Tensor; dEmb: Tensor;
   dResAcc: Tensor;
+  lnStats: Tensor;
 }
 
 interface ParamSlot {

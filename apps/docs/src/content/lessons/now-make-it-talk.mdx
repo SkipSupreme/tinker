@@ -1,147 +1,126 @@
 ---
 title: Now make it talk
 module: m18-capstone
-summary: The same trained model, with three knobs. Temperature reshapes the distribution. Top-k throws away the long tail. Top-p chooses how much probability mass to keep. Watch the bars vanish in real time as you slide.
-estimatedMinutes: 30
+summary: Your model gives every character a chance and never picks one. The picking is up to you, and three knobs decide how it's done.
+estimatedMinutes: 22
 order: 4
 prereqs:
   - your-checkpoint
 conceptsCovered:
-  - sampling-as-post-processing
+  - sampling
   - temperature
-  - top-k-truncation
-  - nucleus-sampling
-  - degenerate-repetition
+  - top-k
+  - top-p
+  - greedy-decoding
+  - prompts
+transformer: "Your model does one thing. It reads up to 64 characters and gives each of the 65 it knows a chance of coming next. Everything in this lesson happened after that, and not one weight moved."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import SamplerKnobsPlayground from '../../components/demos/SamplerKnobsPlayground.svelte';
 
-<Step title="The model is a distribution, not a sentence">
-You spent the last three lessons training a transformer. The output of that transformer, at every position, is not a character. It is a probability distribution over all 65 characters in the tokenizer. The model says: "given the last 64 characters, here is how likely each of the 65 next characters is."
-
-To get an actual character out, something downstream of the model has to pick one. That picker is the **sampler**. The sampler is not part of the model. It is a small piece of code that runs *after* the model has done its work, takes the distribution, and converts it into a single token.
-
-The three knobs you are about to drag (temperature, top-k, top-p) all live inside the sampler. None of them change the model. The 206,016 weights are frozen. What changes is which slice of the model's distribution you allow the sampler to draw from.
-
-The widget below loads a reference checkpoint that we trained once for you (2,000 iters, seed `hamlet`, ~840 KB), and exposes a prompt plus those three knobs. Press regenerate.
+<Step title="It never picks">
+Here's your model, writing. Click any letter in the text to see what else could have gone there.
 
 <SamplerKnobsPlayground client:visible />
 
-The histogram in the middle is the model's actual output distribution at the most recent generated position, sorted from most-probable character (leftmost bar) to least-probable. The blue bars are the *nucleus*, the set of characters the sampler is actually allowed to draw from. Orange-dim bars are inside top-k but outside the nucleus. Grey bars are outside top-k entirely.
+The bars are the model's part. Every time, it gives all 65 characters a chance of coming next. The orange one is the one that got picked, and the model had no say in that. A few lines of code rolled some dice.
 
-If you want to use the checkpoint you trained in the last lesson instead of the reference one, hit "load your own."
+Click a letter in the middle of a word, then the first letter of a line. Halfway through a word it's often nearly sure. At the start of a line it could be almost anything.
 </Step>
 
-<Step title="Drag temperature to 0.1">
-Set the temperature slider all the way down to 0.1 and regenerate.
+<Step title="Turn the temperature down">
+Take it down to 0.1 and read what you get.
 
-The output collapses. You will see something like `the the the the the the the the the the`, or `nd, and the the the the the the`. The model has become aggressively repetitive.
+Ours wrote `The would the shall the shall be the shall be the will`. Before the scores become chances, each one is divided by the temperature, $\tau$:
 
-Here is what temperature does. Before the softmax, each logit $z_i$ is divided by $\tau$:
+$$
+p_i = \frac{e^{z_i / \tau}}{\sum_j e^{z_j / \tau}}
+$$
 
-$$p_i = \frac{\exp(z_i / \tau)}{\sum_j \exp(z_j / \tau)}$$
-
-At $\tau = 1.0$ that is just the model's raw distribution. At $\tau = 0.1$ every logit is multiplied by 10 before the softmax. That makes the biggest logit *hugely* bigger than the rest, and the softmax collapses to nearly all its mass on the single most-probable character. The histogram shows one tall bar and 64 invisible ones.
-
-The model still has a distribution over 65 characters. It is just that the distribution is now a near-Dirac, all the mass at one location. The sampler "samples" from it but always returns the same character. From there, the next position's distribution depends on the (now repetitive) prefix, so the model keeps proposing the same continuation, which makes the next argmax the same character, which is how `the the the the` happens.
-
-This is called **degenerate repetition**, and it is the canonical failure mode of low-temperature greedy decoding. Greedy decoding is just $\tau \to 0$, top-k = 1. It is also called argmax sampling.
+Dividing by 0.1 makes every score ten times bigger, and the gaps between them ten times wider. The favorite ends up with nearly all the chance, so it gets picked nearly every time. And if *the shall* is the likeliest thing to follow *the shall*, it never gets out again.
 </Step>
 
 <StepCheck
   id="now-make-it-talk#two-logit-softmax-tau-half"
-  title="High-confidence softmax"
-  prompt="p_top1 = "
+  title="Work one out"
+  prompt="chance ="
   answer={0.982}
   tolerance={0.003}
-  hint="At temperature 0.5, both logits are divided by 0.5, so 5.0/0.5 = 10 and 3.0/0.5 = 6. The softmax of [10, 6] is e^10 / (e^10 + e^6) = e^4 / (e^4 + 1) ≈ 54.6 / 55.6 ≈ 0.982."
+  hint="Divide both scores by the temperature first. After that, only the gap between them matters."
+  why="The scores turn into 10 and 6, so it's $\frac{1}{1 + e^{-4}}$. At a temperature of 1 it would have been 0.881."
+  mistakes={{
+    0.881: "That's the answer at a temperature of 1. Divide both scores by 0.5 before anything else.",
+    0.731: "That multiplies the scores by 0.5. Dividing by 0.5 doubles them.",
+    0.625: "That's 5 out of 8. Softmax raises $e$ to each score before it shares anything out.",
+  }}
 >
-The model is a two-character vocabulary for the sake of this question (this is not the real capstone vocab; we are just doing math on a small case). It outputs logits `[5.0, 3.0]`. The sampler runs with temperature 0.5 and no top-k or top-p truncation.
-
-**What is the probability assigned to the top-1 token?**
+A tiny model knows two characters and gives them scores of 5 and 3. The temperature is 0.5. What chance does the first one get?
 </StepCheck>
 
-<Step title="Drag temperature to 2.0">
-Now the other direction. Slide the temperature to 2.0 and regenerate.
+<Step title="Turn it up">
+Now take it to 2.
 
-The output looks like `JuX 9 vK,!Lq.Q?Z3Pj Y?xK i!  Tn4`. Random characters with no structure. This is the **entropy explosion** failure mode.
+Ours wrote `Gulse,i, blUT; gyfelf;-wine-Eyir!`. Dividing by 2 halves the gaps, so the long shots come up far more often.
 
-The math is symmetric to the temperature-0.1 case. Dividing each logit by 2.0 makes every logit half as decisive. The softmax flattens. At $\tau = 2.0$ the model still outputs a distribution, but now the top character only has, say, 5% probability instead of 30%. The sampler draws roughly at random from a near-uniform distribution. The 65-character vocabulary contains a lot of punctuation and capital letters that English usage forbids in most positions, and at high temperature the sampler picks them freely.
+One odd letter wouldn't do much harm. But your model reads its own writing. After `blUT;` it's looking at something it never saw in the plays, so its next guess is worse, and it goes downhill from there.
 
-The histogram visualizes this. At $\tau = 0.1$ you saw one tall bar. At $\tau = 2.0$ you see 65 short bars of comparable height. The model's underlying preferences are still there (the leftmost bar is still the tallest) but the *gap* between most-probable and least-probable has been compressed.
-
-So temperature is a single number that controls the **trade-off between coherence and surprise.** Low temperature: coherent but repetitive. High temperature: surprising but incoherent. The sweet spot for character-level Shakespeare tends to be around 0.8.
-
-Reset temperature to 0.8 before moving on.
+Somewhere near 0.8 suits this model. That's our taste, so go and find yours.
 </Step>
 
-<Step title="Top-k: throw away the long tail">
-Set top-k to 1 and regenerate. The output is identical to low-temperature decoding (you get the argmax every time, even at $\tau = 0.8$). The histogram shows 64 grey bars and 1 tall blue one.
+<Step title="Cut off the tail">
+There's another way to deal with long shots. Don't let them in. Press **Reset the knobs**, set top-k to 5, and click a few letters. The grey ones can't be picked any more. Then slide top-k all the way right to turn it off, set top-p to 0.9, and click the same letters.
 
-Slide top-k up to 5. Now only the five most-probable characters are eligible. The histogram shows 5 colored bars and 60 grey ones. The output is still pretty coherent because the bottom-60 characters of the distribution at any given position are almost always *terrible* candidates that the model has correctly assigned low probability to. Truncating them away doesn't hurt much.
+**Top-k** keeps the 5 likeliest characters, and it's 5 wherever you look.
 
-Slide top-k up to 40. The histogram shows 40 bars in color, 25 in grey. The output is essentially identical to "no truncation at all" at this checkpoint, because the model already concentrates almost all of its mass in the top ~30 characters.
+**Top-p** keeps as few as it needs to hold 90% of the chance. Inside a word that's usually about 3, and for one letter in five it's only 1. At the start of a word it's around 15.
 
-This is what top-k does. After the temperature softmax, it sorts the distribution and zeros out everything outside the top *k*. The remaining probabilities are then renormalized to sum to 1. The sampler draws from that renormalized distribution.
-
-Top-k is a **hard cutoff**. It says "the 26th-likeliest character is never allowed, regardless of context." This works fine on average but can be wrong in specific contexts: sometimes the right character genuinely is the 26th most probable, and top-k will refuse to sample it.
-</Step>
-
-<Step title="Top-p: throw away the long tail more carefully">
-Set top-k back to 65 (no top-k truncation). Now slide top-p from 1.0 down toward 0.5.
-
-Watch the histogram. At $p = 1.0$ all bars are blue (the nucleus is the whole distribution). At $p = 0.95$ the trailing 1-3 bars fade out of nucleus color: the model concentrates 95% of its probability mass on the leading characters, so the rest is the trailing 5%, which top-p discards. At $p = 0.5$ only the first few bars remain in nucleus color; the rest are dimmed.
-
-The nucleus-boundary marker (the teal dashed line) shows where the prefix-sum of probabilities crosses your $p$ threshold. The set of characters to the *left* of that line is the nucleus. The sampler draws from inside the nucleus, renormalized.
-
-Top-p is the **adaptive cousin** of top-k. Instead of a hard count, it asks "how much probability mass do I want?" If the model is very confident at this position (one tall bar, many short ones), top-p 0.95 will give you a small nucleus (maybe 3-5 characters). If the model is genuinely uncertain (many bars of comparable height), top-p 0.95 will give you a larger nucleus. The sampler adapts to the model's confidence at every position.
-
-Most modern samplers (the GPT API default included) use top-p with $\tau \approx 0.8$ and $p \approx 0.9$ to $0.95$.
+That's the case for top-p. A fixed 5 is stingy when anything could come next, and generous when only one letter makes sense.
 </Step>
 
 <StepCheck
-  id="now-make-it-talk#greedy-prob-mass-one"
-  title="When sampling stops being random"
-  prompt="p_top1 = "
-  answer={1}
-  tolerance={0.001}
-  hint="Top-k=1 zeros out 64 of the 65 logits. After renormalization, all remaining probability is on the single surviving token. Temperature does not change this (it only rescales the relative ratios between the zeroed-out logits, which are already zero)."
+  id="now-make-it-talk#top-p-keeps-how-many"
+  title="How many get through?"
+  prompt="It keeps"
+  answer={3}
+  hint="Add up the chances from the left, and stop as soon as you have enough."
+  why="$0.5 + 0.2$ is only 0.7, and the third one takes it to 0.85. Those three then share all of the chance between them, so the first goes from 0.5 up to about 0.59."
+  mistakes={{
+    2: "Those two hold 0.7, which isn't enough yet. It keeps going until it has at least 0.8.",
+    4: "The first three already hold 0.85, so it stops there.",
+    5: "That's all of them. It stops as soon as it holds 0.8.",
+  }}
 >
-You set temperature very close to 0 and top-k to 1. There is no randomness left; the sampler always picks the single most-probable character. People call this **greedy decoding** (or **argmax sampling**).
-
-**What is the probability the sampler assigns to the chosen character at every step?**
+Five characters have chances of 0.5, 0.2, 0.15, 0.1 and 0.05. How many does top-p keep when it's set to 0.8?
 </StepCheck>
 
-<Step title="Prompt engineering">
-Type `ROMEO:` into the prompt textbox (default), regenerate. The model produces dialog-formatted continuation, character name followed by a line of speech, because tiny-shakespeare is largely written in that format and the model picked up the convention.
+<StepCheck
+  id="now-make-it-talk#greedy-prob-mass-one"
+  title="No dice"
+  prompt="chance ="
+  answer={1}
+  hint="How many characters are left to pick from?"
+  why="It's the only one left, so it gets all of the chance. This is called **greedy decoding**, and the temperature can't change it."
+  mistakes={{ 0.0154: "That's a fair pick among all 65. With top-k at 1, how many are left in the draw?" }}
+>
+Turn top-p off, set top-k to 1, and roll new dice a few times. The text doesn't change. What chance does the likeliest character have of being picked now?
+</StepCheck>
 
-Try `QUEEN:`. Same structural pattern. Try `let me not to the marriage`, the opening of Sonnet 116. The model will not produce the rest of the sonnet (it does not have anywhere near the capacity to memorize specific lines), but the continuation will be vaguely sonnet-like in shape.
+<Step title="Give it something to start from">
+Reset the knobs. Type `JULIET:` in the box at the top, and then your own name with a colon after it. It has never met you, but it knows what comes after a name and a colon, so you get a speech.
 
-The "prompt" is just the context the model conditions on. The transformer reads the last 64 characters and emits a distribution for the next one. Whatever you type seeds the autoregressive loop. The model does not understand your prompt the way a chat model does; it just continues from it.
+It isn't answering you. It reads the last 64 characters and carries on from there. A chatbot does the same with a much longer stretch of text, and it's had a lot more training on conversations, where the likeliest way to carry on is a reply.
 
-This is what people call **in-context learning** in the small. The model adapts its next-token distribution to match the patterns in the input. It is not learning anything in the gradient-update sense (the weights are frozen). It is conditioning. And conditioning is most of what a language model does.
+(Most digits get left out. There's only one in its alphabet, a 3.)
 </Step>
 
-<Step title="Same knobs, different seed">
-Change the sampler seed from `go` to `flow` (or anything). Regenerate. Keep the prompt and the three knobs identical.
+<Step title="Same dice, same words">
+Press **Roll new dice** and you get a different text. Press **First dice again** and the first one comes back, letter for letter, because the dice come out of a seed as well.
 
-You get a different sample.
+So four things decide what you read: the weights, the start you gave it, the knobs, and the seed. When somebody shows you something wonderful a model wrote, it's fair to ask how many times they rolled.
 
-Now change the seed back to `go`. Regenerate. You get the *exact same* sample as the first time.
+And through all of that, your 206,016 numbers never moved. The knobs change what your model says. To change what it knows, you'd have to train it again.
 
-This is the same byte-for-byte determinism story from lesson 18.3. The model's distribution at every position is a deterministic function of the input. The sampler's draws are pseudo-random, but the PRNG is seeded by your seed string. Same seed, same draws, same output. Different seed, different draws, different output, but the *space* of outputs the sampler is choosing from is identical because the model is the same.
-
-This is how research reproducibility works. Reporting "we sampled with $\tau = 0.8$, top-p $= 0.95$, seed = 42" is a complete specification: anyone with the same checkpoint can reproduce the exact same generation.
-</Step>
-
-<Step title="What you're not editing">
-You have been turning knobs for 25 minutes. You have changed the temperature, the top-k, the top-p, the prompt, the seed. None of these changed the model. The 206,016 weights are the same weights they were when the page loaded.
-
-You are editing the post-processing of the model's distribution. The model produces 65 probabilities at every position; the sampler decides which one to draw. That is the whole sampling story.
-
-If you wanted to change what the model *knows*, you would have to train more (with more data, or for more steps, or on different text). If you wanted to change what the model *says given what it knows*, you have these three knobs. Production LLMs expose the same three knobs, plus a few others (frequency penalty, presence penalty, logit bias), and that is the entire sampler surface.
-
-Next lesson: the credits roll. The course is closing on itself.
+There's one lesson left, and there's nothing in it to learn.
 </Step>

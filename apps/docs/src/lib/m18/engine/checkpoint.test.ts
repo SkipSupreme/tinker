@@ -1,6 +1,5 @@
-// Slice 4: checkpoint format tests. Pin the byte layout so the .bin is a
-// stable contract across releases, and prove the determinism story end-to-end
-// at the (seeded init → flatten → bytes) layer without needing a GPU.
+// The byte layout of a saved model is a promise: files people downloaded have
+// to keep opening.
 
 import { describe, expect, it } from 'vitest';
 import { M18_CONFIG } from './config';
@@ -36,7 +35,7 @@ const sameBytes = (a: Float32Array, b: Float32Array) =>
   Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
 
 describe('paramElementCount', () => {
-  it('matches the brief: ~209k for the locked m18 config', () => {
+  it('counts 206,016 for the capstone model', () => {
     const n = paramElementCount(M18_CONFIG);
     // wte (65·64) + wpe (64·64) + 4·(2·64 + 64·192 + 64·64 + 2·64 + 64·256 + 256·64) + 2·64
     // = 4160 + 4096 + 4·49408 + 128 = 206016
@@ -78,7 +77,7 @@ describe('writeCheckpoint / readCheckpoint', () => {
   it('round-trips meta + params with bit-equal floats', async () => {
     const params = seededInitWeights(M18_CONFIG, 'hamlet');
     const meta = makeMeta();
-    const blob = writeCheckpoint(params, meta);
+    const blob = writeCheckpoint(flattenParams(params, M18_CONFIG), meta);
 
     // header (512) + 206016 floats * 4 bytes = 824576
     expect(blob.size).toBe(HEADER_BYTES + paramElementCount(M18_CONFIG) * 4);
@@ -92,24 +91,30 @@ describe('writeCheckpoint / readCheckpoint', () => {
     expect(params2.blocks[3].wFFN2).toEqual(params.blocks[3].wFFN2);
   });
 
-  it('rejects a wrong-magic header', async () => {
-    const params = seededInitWeights(M18_CONFIG, 'x');
-    // @ts-expect-error: deliberately wrong magic to test the guard
-    const meta = makeMeta({ format: 'tinker-m18-v0' });
-    expect(() => writeCheckpoint(params, meta)).toThrow(/format/);
+  it('takes a seed in any alphabet', async () => {
+    const flat = flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG);
+    const seed = 'ハムレット'.repeat(8);
+    const file = await writeCheckpoint(flat, makeMeta({ seed })).arrayBuffer();
+    expect(file.byteLength).toBe(HEADER_BYTES + flat.byteLength);
+    expect(readCheckpoint(file, M18_CONFIG).meta.seed).toBe(seed);
+  });
+
+  it('rejects a file that is something else', async () => {
+    const flat = flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG);
+    const file = await writeCheckpoint(flat, makeMeta({ format: 'tinker-m18-v0' as typeof MAGIC })).arrayBuffer();
+    expect(() => readCheckpoint(file, M18_CONFIG)).toThrow(/format/);
+    expect(() => readCheckpoint(new ArrayBuffer(900_000), M18_CONFIG)).toThrow(/JSON/);
   });
 
   it('rejects a config mismatch on read', async () => {
-    const params = seededInitWeights(M18_CONFIG, 'x');
-    const blob = writeCheckpoint(params, makeMeta());
+    const blob = writeCheckpoint(flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG), makeMeta());
     const buf = await blob.arrayBuffer();
     const wrongCfg = { ...M18_CONFIG, dModel: 128 };
     expect(() => readCheckpoint(buf, wrongCfg)).toThrow(/dModel/);
   });
 
   it('rejects a truncated buffer', async () => {
-    const params = seededInitWeights(M18_CONFIG, 'x');
-    const blob = writeCheckpoint(params, makeMeta());
+    const blob = writeCheckpoint(flattenParams(seededInitWeights(M18_CONFIG, 'x'), M18_CONFIG), makeMeta());
     const buf = await blob.arrayBuffer();
     const truncated = buf.slice(0, buf.byteLength - 4);
     expect(() => readCheckpoint(truncated, M18_CONFIG)).toThrow(/bytes/);
@@ -140,8 +145,8 @@ describe('determinism: twin-seed produces byte-identical .bin', () => {
 
   it('same seed → byte-identical .bin checkpoint', async () => {
     const meta = makeMeta();
-    const a = await writeCheckpoint(seededInitWeights(M18_CONFIG, 'hamlet'), meta).arrayBuffer();
-    const b = await writeCheckpoint(seededInitWeights(M18_CONFIG, 'hamlet'), meta).arrayBuffer();
+    const file = () => writeCheckpoint(flattenParams(seededInitWeights(M18_CONFIG, 'hamlet'), M18_CONFIG), meta).arrayBuffer();
+    const [a, b] = [await file(), await file()];
     expect(a.byteLength).toBe(b.byteLength);
     const aU8 = new Uint8Array(a), bU8 = new Uint8Array(b);
     for (let i = 0; i < aU8.length; i++) {

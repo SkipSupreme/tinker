@@ -1,16 +1,16 @@
 ---
 title: The credits roll
 module: m18-capstone
-summary: Six files. About four hundred lines of code. Every line is something you wrote, and something you understand. The model is still talking above the scroll. Read the code.
-estimatedMinutes: 18
+summary: Every program that ran while you trained, in the order it ran, with its real code and the people who thought of it.
+estimatedMinutes: 10
 order: 5
 prereqs:
   - now-make-it-talk
 conceptsCovered:
-  - the-engine-is-the-course
-  - reading-as-comprehension
-  - the-endgame
-  - where-to-next
+  - reading-the-engine
+  - who-thought-of-it
+  - what-to-read-next
+transformer: "There's nothing left to point at. This was the transformer, and you've read its code."
 ---
 
 import Step from '../../components/lesson/Step.astro';
@@ -18,47 +18,41 @@ import StepChoice from '../../components/lesson/StepChoice.astro';
 import Choice from '../../components/lesson/Choice.astro';
 import CreditsRollPanel from '../../components/demos/CreditsRollPanel.svelte';
 
-<Step title="Read the code">
-The next four minutes are not new content.
+<Step title="Everyone who was in it">
+Press **Roll the credits** and sit back, or scroll through at your own speed.
 
 <CreditsRollPanel client:visible />
 
-The model above is sampling from the reference checkpoint, one character every three hundred and fifty milliseconds, while six pedagogically dense source files scroll past below. The model and the code are not separate things. The model *is* the code (plus 206,016 floats). The code is what runs every time anyone presses Start on any page in this module.
+These are the 21 programs that ran on your GPU, in order of appearance, with the lesson where you met each idea and the people who had it first. The orange names open the code. It's the code that ran, comments and all, and the whole lot comes to 971 lines.
 
-Scroll, or let it scroll itself. Pause whenever you want to read something twice.
-</Step>
-
-<Step title="The endgame">
-This is the entire course.
-
-You started in M5 with $f(x) = x^2$ and a single derivative. You finish here with a transformer you trained yourself, on hardware you own, with weights you can save, in roughly the time it takes to brew coffee.
-
-There is no module after this one. There is the model, the artifact, and the next thing you decide to learn.
-
-Push the button again. Watch it learn. Then close this tab and go read a paper.
+Look out for `sumOfSquares`. In the first lesson of this course you asked how far a number is from zero. This is that question again, asked about a list of 206,016 numbers, on every step of your run.
 </Step>
 
 <StepChoice
   id="the-credits-roll#what-you-built"
-  title="Name the artifact"
+  title="So what is it?"
   single
-  hint="A trained model is code that defines the computation plus weights that set the behavior."
+  hint="If you wanted to send your model to a friend, what would you have to send?"
+  why="The code says what to multiply by what, and the weights are what to multiply. Neither is any use without the other."
 >
-When this course says you built a tiny transformer, what is the actual artifact?
+Somebody at dinner asks what your model actually is. What do you tell them?
 
-<Choice>A prompt template wrapped around someone else's hosted model.</Choice>
-<Choice correct>Source code that defines the computation, plus learned weights you can save and reload.</Choice>
-<Choice>A static lookup table with every possible Shakespeare-like sentence prewritten.</Choice>
+<Choice why="The plays aren't in there. They're more than a million characters long, and your file is 824,576 bytes.">A copy of Shakespeare's plays that it looks things up in</Choice>
+<Choice correct>Some code that multiplies and adds, and a file of numbers for it to use</Choice>
+<Choice why="A table like that would need a box for every possible run of 64 characters. Yours has 206,016 numbers.">A table of everything that could come next</Choice>
+<Choice why="You started from random numbers and trained every one of them yourself.">Somebody else's model with a clever prompt in front of it</Choice>
 </StepChoice>
 
-<Step title="Where to next">
-Three honest pointers, none of them about Tinker.
+<Step title="Where to go next">
+**Read nanoGPT.** [Andrej Karpathy's version](https://github.com/karpathy/nanoGPT) of this model is about 300 lines of PyTorch, with about 300 more to train it. You'll recognize all of it. Its own page calls it old now and sends you to [nanochat](https://github.com/karpathy/nanochat), which goes all the way to a small chatbot. Read the old one first. It's shorter.
 
-**Read GPT-2 in nanoGPT.** Karpathy's nanoGPT is about 600 lines of PyTorch. You can read every line. The architecture is identical to what you just trained. The differences are scale (12 layers, d_model 768, vocab 50,257), and that someone trained it for a few hundred hours on a few hundred GPUs instead of five minutes on your laptop. The code is the same shape.
+**Look inside one.** [A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html) takes tiny transformers apart to find out what their attention heads are doing. The ones in the paper have two layers at most. Yours has four, and nobody has looked inside it.
 
-**Scale up your own checkpoint.** Same code, swap `tinyshakespeare.txt` for a 30 MB corpus you care about. Bump `nLayer` to 6, `dModel` to 128. Train for thirty minutes instead of five. The .bin will be larger. The sampler will be the same. Nothing else needs to change.
+**Break it on purpose.** Go back to the first lesson of this module and open **Change the recipe**. Guess what will happen, then run it and see. That's most of what research is.
+</Step>
 
-**Mechanistic interpretability.** Anthropic publishes a research line called transformer-circuits that tries to understand, line by line, what individual attention heads and individual neurons are *for* in a trained transformer. The residual-stream framing you read in M16 maps directly onto the model you trained here. The smallest interesting subject in mech-interp is a model of about your scale. Your `.bin` is enough to start reading.
+<Step title="That's all of it">
+You started with a dot on a line. You've got a language model now, and you can say what every number in it is for.
 
-That's the end. Thank you for working through it.
+Train one more if you like. Then close this tab and go read a paper. You can.
 </Step>

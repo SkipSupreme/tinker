@@ -1,6 +1,5 @@
-// CPU reference forward; composes the per-op twins into a full transformer
-// forward pass. Used by the /dev/m18-forward/ smoke widget to compare against
-// the WGSL forward at ~1e-4 tolerance.
+// The whole model on the CPU. The sampler falls back to it where there is no
+// GPU, and scripts/m18/check-engine.mjs holds the shaders to it.
 
 import type { ModelConfig } from '../config';
 import type { F32, ModelParamData } from '../engine';

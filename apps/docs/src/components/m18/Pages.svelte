@@ -1,38 +1,42 @@
 <script lang="ts">
-  /**
-   * What the capstone model writes as it trains. Every word of it came from a
-   * real run of the engine in lib/m18, recorded by scripts/m18/record-run.mjs.
-   */
-  import run from './training-run.json';
+  import type { Stop } from '../../lib/m18/train';
 
-  let at = $state(0);
-  const stop = $derived(run.stops[at]);
+  /** What a model wrote at each stop of its training, with a slider through them. */
+  interface Props {
+    stops: Stop[];
+    at?: number;
+    /** What it is writing at this moment. */
+    writing?: string;
+    /** Said beside the slider while it is still at the start. */
+    invite?: string;
+    onslide?: () => void;
+  }
+  let { stops, at = $bindable(0), writing = '', invite = '', onslide }: Props = $props();
+
+  const id = $props.id();
+  const stop = $derived(stops[Math.min(at, stops.length - 1)]);
   const count = (n: number) => n.toLocaleString('en-US');
 </script>
 
-<div class="run">
-  <p class="page" aria-live="polite">{stop.text}</p>
+<div class="pages">
+  <p class="page">{writing || (stop?.text ?? '')}</p>
   <div class="controls">
-    <label for="training-steps">{at === 0 ? 'Drag to train it' : `After ${count(stop.step)} steps`}</label>
+    <label for={id}>{at === 0 && invite ? invite : `After ${count(stop?.step ?? 0)} steps`}</label>
     <input
-      id="training-steps"
+      {id}
       type="range"
       min="0"
-      max={run.stops.length - 1}
+      max={Math.max(1, stops.length - 1)}
+      disabled={stops.length < 2}
       bind:value={at}
-      aria-valuetext={`${count(stop.step)} training steps`}
+      oninput={() => onslide?.()}
+      aria-valuetext={`${count(stop?.step ?? 0)} training steps`}
     />
-    <span class="loss">loss {stop.loss.toFixed(2)}</span>
+    <span class="loss">{stop ? `loss ${stop.loss.toFixed(2)}` : ''}</span>
   </div>
 </div>
 
 <style>
-  .run {
-    border-radius: var(--radius-card);
-    border: 1px solid var(--demo-card-border);
-    background: var(--demo-card);
-    box-shadow: var(--shadow-card);
-  }
   .page {
     height: 20rem;
     margin: 0;
@@ -59,7 +63,11 @@
     min-width: 9.5rem;
     font-weight: 600;
   }
-  .loss { color: var(--site-fg-muted); }
+  .loss {
+    min-width: 4.5rem;
+    text-align: right;
+    color: var(--site-fg-muted);
+  }
   @media (max-width: 560px) {
     .controls { grid-template-columns: 1fr auto; }
     label { min-width: 0; }

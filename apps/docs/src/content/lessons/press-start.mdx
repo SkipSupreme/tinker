@@ -1,121 +1,145 @@
 ---
 title: Press start
 module: m18-capstone
-summary: Boot the engine. Watch the first iteration take three seconds because every WGSL shader compiles on first dispatch. Then watch the rest take eighty milliseconds. The training loop you wrote in M17 is now running on the GPU you own.
-estimatedMinutes: 15
+summary: Train a language model on your own graphics chip, and find out what it's doing while you wait. It takes a minute or two.
+estimatedMinutes: 16
 order: 1
 prereqs:
   - how-distributions-become-text
 conceptsCovered:
-  - webgpu-init
-  - kernel-dispatch-count
-  - shader-warmup-anomaly
-  - press-start
+  - training-in-the-browser
+  - training-step
+  - loss-and-perplexity
+  - forward-pass-on-the-gpu
+  - webgpu
+transformer: "This is the one. Its 206,016 numbers started out as random noise from a seed you typed, and by the end of the run every one of them had been moved 2,000 times."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
 import RunnerPanel from '../../components/demos/RunnerPanel.svelte';
 
-<Step title="Everything is on this page">
-You built every part. M5 gave you the derivative. M7 gave you matmul. M10 gave you AdamW. M12 gave you backprop. M13 gave you layer-norm. M15 gave you attention. M16 stacked it into a block. M17 wrapped it in a training loop. M18 is the same pieces, all at once, in your tab.
-
-The widget below is the runner. It loads the same tiny-shakespeare corpus nanoGPT uses (about 1.1 million characters, 65 unique characters), instantiates a transformer, and trains it for 2,000 steps. Don't press anything yet. Just look at it.
+<Step title="Train it">
+Type any word you like as the seed, or keep ours, and press **Train it**.
 
 <RunnerPanel client:visible />
 
-A few things to be honest about first.
-
-This model is **about 209,000 parameters**. ChatGPT is something like 1.7 trillion. The point of this page is not the model. It is what you understand about it. By the end of the module you can read every line of code that runs when you press Start, because you wrote every line of code that runs when you press Start.
-
-The runtime is not a library. We wrote about 400 lines of WGSL ourselves, one shader per operation: an embedding gather, a layer-norm, a tiled matmul, a causal scaled-dot-product attention, a GELU, an AdamW step. That decision is one sentence in this lesson, on purpose. The shaders are not the lesson. The fact that they exist is.
+Your model is reading Shakespeare's plays and trying to guess the next letter. A recent laptop needs a minute or two, and you don't have to sit and stare at it. It writes on the page under the chart, and it starts with noise. Read on, and look back at that page now and then.
 </Step>
 
-<Step title="What a forward pass actually dispatches">
-Open the widget and look at the architecture line in the caption: 4 layers, 4 heads, d_model=64, T=64, vocab=65. Each transformer block runs **ten kernel dispatches** when you push a batch through it:
+<Step title="What the chart says">
+The height is the **loss**, which is how surprised the model is, on average, by the letter that really came next. The blue line is for the text it's training on. The teal dots are for the last tenth of the plays, which it never trains on. The grey line is a run we recorded, so you can see where yours is heading.
 
-1. LN<sub>1</sub>
-2. QKV matmul (one fused linear that produces queries, keys, and values together)
-3. Causal scaled-dot-product attention
-4. Attention-output matmul
-5. Residual add
-6. LN<sub>2</sub>
-7. FFN matmul 1 (expand to 4× width)
-8. GELU
-9. FFN matmul 2 (project back to width)
-10. Residual add
+It started close to 4.17. That's $\ln 65$, what you score when you give all 65 characters the same chance, so it's the right place for a model that knows nothing. When you build one of these yourself, check that number first. If the loss starts somewhere else, something is wired up wrong.
+</Step>
 
-Around the four blocks, three more dispatches run at the boundary: an embedding gather at the very start, a final layer-norm, and the unembedding matmul that turns the residual stream back into logits over the 65 characters.
+<StepCheck
+  id="press-start#loss-as-equal-choices"
+  title="How unsure is that?"
+  prompt="It's like choosing between"
+  answer={6}
+  tolerance={0.1}
+  hint="Loss is a natural logarithm, which is why 65 choices came out as 4.17. What undoes a logarithm?"
+  why="$e^{1.79}$ is about 5.99. You met this number in module 9 as the **perplexity**."
+  mistakes={{
+    1.79: "That's the loss itself, so it still has a logarithm in it. Undo that and you have a number of choices.",
+    3.46: "That's $2^{1.79}$. This loss is a natural logarithm, so the base is $e$.",
+    28: "That shrinks 65 in step with the loss. Logarithms don't shrink in step. Undo the logarithm instead.",
+  }}
+>
+At the start, your model is as unsure as somebody choosing between 65 characters. Our run ended with a loss of 1.79. How many equally likely characters is that like choosing between?
+</StepCheck>
+
+<Step title="What one step does">
+The chart counts steps. Here's what your GPU does in each one:
+
+1. It picks 32 pieces of text at random, 64 characters each.
+2. It guesses the next character at every position, which makes 2,048 guesses.
+3. It scores the guesses and averages the scores. That's one point on the blue line.
+4. It works out, for each of the 206,016 weights, which way to move it and how hard.
+5. It moves them all.
+
+That's a forward pass, a loss, a backward pass and Adam. You've worked through each of those on its own. This is the first time all four have been in the same room.
+</Step>
+
+<StepCheck
+  id="press-start#times-through-the-text"
+  title="How often does it read the plays?"
+  prompt="times ="
+  answer={4.08}
+  tolerance={0.1}
+  hint="How many characters does one step read? And how many does the whole run read?"
+  why="$2000 \times 32 \times 64$ is 4,096,000 characters, about four times what there is. The pieces are picked at random, so some lines come round eight times, and about one character in sixty never comes up."
+  mistakes={{
+    0.1275: "That's one piece for each step. Every step reads 32 of them.",
+    0.0638: "That counts the pieces. Each piece is 64 characters long.",
+    3.67: "That divides by all of the text. The tenth behind the teal dots doesn't get trained on.",
+  }}
+>
+There are 1,003,854 characters to train on. A run is 2,000 steps, and each step reads 32 pieces of 64 characters. How many times over does your model read the whole thing?
+</StepCheck>
+
+<Step title="One trip through">
+The guessing is the forward pass. On the GPU it's a row of small programs, and each one reads some numbers and writes some others. Every block runs these ten:
+
+1. Normalize.
+2. Multiply by the weights that make the queries, keys and values.
+3. Do the attention.
+4. Multiply by the output weights.
+5. Add the result to what was there.
+6. Normalize again.
+7. Multiply, going from 64 numbers up to 256.
+8. Put a bend in it with GELU.
+9. Multiply, going back down to 64.
+10. Add again.
+
+That's the block you put together in module 16. In front of the first one, one program looks up the numbers for each character and its place. After the last one, one program normalizes and one compares the result with all 65 characters.
 </Step>
 
 <StepCheck
   id="press-start#kernel-dispatch-count-4-blocks"
-  title="Count the kernels"
-  prompt="dispatches = "
+  title="Count the programs"
+  prompt="programs ="
   answer={43}
-  tolerance={1}
-  hint="Ten per block, four blocks, plus three boundary dispatches (embedding gather, final LN, unembed). 10 × 4 + 3."
+  hint="How many run inside the four blocks, and how many outside them?"
+  why="Four blocks of 10, and 3 outside. A whole training step, with the backward pass and Adam, runs 276."
+  mistakes={{
+    40: "That's the four blocks. There are a few more, in front of them and after them.",
+    13: "That's one block and the three outside it. The model has four blocks.",
+    52: "That runs the three outside programs once for every block. They only run once.",
+  }}
 >
-The model has four blocks. Each block runs ten kernel dispatches. Plus three more at the boundary (embed, final LN, unembed).
-
-**How many kernel dispatches does one forward pass through this model run?**
+Your model has 4 blocks. How many programs run on the way from the text to the guesses?
 </StepCheck>
 
-<Step title="How the GPU got here">
-The three lines that turn a browser tab into a GPU compute target:
+<Step title="How a web page gets your GPU">
+It asks. These three lines are JavaScript:
 
-```ts
-if (!navigator.gpu) throw new Error('no WebGPU');
+```js
 const adapter = await navigator.gpu.requestAdapter();
-const device  = await adapter.requestDevice();
+const device = await adapter.requestDevice();
+const program = device.createShaderModule({ code });
 ```
 
-That's it. The adapter is the physical thing the browser sees (your M-series Mac's Apple GPU, your laptop's Intel iGPU, whatever you have). The device is the logical handle you create pipelines and buffers against. WebGPU only guarantees `f32` portably; we use `f32` end-to-end on purpose. (Half-precision exists as an opt-in feature flag and is still missing on most Linux drivers and every Qualcomm Android chip as of 2026, so we don't touch it.)
+The first asks the browser for a GPU, the second opens a connection to it, and the third hands over one of the programs. The programs themselves are written in a small language called WGSL. This is the one that adds, in steps 5 and 10 of every block:
 
-Past those three lines, every kernel is just a `@compute @workgroup_size(...)` function reading and writing `array<f32>` buffers. The matmuls, the layer-norms, the attention; all the same shape. A kernel is a function with a dispatch grid wrapped around it.
+```wgsl
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= dims.x) { return; }
+  out[i] = a[i] + b[i];
+}
+```
+
+It adds two numbers. The GPU runs one copy of it for every number in the list, a great many of them at the same time, and that's where the speed comes from. In the last lesson you can read all the others.
+
+Your browser downloads the plays once, about a megabyte. After that nothing comes in and nothing goes out. The training happens on your own chip.
 </Step>
 
-<Step title="What ships with the page">
-Two static assets fly across the wire when the runner loads:
+<Step title="What you've got now">
+When the line gets to the right-hand edge, your model is trained, and it's saved in this browser. The next four lessons use it. If you train another one, that one takes its place.
 
-- `/m18/tinyshakespeare.txt` — about 1 MB of Shakespeare's complete works. Loaded as text once, encoded to a 65-character vocabulary in JavaScript, split 90/10 into train and validation. This is the same `input.txt` nanoGPT trains on.
-- The reference checkpoint for lesson 18.4 (not loaded until then). About 825 KB total: a 512-byte JSON header followed by 206,016 `f32` weights. We'll meet it when we need it.
+GPT-3 came out in 2020 and has 175 billion weights. Yours has 206,016, so you'd need about 850,000 of these to match it. The parts are the same, though, and you know what every one of them is for.
 
-The model itself is not a file. The 209,000 weights are initialized in the browser from your seed string the moment you press Start. No download. The whole architecture lives in the code shipped with this page.
-</Step>
-
-<StepCheck
-  id="press-start#topp-threshold-0-9"
-  title="Read the sampler"
-  prompt="cumulative_p stops at "
-  answer={0.9}
-  tolerance={0.001}
-  hint="Top-p sampling truncates the sorted distribution at the smallest prefix whose cumulative probability reaches the threshold you set. The threshold is the parameter."
->
-You set up the sampler in M17 already. Top-p (nucleus) sampling sorts the next-token distribution from most to least likely, walks down the list, and stops adding tokens once the cumulative probability passes a threshold.
-
-**At what cumulative probability does top-p = 0.9 stop adding tokens?**
-</StepCheck>
-
-<Step title="Press start">
-Type a seed string (anything works; *hamlet* is fine). Pick a max learning rate (the default 3e-4 is the same one nanoGPT uses for this model size). Pick a batch (32 is fine). Press **start**.
-
-What you'll see, in order:
-
-1. *Loading corpus.* The 1 MB text file streams in, gets tokenized.
-2. *Requesting GPU adapter.* Three lines of JavaScript, one round-trip to the OS.
-3. *Compiling shaders.* This takes one to three seconds. **It is the only part of the run where iters per second is meaningless.** The browser is translating our WGSL into Metal (on a Mac), D3D12 (on Windows), or Vulkan/SPIR-V (on Linux) and caching the compiled pipeline. Iter 0 pays this cost. Iter 1 doesn't, because the cache hits. The iters per second readout deliberately doesn't start until after the warmup pass, so you see the real, steady-state speed.
-4. *Training.* The curve starts at $\ln(65) \approx 4.17$, the dashed baseline on the canvas. That number is the cross-entropy of a model that hasn't learned anything yet, the entropy of a uniform distribution over 65 characters. **It is the correct loss for a freshly initialized model.** If your run starts there, the optimizer hasn't broken; it just hasn't learned anything yet.
-
-After a few hundred iterations the loss will fall through ~3.0 (English character bigram statistics roughly captured), then through ~2.5 (word shapes), and settle around 2.2 by iter 2,000 with the default hyperparameters. The reference checkpoint shipped with this module ends at val NLL ≈ 2.18 — the entropy floor of English at the character level is around 1.0 to 1.3 nats, so this model is still about a nat above what's physically possible on the language. Going lower from there would mean either a bigger model, more data, or longer training.
-
-You don't have to wait for the whole thing. The point of this lesson is just the first few seconds: the moment the page becomes a GPU compiler and a transformer that wasn't there before now exists.
-</Step>
-
-<Step title="What you just did">
-You loaded a corpus, asked the browser for a GPU adapter, sent 43 kernel dispatches per training step at it, and watched a transformer's loss start at $\ln(65)$ and begin to fall. The widget is still running (or paused, if you hit pause). The 209,000 weights are sitting in GPU memory right now. They will still be there if you walk away and come back.
-
-In the next lesson, **Watch it learn**, we leave the model training for real. You'll get a live sample stream printing what the model generates every few hundred iterations, a side-by-side gallery of canonical broken loss curves to compare yours against, and the long-run controls (cosine learning-rate readout, a badge that lights up when the browser pauses you for being in a background tab).
-
-For now, leave the widget where it is. Press start again with a different seed if you want. The model isn't memorized; it's reseeded from scratch every time.
+Next, you go back to the noise at the beginning and read your way forward.
 </Step>

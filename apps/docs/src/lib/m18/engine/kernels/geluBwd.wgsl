@@ -17,7 +17,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i >= dims.x) { return; }
   let v = x[i];
   let u = C * (v + A_COEF * v * v * v);
-  let th = tanh(u);
+  let th = tanh(clamp(u, -20.0, 20.0)); // see gelu.wgsl
   let dudx = C * (1.0 + 3.0 * A_COEF * v * v);
   let dydx = 0.5 * (1.0 + th) + 0.5 * v * (1.0 - th * th) * dudx;
   dx[i] = dy[i] * dydx;

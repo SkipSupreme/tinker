@@ -1,0 +1,184 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { BYTES, HEADER, jobOf, PLACES, WEIGHTS } from '../../lib/m18/anatomy';
+  import type { CheckpointMeta } from '../../lib/m18/engine';
+  import { openFile } from '../../lib/m18/model';
+  import { keepModel, savedModel } from '../../lib/m18/saved';
+  import { VOCAB } from '../../lib/m18/text';
+
+  const HEAD_WORDS = HEADER / 4;
+  const E_ROW = HEAD_WORDS + VOCAB.indexOf('e') * 64;
+  const JUMPS = [
+    { name: 'The header', word: 0 },
+    { name: 'The letter e', word: E_ROW },
+    { name: 'The last weight', word: HEAD_WORDS + WEIGHTS - 1 },
+  ];
+  /** One shade per stretch, so the four blocks read as four. */
+  const shade = (i: number) => `color-mix(in srgb, var(--ink-sea) ${[70, 42, 88, 56, 88, 56, 88, 56, 88, 56, 30][i]}%, var(--demo-card))`;
+
+  let file = $state.raw<ArrayBuffer | null>(null);
+  let meta = $state.raw<CheckpointMeta | null>(null);
+  let isMine = $state(false);
+  let problem = $state('');
+  /** Which group of four bytes. The header is the first 128 of them. */
+  let word = $state(E_ROW);
+  let width = $state(700);
+
+  const bytes = $derived(file && new Uint8Array(file));
+  const at = $derived(word * 4);
+  const four = $derived(bytes ? bytes.subarray(at, at + 4) : null);
+  const inHeader = $derived(word < HEAD_WORDS);
+  const here = $derived(inHeader ? null : jobOf(word - HEAD_WORDS));
+  const value = $derived(four && !inHeader ? new DataView(four.buffer, four.byteOffset, 4).getFloat32(0, true) : 0);
+  /** Three rows of the file with this spot in the middle one. */
+  const rows = $derived.by(() => {
+    if (!bytes) return [];
+    const long = width < 520 ? 8 : 16;
+    const first = Math.max(0, Math.min(Math.floor(at / long) - 1, BYTES / long - 3));
+    return [0, 1, 2].map((r) => {
+      const start = (first + r) * long;
+      const groups = Array.from({ length: long / 4 }, (_, g) => start + 4 * g);
+      return { start, groups: groups.map((from) => ({ start: from, bytes: [...bytes.subarray(from, from + 4)] })) };
+    });
+  });
+  const header = $derived(bytes ? new TextDecoder().decode(bytes.subarray(0, HEADER)).trimEnd() : '');
+
+  const hex = (b: number) => b.toString(16).padStart(2, '0');
+  const letter = (b: number) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.');
+  const count = (n: number) => n.toLocaleString('en-US');
+  const stretch = (from: number, to: number) => PLACES.slice(from, to).reduce((n, p) => n + p.weights, 0);
+  const download = $derived(file && meta ? { href: URL.createObjectURL(new Blob([file])), download: `tinker-${meta.seed.replace(/[^\w-]+/g, '-')}-${meta.iter}.bin` } : null);
+
+  function show(next: ArrayBuffer, mine: boolean): void {
+    ({ meta } = openFile(next));
+    file = next;
+    isMine = mine;
+    problem = '';
+  }
+
+  onMount(async () => {
+    try {
+      const saved = await savedModel();
+      show(saved?.file ?? (await (await fetch('/m18/reference.bin')).arrayBuffer()), !!saved);
+    } catch {
+      problem = "The model didn't load. Check your connection and reload the page.";
+    }
+  });
+
+  async function open(input: HTMLInputElement): Promise<void> {
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked) return;
+    try {
+      show(await picked.arrayBuffer(), true);
+      await keepModel(picked, null);
+    } catch {
+      problem = `${picked.name} isn't a model from this course, so nothing changed.`;
+    }
+  }
+</script>
+
+<div class="widget" bind:clientWidth={width}>
+  <p class="says">
+    {#if meta}
+      {isMine ? 'Your model' : 'You have no model in this browser yet, so this is ours'}: seed "{meta.seed}", {count(meta.iter)} steps, {count(BYTES)} bytes.
+    {:else}
+      Opening the file.
+    {/if}
+  </p>
+
+  <div class="map">
+    <div class="strip" aria-hidden="true">
+      {#each PLACES as { place, weights }, i (place)}
+        <i style:flex={weights} style:background={shade(i)}></i>
+      {/each}
+    </div>
+    <div class="blocks" aria-hidden="true">
+      <span style:flex={stretch(0, 2)}></span>
+      {#each [1, 2, 3, 4] as n (n)}<span style:flex={stretch(2 * n, 2 * n + 2)}>Block {n}</span>{/each}
+    </div>
+    <input type="range" min="0" max={HEAD_WORDS + WEIGHTS - 1} bind:value={word} aria-label="Place in the file" aria-valuetext={`Byte ${count(at)}, ${here ? `${here.place}. ${here.job}` : 'the header'}`} />
+    <div class="ends"><span>byte 0</span><span>byte {count(BYTES - 1)}</span></div>
+  </div>
+
+  <div class="here">
+    <div>
+      <p class="place">{here?.place ?? 'The header'}</p>
+      <p class="job">{here ? `${here.job}.` : 'Written in plain text, so anything can read which model this is.'}</p>
+    </div>
+    {#if !inHeader}<p class="value">{value.toFixed(4).replace('-', '−')}</p>{/if}
+  </div>
+
+  {#if inHeader}
+    <pre class="header">{header}</pre>
+  {:else}
+    <table class="bytes" aria-label="The bytes around this spot">
+      <tbody>
+        {#each rows as { start, groups } (start)}
+          <tr>
+            <th scope="row">{count(start)}</th>
+            {#each groups as group (group.start)}
+              <td class:now={group.start === at}>{#each group.bytes as b, i (i)}<span>{hex(b)}</span>{/each}</td>
+            {/each}
+            <td class="letters">{groups.flatMap((g) => g.bytes.map(letter)).join('')}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+
+  <div class="row">
+    {#each JUMPS as { name, word: to } (name)}
+      <button type="button" class="button quiet" disabled={word === to} onclick={() => (word = to)}>{name}</button>
+    {/each}
+  </div>
+  <div class="row files">
+    {#if download}<a class="button plain" {...download}>Download it</a>{/if}
+    <label class="button quiet">Open a model file<input type="file" accept=".bin" onchange={(e) => open(e.currentTarget)} /></label>
+    <span class="note" role="status">{problem}</span>
+  </div>
+</div>
+
+<style>
+  .widget {
+    display: grid;
+    gap: 1rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
+  }
+  .widget > * { min-width: 0; }
+  .widget p { margin: 0; }
+  .says { font-variant-numeric: tabular-nums; }
+  /* The slider's thumb is 22px wide, so its center starts 11px in. The strip does too. */
+  .strip { display: flex; gap: 2px; height: 44px; margin-inline: 11px; }
+  .strip i:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+  .strip i:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; min-width: 2px; }
+  .blocks { display: flex; gap: 2px; margin-inline: 11px; font-size: 0.8125rem; text-align: center; color: var(--site-fg-muted); }
+  .blocks span { min-width: 0; }
+  .map input { display: block; width: 100%; }
+  .ends { display: flex; justify-content: space-between; margin-inline: 11px; font-size: 0.8125rem; font-variant-numeric: tabular-nums; color: var(--site-fg-muted); }
+  .here { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 5.5em; padding: 0.9rem 1rem; border-radius: var(--radius-lg); background: var(--demo-stage); border: 1px solid var(--demo-card-border); }
+  .place { font-weight: 650; }
+  .job { color: var(--site-fg-muted); }
+  .value { font-size: 1.5rem; font-variant-numeric: tabular-nums; color: var(--ink-orange-text); white-space: nowrap; }
+  .header { min-height: 7.2em; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
+  .bytes { display: table; width: auto; margin: 0; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.8125rem; }
+  .bytes th { font-weight: 400; text-align: right; color: var(--site-fg-muted); }
+  .bytes :is(th, td) { padding: 0.3rem 0.35rem; border: 0; white-space: nowrap; }
+  td span + span { margin-left: 0.45em; }
+  .now { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--ink-orange) 22%, transparent); }
+  .bytes .letters { color: var(--site-fg-muted); letter-spacing: 0.05em; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; }
+  .files { padding-top: 1rem; border-top: 1px solid var(--demo-card-border); }
+  .files label { position: relative; }
+  .files input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .files label:focus-within { outline: 2px solid var(--site-focus); outline-offset: 3px; }
+  .note { color: var(--site-fg-muted); }
+  @media (max-width: 560px) {
+    .here { display: grid; justify-content: start; gap: 0.25rem; min-height: 8.5em; }
+    .bytes .letters { display: none; }
+  }
+</style>

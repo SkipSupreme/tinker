@@ -17,7 +17,7 @@ import geluWgsl            from './kernels/gelu.wgsl?raw';
 import geluBwdWgsl         from './kernels/geluBwd.wgsl?raw';
 import lnBwdWgsl           from './kernels/lnBwd.wgsl?raw';
 import lnBwdParamsWgsl     from './kernels/lnBwdParams.wgsl?raw';
-import softmaxCEBwdWgsl    from './kernels/softmaxCrossEntropyBwd.wgsl?raw';
+import softmaxCrossEntropyBwdWgsl from './kernels/softmaxCrossEntropyBwd.wgsl?raw';
 import embeddingBwdWteWgsl from './kernels/embeddingBwdWte.wgsl?raw';
 import embeddingBwdWpeWgsl from './kernels/embeddingBwdWpe.wgsl?raw';
 import sumOfSquaresWgsl    from './kernels/sumOfSquares.wgsl?raw';
@@ -27,7 +27,8 @@ import copyBufferWgsl      from './kernels/copyBuffer.wgsl?raw';
 import addIntoWgsl         from './kernels/addInto.wgsl?raw';
 import adamwStepWgsl       from './kernels/adamwStep.wgsl?raw';
 
-const SOURCES: KernelSources = {
+/** Every shader's code, under the name of its file. */
+export const SOURCES: KernelSources = {
   embeddingGather: embeddingGatherWgsl,
   layerNorm:       layerNormWgsl,
   matmul:          matmulWgsl,
@@ -40,7 +41,7 @@ const SOURCES: KernelSources = {
   geluBwd:         geluBwdWgsl,
   lnBwd:           lnBwdWgsl,
   lnBwdParams:     lnBwdParamsWgsl,
-  softmaxCEBwd:    softmaxCEBwdWgsl,
+  softmaxCrossEntropyBwd: softmaxCrossEntropyBwdWgsl,
   embeddingBwdWte: embeddingBwdWteWgsl,
   embeddingBwdWpe: embeddingBwdWpeWgsl,
   sumOfSquares:    sumOfSquaresWgsl,
@@ -54,7 +55,7 @@ const SOURCES: KernelSources = {
 export class Engine extends EngineCore {
   static async create(cfg: ModelConfig): Promise<Engine> {
     if (!('gpu' in navigator)) {
-      throw new Error('WebGPU not available. Try Chrome / Edge / Firefox 141+ / Safari 18+ on desktop.');
+      throw new Error('WebGPU not available. Try Chrome, Edge or Safari 26.');
     }
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) throw new Error('No WebGPU adapter.');

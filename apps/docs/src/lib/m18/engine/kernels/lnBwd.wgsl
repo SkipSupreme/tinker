@@ -1,6 +1,6 @@
 // LayerNorm backward: dx branch.
 //   Inputs : dy [rows, d], x [rows, d], gamma [d]
-//   Outputs: dx [rows, d]
+//   Outputs: dx [rows, d], stats [rows] = (μ, 1/σ), which lnBwdParams reuses
 //   Math   : g_k = γ_k · dy_k. dx_k = (1/σ) · (g_k − meanG − z_k · meanGz),
 //            where z_k = (x_k − μ)/σ, meanG = (1/d)Σ g_j, meanGz = (1/d)Σ g_j z_j.
 // One workgroup per row. Threads stride k by WG.
@@ -13,6 +13,7 @@ const EPS: f32 = 1e-5;
 @group(0) @binding(2) var<storage, read>          gamma: array<f32>;
 @group(0) @binding(3) var<storage, read_write>    dx:    array<f32>;
 @group(0) @binding(4) var<uniform>                dims:  vec4<u32>; // (rows, d, _, _)
+@group(0) @binding(5) var<storage, read_write>    stats: array<vec2<f32>>;
 
 var<workgroup> red: array<f32, WG>;
 var<workgroup> muS: f32;
@@ -59,7 +60,10 @@ fn main(
     k = k + WG;
   }
   let varv = wgSum(local, partial) / f32(d);
-  if (local == 0u) { invS = 1.0 / sqrt(varv + EPS); }
+  if (local == 0u) {
+    invS = 1.0 / sqrt(varv + EPS);
+    stats[r] = vec2<f32>(muS, invS);
+  }
   workgroupBarrier();
 
   // mean(g) and mean(g·z), where g = γ · dy, z = (x − μ)/σ

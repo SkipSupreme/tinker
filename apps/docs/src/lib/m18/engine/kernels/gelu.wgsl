@@ -13,5 +13,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i >= dims.x) { return; }
   let v = x[i];
   let u = C * (v + 0.044715 * v * v * v);
-  y[i] = 0.5 * v * (1.0 + tanh(u));
+  // Some GPUs get tanh(80) wrong. In f32 it is exactly 1 long before 20.
+  y[i] = 0.5 * v * (1.0 + tanh(clamp(u, -20.0, 20.0)));
 }

@@ -1,8 +1,5 @@
-// .bin checkpoint format for the M18 capstone. Slice 4 of the implementation
-// plan: a 512-byte ASCII JSON header padded with spaces, followed by a single
-// Float32Array tail of every trainable parameter concatenated in the order the
-// nanoGPT reference uses (so a future "import a torch-trained checkpoint"
-// path is one transpose pass away).
+// The capstone's .bin file: a 512-byte JSON header padded with spaces, then
+// every weight as a 32-bit float, in nanoGPT's order.
 //
 // Format magic: "tinker-m18-v1". Bumping the version is a breaking change to
 // either the header schema or the parameter layout; readers refuse anything
@@ -117,26 +114,19 @@ export async function vocabHash(vocab: string): Promise<string> {
     .join('');
 }
 
-// Serialize params + meta to a single Blob. Header is exactly HEADER_BYTES of
-// ASCII (JSON padded with trailing spaces); body is a flat Float32Array.
-export function writeCheckpoint(params: ModelParamData, meta: CheckpointMeta): Blob {
-  if (meta.format !== MAGIC) {
-    throw new Error(`writeCheckpoint: bad format magic '${meta.format}', want '${MAGIC}'`);
+/** `flat` is every weight in flattenParams order, which is also what the engine reads back. */
+export function writeCheckpoint(flat: F32, meta: CheckpointMeta): Blob {
+  const expected = paramElementCount(meta.config);
+  if (flat.length !== expected) {
+    throw new Error(`writeCheckpoint: got ${flat.length} weights, expected ${expected}`);
   }
-  const headerJson = JSON.stringify(meta);
-  if (headerJson.length > HEADER_BYTES - 1) {
-    throw new Error(`writeCheckpoint: header ${headerJson.length} bytes, max ${HEADER_BYTES - 1}`);
+  const json = new TextEncoder().encode(JSON.stringify(meta));
+  if (json.length > HEADER_BYTES) {
+    throw new Error(`writeCheckpoint: header is ${json.length} bytes, max ${HEADER_BYTES}`);
   }
-  const padded = headerJson.padEnd(HEADER_BYTES, ' ');
-  const headerBytes = new TextEncoder().encode(padded);
-  if (headerBytes.byteLength !== HEADER_BYTES) {
-    throw new Error(`writeCheckpoint: padded header is ${headerBytes.byteLength} bytes, want ${HEADER_BYTES}`);
-  }
-  const flat = flattenParams(params, meta.config);
-  // flattenParams always returns a Float32Array backed by a fresh ArrayBuffer
-  // (never SharedArrayBuffer), but TS 5+ types Float32Array.buffer as
-  // ArrayBufferLike. Narrow it for the Blob constructor.
-  return new Blob([headerBytes, flat.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+  const header = new Uint8Array(HEADER_BYTES).fill(0x20);
+  header.set(json);
+  return new Blob([header, flat as Float32Array<ArrayBuffer>], { type: 'application/octet-stream' });
 }
 
 // Parse a checkpoint buffer. Validates magic + config + buffer length before
@@ -179,4 +169,5 @@ export function readCheckpoint(buf: ArrayBuffer, expected: ModelConfig): {
   return { meta, params };
 }
 
+export const CHECKPOINT_FORMAT = MAGIC;
 export const _CHECKPOINT_INTERNALS = { HEADER_BYTES, MAGIC };

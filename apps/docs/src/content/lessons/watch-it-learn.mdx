@@ -1,90 +1,121 @@
 ---
 title: Watch it learn
 module: m18-capstone
-summary: Same model, longer run. Live samples appear every two hundred iterations so you can watch gibberish turn into bigrams turn into Shakespeare-flavored prose. Then six preset buttons that retrain under known pathologies so you recognize what broken training looks like in your own engine.
-estimatedMinutes: 25
+summary: Read what your model wrote on its way from noise to something like a play. Then work out what went wrong in four runs that never got there.
+estimatedMinutes: 22
 order: 2
 prereqs:
   - press-start
 conceptsCovered:
-  - autoregressive-sampling
-  - training-phase-transitions
-  - loss-curve-pathologies
-  - entropy-floor
-  - page-visibility-api
+  - reading-a-loss-curve
+  - counting-baselines
+  - entropy-of-english
+  - overfitting
+  - leaked-targets
+  - learning-rate
+transformer: "Your model's loss went from about 4.17 to about 1.8. Everything between those two numbers is something it found out about English, or about how a play is laid out on the page."
 ---
 
 import Step from '../../components/lesson/Step.astro';
 import StepCheck from '../../components/lesson/StepCheck.astro';
+import StepChoice from '../../components/lesson/StepChoice.astro';
+import Choice from '../../components/lesson/Choice.astro';
 import RunnerPanel from '../../components/demos/RunnerPanel.svelte';
 import PathologyZoo from '../../components/demos/PathologyZoo.svelte';
 
-<Step title="Press start, and watch what it says">
-Same runner as 18.1. The new panel underneath it is a **live sample stream**. Every two hundred iterations, training pauses for about a second, the model generates eighty characters from a fixed prompt (the first thirty-two characters of the validation set), and the result gets stamped into the log with a label telling you what training phase you're in.
+<Step title="Back to the beginning">
+This is the run you trained. Drag the slider under the page all the way back, then come forward one stop at a time and read.
 
-The point of pressing start now is not the loss curve. It is what shows up under the curve.
+<RunnerPanel client:visible />
 
-<RunnerPanel client:visible showSamples />
-
-A 2,000-iter run takes about nine minutes on a desktop. You don't need to wait for the whole thing for this lesson. The interesting story happens in the first three samples (iters 0, 200, 400), which is roughly three minutes.
+If the page is empty, your model isn't in this browser. Train one here. It only takes a minute or two.
 </Step>
 
-<Step title="The four phases of a tiny transformer">
-Roughly what you should see, in order:
+<Step title="What it picks up, and when">
+Every run finds things out in roughly the same order. These are from ours, the one with the seed *hamlet*.
 
-**Iter 0 — random init, uniform output.** The weights are normal-distributed with $\sigma = 0.02$. The output distribution is essentially uniform across 65 characters. The sample looks like `kxQ@!je e f`. This is not a bug. A freshly initialized model has zero information and produces samples drawn from a flat distribution.
+At step 0 it writes `r3BR!ywVH-UXju;DzaYOqlAx`. Every character is as likely as every other.
 
-**Iter ~200 — character-frequency phase.** The model has noticed that some characters are more common than others. Newlines, spaces, lowercase `e` and `t` start dominating. Samples look like word-shaped runs of common letters: `tre teee ho the n`. Real bigrams are starting to form.
+By step 100 it's `Whe'meind weved` and `An houtrlotheare fothend`. It has noticed that a space comes along every few letters, that some letters are more common than others, and which ones like to sit next to each other.
 
-**Iter ~500–1000 — short-word phase.** Two-letter and three-letter English words appear. `the`, `and`, `to`, `a`. Sentence shape starts to emerge: capital letter, lowercase run, period, space, repeat. The model is reproducing the statistical surface of English text without "meaning" any of it.
+By step 700 there's `MORUMCAUS:` on a line of its own, with a speech underneath. Nobody told it what a play looks like on the page.
 
-**Iter ~1500–2000 — Shakespeare-flavored.** Names appear (`HENRY`, `ROMEO`, `KING`). The dialog format from Shakespeare's plays (NAME colon newline then text) becomes a recognizable shape. The words are still mostly real, but the sentences are nonsense — beautifully period-styled nonsense.
-
-This is the moment Karpathy's char-rnn blog post made famous. A 209,000-parameter model trained on 1 MB of text *cannot* understand Shakespeare. It can reproduce the statistical surface of Shakespeare to a degree that is shocking the first time you watch it happen. The fact that it shocks you, while you knew the whole architecture going in, is the lesson.
+At step 2,000 `CORIOLANUS:` turns up, spelled right, and most of the words around it are real. The sentences still mean nothing. It has no idea what any of this is about, but it has a very good idea of what usually comes next.
 </Step>
 
-<Step title="When training breaks">
-You've seen one kind of run: healthy. Five of the six buttons below retrain the same model with one hyperparameter deliberately wrong, so you see what each pathology *looks like* in your engine, not in a synthetic curve from a textbook. The faint dashed shape behind each live curve is the canonical version of that pathology from Module 13's "Loss Curve Doctor," for visual reference.
+<Step title="What you'd get by counting">
+The dashed lines on the chart are scores you can get without any neural network, by counting.
 
-<PathologyZoo client:visible />
+Know how common each letter is and nothing more, and you score 3.35. Count which letter follows which, the way you did in module 14, and you get 2.48. Look back two letters and it's 2.05. Look back three and it's 1.78.
 
-Click each in turn. The two diverge presets are the most visceral — `lr=10` produces NaN within a handful of iters, `lr=1e-2` looks healthy for the first twenty steps and then unwinds. The dead curve is humbling: the optimizer is running, AdamW is taking steps, the gradients are flowing, and the model never moves off `ln(65) ≈ 4.17`. The "overfit a tiny corpus" preset is what overfitting looks like at the extreme: train loss falls toward zero, because there is nothing to generalize *to*.
+So your model and that last table score about the same. The table needs a box for every possible run of four characters. That's $65^4$, nearly 18 million of them. Your model does it with 206,016 numbers.
 
-When you go back to the runner above and your real training run is at iter 800 with a smooth, slightly noisy curve sitting around 2.3, the comparison gives you a name for what you're looking at: this is **clean**.
+A table can't go much further, either. Looking back ten letters takes $65^{11}$ boxes, and you'd run out of Shakespeare long before you'd filled them. Your model can look back 64. Give it 5,000 steps, under **Change the recipe**, and it leaves the table behind. Ours got down to 1.63.
 </Step>
 
-<Step title="Switching tabs is a feature, not a bug">
-Open a new tab and leave the runner tab in the background for 30 seconds. Come back. The runner's status badge says **paused (tab in background)**. The iter counter has not moved. The elapsed time has not moved.
+<StepChoice
+  id="watch-it-learn#crossing-the-pairs-line"
+  title="Past the line"
+  single
+  hint="What would a model have to look at to do better than a table of pairs?"
+  why="Pairs only take you to about 2.48, however long you count. To get below that you have to look further back, and attention is the part that lets it."
+>
+A table of pairs only looks at the last letter, and it can't do much better than 2.48 on this text. Your model's dots go below that line within the first couple of hundred steps. What does that tell you?
 
-The three lines that do this:
+<Choice why="The dots are for text it never trained on. Knowing the rest by heart wouldn't help there.">It has learned the training text by heart</Choice>
+<Choice why="That's the line at 3.35. It went past that one much sooner.">It has found out which letters are common</Choice>
+<Choice correct>It's using letters further back than the last one</Choice>
+</StepChoice>
 
-```ts
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseTrainingLoop();
-  else                 resumeTrainingLoop();
-});
-```
+<Step title="How low can it go?">
+Nobody can always guess the next letter, so there's a floor somewhere. In 1951 Claude Shannon looked for it by having people guess English one letter at a time. Each letter turned out to carry between 0.6 and 1.3 bits of surprise.
 
-The browser pauses `requestAnimationFrame` and throttles background-tab JavaScript to roughly 1 Hz to save battery. If we didn't react to that, the iters-per-second readout would crash to garbage values and the loop would compute a few iters under throttled conditions for no reason. Instead, we use the Page Visibility API to cleanly pause when hidden and resume from the exact iter when visible. The 209,000 weights live in GPU memory; they are still there when you come back.
-
-The loop keeps training on resume, exactly where it left off. It does not "catch up" or skip iters, because there is no missed work to catch up on — the loop was paused.
+That's in bits. Your loss is in nats, because it uses natural logarithms. Before you can compare them you have to convert, and that's easy to forget. The first version of this lesson did. One bit is $\ln 2$, about 0.693 nats.
 </Step>
 
 <StepCheck
-  id="watch-it-learn#shannon-entropy-floor-english"
-  title="The floor the loss can't fall through"
-  prompt="minimum val NLL ≈ "
-  answer={1.0}
-  tolerance={0.3}
-  hint="Shannon estimated the entropy of English text at the character level somewhere around 1.0 to 1.3 nats per character. A model trained on Shakespeare can approach that floor but cannot go below it without overfitting; the floor is a property of the language, not the model."
+  id="watch-it-learn#loss-in-bits"
+  title="Nats to bits"
+  prompt="bits ="
+  answer={2.58}
+  tolerance={0.03}
+  hint="A bit is smaller than a nat. So will it take more bits or fewer to say the same amount?"
+  why="$1.79 \div 0.693 \approx 2.58$. Shannon's upper figure is 1.3, so there's plenty of English your model hasn't caught on to. (Shannon's guessers did have it easier, with no capitals and no punctuation.)"
+  mistakes={{
+    1.24: "That multiplies by 0.693. A bit is the smaller unit, so you need more of them. Divide.",
+    1.79: "That's still in nats. How many times does 0.693 go into it?",
+  }}
 >
-A trained character-level language model cannot reduce its validation loss below the **entropy floor** of the language it was trained on. Shannon's classic 1951 estimate puts the entropy of English text, measured per character, somewhere around 1.0 to 1.3 nats.
-
-**Roughly what is the minimum val NLL this model can ever reach, in nats per character?**
+A model ends at a loss of 1.79 nats per character. How many bits per character is that?
 </StepCheck>
 
-<Step title="What you just did">
-You started a real training run, watched it talk to you every two hundred iterations as the loss came down, ran five pathological versions of the same training loop to see what broken looks like, and learned that pausing your tab does not lose you any state. The runner above is probably still going.
+<Step title="Four that went wrong">
+Each of these runs has one thing wrong with its recipe. Train it, then look at the red line, at the dots, and at what it writes. Then say what's wrong.
 
-In the next lesson, **Your checkpoint**, we make the 209,000 weights into a file. You download an 825 KB `.bin`, drop it back into the runner, and it picks up exactly where it left off. We also introduce a twin-seed view: two runs with the same seed string produce byte-identical weight files, and two runs with seeds differing by one character diverge in the first few iters. The 18.1 "determinism" idea, made concrete and downloadable.
+<PathologyZoo client:visible />
+
+Two of them had a beautiful red line. It was the dots and the page that gave them away. That's why you hold some text back, and why you should read what a model writes before you believe its numbers.
+
+When a run of your own goes wrong, go through the same three. Does the loss come down? Do the dots come down with it? Does the page look like what it was trained on?
+</Step>
+
+<StepChoice
+  id="watch-it-learn#too-good-to-be-true"
+  title="Too good"
+  single
+  hint="In 300 steps, how much of a million characters has it seen?"
+  why="It hasn't even read the text once, and it's already almost perfect. Nobody can guess English that well, so it isn't guessing."
+>
+A friend trains a model like yours on the same million characters. After 300 steps the training loss is 0.001. What should they look for first?
+
+<Choice why="That makes the loss climb or bounce around. It doesn't bring it anywhere near zero.">A learning rate that's too high</Choice>
+<Choice correct>A way for the answers to get into the input</Choice>
+<Choice why="A tiny text can be learned by heart, and that does take the loss close to zero. This one has a million characters.">Too little text to read</Choice>
+<Choice why="Shannon's guessers knew English very well, and they still couldn't get below 0.6 bits, or about 0.4 nats.">Nothing, because it has learned English</Choice>
+</StepChoice>
+
+<Step title="Where this goes">
+You have a trained model, and you know how to tell a good run from one that only looks good.
+
+So far you've only seen what it writes. Next lesson, you open it up and look at the numbers.
 </Step>

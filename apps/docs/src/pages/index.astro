@@ -3,7 +3,8 @@ export const prerender = true;
 import Base from '../layouts/Base.astro';
 import OtterSurf from '../components/brand/OtterSurf.svelte';
 import StartHere from '../components/course/StartHere.astro';
-import TrainingRun from '../components/home/TrainingRun.svelte';
+import Pages from '../components/m18/Pages.svelte';
+import recorded from '../lib/m18/reference-run.json';
 import { loadCourse } from '../lib/course';
 
 const course = await loadCourse();
@@ -37,7 +38,9 @@ const { lessons, arcs } = course;
           what every one of those numbers is for.
         </p>
       </div>
-      <TrainingRun client:visible />
+      <div class="card">
+        <Pages client:visible stops={recorded.stops} invite="Drag to train it" />
+      </div>
     </div>
   </section>
 
@@ -77,7 +80,7 @@ const { lessons, arcs } = course;
         <li>An account keeps your progress on every device and brings questions back before you forget the answers.</li>
         <li>It works on a phone. Training the GPT needs a browser with WebGPU, which most current ones have.</li>
       </ul>
-      <StartHere course={course} note={`It is called “${lessons[0].title}”.`} />
+      <StartHere course={course} note={`It's called "${lessons[0].title}".`} />
     </div>
   </section>
 </Base>
@@ -135,6 +138,13 @@ const { lessons, arcs } = course;
   .run p {
     max-width: 44ch;
     font-size: 1.0625rem;
+  }
+
+  .card {
+    border: 1px solid var(--demo-card-border);
+    border-radius: var(--radius-card);
+    background: var(--demo-card);
+    box-shadow: var(--shadow-card);
   }
 
   .path { background: var(--band-sand); }

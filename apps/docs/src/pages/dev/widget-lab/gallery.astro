@@ -61,9 +61,6 @@ import LnPlacementGrad from '../../../components/demos/LnPlacementGrad.svelte';
 import LogScope from '../../../components/demos/LogScope.svelte';
 import LossCurveDoctor from '../../../components/demos/LossCurveDoctor.svelte';
 import LossLandscapeNavigator from '../../../components/demos/LossLandscapeNavigator.svelte';
-import M18ForwardSmoke from '../../../components/demos/M18ForwardSmoke.svelte';
-import M18TrainSmoke from '../../../components/demos/M18TrainSmoke.svelte';
-import M18TwinSeedSmoke from '../../../components/demos/M18TwinSeedSmoke.svelte';
 import MachineWiring from '../../../components/demos/MachineWiring.svelte';
 import MatrixDraggable from '../../../components/demos/MatrixDraggable.svelte';
 import MleClimber from '../../../components/demos/MleClimber.svelte';
@@ -119,6 +116,7 @@ import VarianceFanOut from '../../../components/demos/VarianceFanOut.svelte';
 import VectorAddDemo from '../../../components/demos/VectorAddDemo.svelte';
 import WarmupStabilizer from '../../../components/demos/WarmupStabilizer.svelte';
 import WaveLab from '../../../components/demos/WaveLab.svelte';
+import WeightsFile from '../../../components/demos/WeightsFile.svelte';
 import XorPlayground from '../../../components/demos/XorPlayground.svelte';
 import ZoomToStraight from '../../../components/demos/ZoomToStraight.svelte';
 ---
@@ -186,9 +184,6 @@ import ZoomToStraight from '../../../components/demos/ZoomToStraight.svelte';
         <a href="#w-LogScope">LogScope</a>
         <a href="#w-LossCurveDoctor">LossCurveDoctor</a>
         <a href="#w-LossLandscapeNavigator">LossLandscapeNavigator</a>
-        <a href="#w-M18ForwardSmoke">M18ForwardSmoke</a>
-        <a href="#w-M18TrainSmoke">M18TrainSmoke</a>
-        <a href="#w-M18TwinSeedSmoke">M18TwinSeedSmoke</a>
         <a href="#w-MachineWiring">MachineWiring</a>
         <a href="#w-MatrixDraggable">MatrixDraggable</a>
         <a href="#w-MleClimber">MleClimber</a>
@@ -244,6 +239,7 @@ import ZoomToStraight from '../../../components/demos/ZoomToStraight.svelte';
         <a href="#w-VectorAddDemo">VectorAddDemo</a>
         <a href="#w-WarmupStabilizer">WarmupStabilizer</a>
         <a href="#w-WaveLab">WaveLab</a>
+        <a href="#w-WeightsFile">WeightsFile</a>
         <a href="#w-XorPlayground">XorPlayground</a>
         <a href="#w-ZoomToStraight">ZoomToStraight</a>
       </nav>
@@ -715,33 +711,6 @@ import ZoomToStraight from '../../../components/demos/ZoomToStraight.svelte';
         </header>
         <div class="frame">
           <LossLandscapeNavigator client:visible />
-        </div>
-      </article>
-      <article class="cell" id="w-M18ForwardSmoke">
-        <header class="cell-head">
-          <h2>M18ForwardSmoke</h2>
-          <a class="solo" href="/dev/widget-lab/demos/M18ForwardSmoke/">solo &rarr;</a>
-        </header>
-        <div class="frame">
-          <M18ForwardSmoke client:visible />
-        </div>
-      </article>
-      <article class="cell" id="w-M18TrainSmoke">
-        <header class="cell-head">
-          <h2>M18TrainSmoke</h2>
-          <a class="solo" href="/dev/widget-lab/demos/M18TrainSmoke/">solo &rarr;</a>
-        </header>
-        <div class="frame">
-          <M18TrainSmoke client:visible />
-        </div>
-      </article>
-      <article class="cell" id="w-M18TwinSeedSmoke">
-        <header class="cell-head">
-          <h2>M18TwinSeedSmoke</h2>
-          <a class="solo" href="/dev/widget-lab/demos/M18TwinSeedSmoke/">solo &rarr;</a>
-        </header>
-        <div class="frame">
-          <M18TwinSeedSmoke client:visible />
         </div>
       </article>
       <article class="cell" id="w-MachineWiring">
@@ -1237,6 +1206,15 @@ import ZoomToStraight from '../../../components/demos/ZoomToStraight.svelte';
         </header>
         <div class="frame">
           <WaveLab client:visible />
+        </div>
+      </article>
+      <article class="cell" id="w-WeightsFile">
+        <header class="cell-head">
+          <h2>WeightsFile</h2>
+          <a class="solo" href="/dev/widget-lab/demos/WeightsFile/">solo &rarr;</a>
+        </header>
+        <div class="frame">
+          <WeightsFile client:visible />
         </div>
       </article>
       <article class="cell" id="w-XorPlayground">
